@@ -2708,7 +2708,12 @@ partial class BrowserForm : Form
         tabs.Insert(idx, t);
         strip.AnimateOpen(t);
         if (background) KeepSelection(t, idx);
-        else { t.FadePending = true; SelectTab(idx, soft: true); }
+        else
+        {
+            // En plein écran (F11) la barre d'onglets est cachée : un nouvel onglet affiché par-dessus laissait coincé dessus
+            if (fullscreen && !pageFullscreen) SetFullscreen(false);
+            t.FadePending = true; SelectTab(idx, soft: true);
+        }
         await StartTab(t, url, popup, deferral);
     }
 
@@ -2769,6 +2774,7 @@ partial class BrowserForm : Form
             core.SetVirtualHostNameToFolderMapping(NurLive.Host, nurLiveUi, CoreWebView2HostResourceAccessKind.Allow);
             try { await core.AddScriptToExecuteOnDocumentCreatedAsync(nurBridge); } catch { }
             try { await core.AddScriptToExecuteOnDocumentCreatedAsync(NurLive.SpyScript); } catch { }
+            try { await core.AddScriptToExecuteOnDocumentCreatedAsync(NurLive.KeyRelayScript); } catch { } // Échap/T/C/1-9 depuis un lecteur
             Trace($"StartTab scripts Nur Live ajoutés « {t.Title} »");
         }
 
@@ -2804,6 +2810,18 @@ partial class BrowserForm : Form
                 var page = e.Uri.Split('#')[0];
                 int same = tabs.FindIndex(x => x.View.CoreWebView2?.Source?.Split('#')[0] == page);
                 if (same >= 0) { e.Handled = true; BeginInvoke(new Action(() => SelectTab(same))); return; }
+            }
+            // Nur Live : un clic sur une pub (ou le logo Twitch) d'un lecteur ouvre une page. Elle part en onglet à côté,
+            // sans quitter Nur Live ni le plein écran, et la page le dit dans sa zone d'état.
+            if (IsNurLivePage(core.Source))
+            {
+                var dn = e.GetDeferral();
+                _ = NewTab(e.Uri, e, dn, priv: t.Private, background: true);
+                string host = Uri.TryCreate(e.Uri, UriKind.Absolute, out var nu) ? nu.Host : "";
+                string text = "Page ouverte dans un onglet à côté" + (host != "" ? " (" + host + ")" : "") + " : Nur Live continue";
+                _ = core.ExecuteScriptAsync("window.dispatchEvent(new CustomEvent('nl-toast',{detail:{text:" + JsonSerializer.Serialize(text) + ",kind:'info'}}))");
+                NlLog("page ouverte depuis un lecteur, mise en onglet à côté : " + host);
+                return;
             }
             var d = e.GetDeferral();
             _ = NewTab(e.Uri, e, d, priv: t.Private, background: TakeBackgroundLink(t, e)); // une fenêtre ouverte depuis un onglet privé reste privée
@@ -4411,6 +4429,8 @@ partial class BrowserForm : Form
         }
         ResumeLayout();
         if (on && !pageFullscreen) FullscreenHint(); // F11 : comment en sortir (vidéo en plein écran : le site le dit déjà)
+        // Nur Live : son bouton Plein écran suit aussi F11 et Échap, pas seulement son propre bouton
+        foreach (var nt in tabs) { var nc = nt.View.CoreWebView2; if (nc != null && IsNurLivePage(nc.Source)) SendNlData(nc); }
     }
 
     // ---------- Page d'accueil ----------
@@ -5894,7 +5914,9 @@ partial class BrowserForm : Form
                     bool sound = p["muted"]?.GetValue<bool>() == false;
                     return (id, ok: d > 2, sound, txt: $"{id.Replace("twitch:", "")} {(d > 2 ? "▶" : "■")} +{d:0.0}s{(p["ad"]?.GetValue<bool>() == true ? " pub" : "")}{(sound ? " son" : "")}");
                 }).ToList();
-                Check("lecture · " + when, rows.Count > 0 && rows.All(x => x.ok), string.Join(" | ", rows.Select(x => x.txt)));
+                // Un live mis de côté par Nur Live (agrandissement sans place pour les vignettes) est en pause exprès
+                int parked = int.TryParse(await JsN("document.querySelectorAll('.stage .tile.is-hidden').length + [...document.querySelectorAll('.stage .tile:not(.is-hidden) iframe')].filter(f => { const r = f.getBoundingClientRect(); return r.width < 400 || r.height < 225; }).length"), out var pk) ? pk : 0; // + trop petits pour Twitch (message affiché)
+                Check("lecture · " + when, rows.Count > 0 && rows.Count(x => x.ok) >= rows.Count - parked, string.Join(" | ", rows.Select(x => x.txt)) + (parked > 0 ? $" · {parked} mis de côté exprès" : ""));
                 if (expectSound >= 0) Check("son · " + when, rows.Count(x => x.sound) == expectSound, $"{rows.Count(x => x.sound)} live(s) avec le son, attendu {expectSound}");
                 Save();
             }
@@ -5923,7 +5945,7 @@ partial class BrowserForm : Form
             await Task.Delay(500);
             var dots = await Center(".tile.is-main .tbtn[title='Plus']");
             if (dots != null) { await JsN($"document.querySelector(\".tile.is-main .tbtn[title='Plus']\").dispatchEvent(new MouseEvent('click', {{ bubbles: true, clientX: {dots[0]:0}, clientY: {dots[1]:0} }}))"); await Task.Delay(600); await Shot("menu_de_la_tuile"); }
-            Check("menu ⋯ ouvert", await JsN("!document.querySelector('.menu').hidden") == "true");
+            Check("⋯ ouvre la barre de la tuile (aucun menu sur la vidéo)", await JsN("!!document.querySelector('.top-ctx') && !document.querySelector('.menu:not([hidden])')") == "true");
             await Key("Escape");
             await Mouse(5, 5);
             await Task.Delay(3000);
@@ -5936,7 +5958,7 @@ partial class BrowserForm : Form
             await Button("Son principal");
             await Task.Delay(2000);
 
-            foreach (var l in new[] { "Grand + bande", "Grand + colonne", "2 × 2", "Grille auto" })
+            foreach (var l in new[] { "Grand + bande", "Grand + colonne", "Grille auto" })
             {
                 await Button(l);
                 await Task.Delay(3500);
@@ -5952,7 +5974,7 @@ partial class BrowserForm : Form
             await Button("Chat (C)");
             await Task.Delay(2500);
             await Shot("chat_ouvert");
-            Check("chat : une seule rangée de chaînes", await JsN("document.querySelectorAll('.chat-tabs').length") == "0", await JsN("JSON.stringify([...document.querySelectorAll('.chat-picker .chip')].map(c => c.textContent + (c.classList.contains('current') ? ' (affiché)' : '')))"));
+            Check("chat : modes Onglets · Côte à côte · Fusionné visibles", await JsN("[...document.querySelectorAll('.chat-modes button')].map(b => b.textContent.trim()).join(' · ')") == "\"Onglets · Côte à côte · Fusionné\"", await JsN("[...document.querySelectorAll('.chat-modes button')].map(b => b.textContent.trim()).join(' · ')"));
 
             await Key("t");
             await Task.Delay(2500);
@@ -5966,14 +5988,15 @@ partial class BrowserForm : Form
             await Key("t");
             await Task.Delay(2000);
 
-            await Button("Mode éco");
+            await JsN("(() => { [...document.querySelectorAll('.nav-btn')].find(b => b.title === 'Réglages').click(); return 1; })()"); await Task.Delay(800); await JsN("document.querySelector('button.switch[aria-label=\"Mode éco\"]').click()"); await JsN("[...document.querySelectorAll('.nav-btn')].find(b => b.title === 'Lives').click()");
             await Task.Delay(3000);
             await Playing("mode éco coupé");
-            await Button("Mode éco");
+            await JsN("(() => { [...document.querySelectorAll('.nav-btn')].find(b => b.title === 'Réglages').click(); return 1; })()"); await Task.Delay(800); await JsN("document.querySelector('button.switch[aria-label=\"Mode éco\"]').click()"); await JsN("[...document.querySelectorAll('.nav-btn')].find(b => b.title === 'Lives').click()");
             await Task.Delay(15_000); // qualité éco réappliquée
             await Playing("mode éco remis");
 
-            await JsN("document.querySelector('.tile:not(.is-main) .tbtn[title^=\"Agrandir\"]').click()");
+            await JsN("document.querySelector('.tile:not(.is-main) .tile-more').click()"); await Task.Delay(400);
+            await JsN("document.querySelector('.top-ctx .ctx-act[title^=\"Agrandir\"]').click()");
             await Task.Delay(3000);
             await Shot("live_agrandi");
             await Playing("un live agrandi");
@@ -6012,7 +6035,8 @@ partial class BrowserForm : Form
             await Task.Delay(9000);
             await Playing("fenêtre remise à sa taille");
 
-            await Button("Tout arrêter");
+            await JsN("[...document.querySelectorAll('.nav-btn')].find(b => b.title === 'Réglages').click()"); await Task.Delay(800);
+            await Button("Tout arrêter"); await Task.Delay(400); await Button("Oui");
             await Task.Delay(2500);
             await Shot("tout_arrete");
             Check("scène vide après Tout arrêter", await JsN("document.querySelectorAll('.tile').length") == "0");
@@ -6024,7 +6048,10 @@ partial class BrowserForm : Form
 
             var log = Path.Combine(dataDir, "nurlive.log");
             var lines = File.Exists(log) ? File.ReadAllLines(log).Where(l => string.CompareOrdinal(l, started.ToString("yyyy-MM-dd HH:mm:ss")) >= 0).ToList() : new List<string>();
-            var bad = lines.Where(l => l.Contains(" relance ") || l.Contains(" abandon ") || l.Contains("erreur ui") || l.Contains("not met")).ToList();
+            // « not met » juste après une mise de côté ou une reprise (agrandissement) : attendu, le lecteur est hors de l'écran
+            var parkTimes = lines.Where(l => l.Contains(" en pause : ") || l.Contains(" reprend (")).Select(l => DateTime.TryParse(l.Length >= 19 ? l[..19] : "", out var d) ? d : DateTime.MinValue).ToList();
+            bool NearPark(string l) => DateTime.TryParse(l.Length >= 19 ? l[..19] : "", out var d) && parkTimes.Any(x => (d - x).TotalSeconds is >= 0 and <= 8);
+            var bad = lines.Where(l => l.Contains(" relance ") || l.Contains(" abandon ") || l.Contains("erreur ui") || (l.Contains("not met") && !NearPark(l))).ToList();
             Check("journal : aucune relance, erreur ni refus Twitch", bad.Count == 0, string.Join(" ‖ ", bad.Take(14).Select(l => l.Length > 170 ? l[..170] : l)));
         }
         catch (Exception ex) { Check("audit interrompu", false, ex.ToString()); }
@@ -6162,6 +6189,14 @@ partial class BrowserForm : Form
                 if (parts[1] == "pubfigee") { await StuckAdTest(parts[0]); continue; }
                 if (parts[1] == "fluide") { await FluidTest(parts[0]); continue; }
                 if (parts[1] == "audit") { await AuditTest(parts[0]); continue; }
+                // Tests de lecture de Nur Live rangés dans d'autres fichiers (partial class) : « nom=nltest:Xyz » appelle NlTest_Xyz(nom)
+                if (parts[1].StartsWith("nltest:"))
+                {
+                    var test = GetType().GetMethod("NlTest_" + parts[1][7..], System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Public);
+                    if (test == null) File.WriteAllText(Path.Combine(ShotsDir, parts[0] + ".txt"), "ÉCHEC test inconnu : NlTest_" + parts[1][7..]);
+                    else await (Task)test.Invoke(this, new object[] { parts[0] });
+                    continue;
+                }
                 if (parts[1] == "rebond") { await RebondTest(parts[0]); continue; }
                 if (parts[1] == "perf") { await PerfTest(parts[0]); continue; }
                 if (parts[1] == "streams") { await StreamsTest(parts[0]); continue; }

@@ -1299,6 +1299,27 @@ namespace LiteCore
             })();
             """;
 
+        /// Touches de Nur Live quand le focus est dans un lecteur (iframe d'un autre site : la page ne les voit pas).
+        /// Seulement Échap, T, C et 1-9 sans Ctrl/Alt, relayés à la page Nur Live (et à elle seule) qui appelle nlShortcut.
+        /// F, M et Espace restent au lecteur Twitch (ses propres raccourcis : plein écran, muet, pause).
+        public const string KeyRelayScript = """
+            (() => {
+              if (window.top === window || !/(^|\.)(twitch\.tv|kick\.com|youtube\.com|youtube-nocookie\.com)$/.test(location.hostname)) return;
+              if (!(location.ancestorOrigins[0] || "").includes("nurlive.home")) return;
+              addEventListener("keydown", (e) => {
+                if (e.repeat || e.ctrlKey || e.altKey || e.metaKey || !e.isTrusted) return;
+                const t = e.target, tag = t && t.tagName;
+                if (tag === "INPUT" || tag === "TEXTAREA" || (t && t.isContentEditable)) return;
+                let key = "";
+                if (e.key === "Escape") { if (document.fullscreenElement) return; key = "Escape"; }
+                else if (/^Digit[1-9]$/.test(e.code)) key = e.code.slice(5);
+                else if (e.code === "KeyT" || e.code === "KeyC") key = e.code.slice(3).toLowerCase();
+                if (!key) return;
+                try { window.top.postMessage({ nlKey: key }, "https://nurlive.home"); } catch (_) { }
+              }, true);
+            })();
+            """;
+
         const string ProbeTemplate = """
             (() => {
               try {
