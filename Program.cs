@@ -2168,8 +2168,54 @@ partial class BrowserForm : Form
     readonly PillButton updatePill;
     readonly List<ExtInfo> extensions = new();
     readonly string extDir, extListPath;
-    CoreWebView2Profile profile;
+    // Jamais de profil gardé en mémoire : un CoreWebView2Profile meurt avec le WebView2 qui l'a donné (onglet fermé / libéré).
+    // On le redemande à chaque usage à un onglet vivant. extHintView = 1er onglet, seulement pour le tout premier chargement.
+    WebView2 extHintView;
+    CoreWebView2Profile profile => LiveProfile();
     bool extStarted, extBusy;
+
+    static CoreWebView2Profile ProfileOf(WebView2 v)
+    {
+        try { if (v != null && !v.IsDisposed && v.CoreWebView2 != null) return v.CoreWebView2.Profile; }
+        catch { }
+        return null;
+    }
+
+    /// Profil normal (non privé) d'un onglet vivant : l'onglet affiché d'abord, puis n'importe quel autre.
+    CoreWebView2Profile LiveProfile()
+    {
+        var c = Cur;
+        if (c != null && !c.Private) { var p = ProfileOf(c.View); if (p != null) return p; }
+        foreach (var t in tabs.ToArray())
+        {
+            if (t.Private) continue;
+            var p = ProfileOf(t.View);
+            if (p != null) return p;
+        }
+        return ProfileOf(extHintView);
+    }
+
+    static bool IsProfileGone(Exception ex)
+    {
+        for (var x = ex; x != null; x = x.InnerException)
+        {
+            if (x is ObjectDisposedException) return true;
+            if (x is InvalidOperationException && x.Message.Contains("disposed", StringComparison.OrdinalIgnoreCase)) return true;
+            if (x is COMException ce && (uint)ce.HResult == 0x8007139F) return true;
+        }
+        return false;
+    }
+
+    /// Exécute un appel de profil sur un profil vivant ; si l'onglet source est fermé pendant l'appel, on recommence avec un autre.
+    async Task<T> OnProfile<T>(Func<CoreWebView2Profile, Task<T>> f)
+    {
+        for (int i = 0; ; i++)
+        {
+            var p = LiveProfile() ?? throw new InvalidOperationException("aucun onglet normal ouvert pour installer l'extension. Ouvre un onglet (pas privé) puis réessaie.");
+            try { return await f(p); }
+            catch (Exception ex) when (i < 3 && IsProfileGone(ex)) { await Task.Delay(200); }
+        }
+    }
     ExtensionPopup extPopup;
     bool updateReady, updateBusy, updateLoud;
     readonly System.Windows.Forms.Timer spin = new() { Interval = 40 };
@@ -3011,7 +3057,7 @@ partial class BrowserForm : Form
         if (!extStarted && !t.Private && (ShotsDir == null || Environment.GetEnvironmentVariable("LITEBROWSER_EXTENSIONS") == "1"))
         {
             extStarted = true;
-            profile = core.Profile;
+            extHintView = t.View;
             extTask = LoadExtensionsAsync();
         }
     }
@@ -3282,11 +3328,11 @@ partial class BrowserForm : Form
     }
 
     /// Premier onglet normal démarré (cookies, extensions, réglages du profil) : jamais un onglet privé.
-    CoreWebView2 MainCore() => tabs.Where(t => !t.Private).Select(t => t.View.CoreWebView2).FirstOrDefault(x => x != null);
+    CoreWebView2 MainCore() => tabs.ToArray().Where(t => !t.Private && t.View != null && !t.View.IsDisposed).Select(t => { try { return t.View.CoreWebView2; } catch { return null; } }).FirstOrDefault(x => x != null);
 
     /// Profils distincts en cours (normal et privé) : les réglages s'appliquent aux deux.
     IEnumerable<CoreWebView2Profile> Profiles() =>
-        tabs.Select(t => t.View.CoreWebView2?.Profile).Where(p => p != null).GroupBy(p => p.ProfileName + p.IsInPrivateModeEnabled).Select(g => g.First());
+        tabs.ToArray().Select(t => ProfileOf(t.View)).Where(p => p != null).GroupBy(p => p.ProfileName + p.IsInPrivateModeEnabled).Select(g => g.First());
 
     CoreWebView2TrackingPreventionLevel TrackingLevel() => trackingLevel switch
     {
@@ -6934,7 +6980,7 @@ partial class BrowserForm : Form
         try
         {
             IReadOnlyList<CoreWebView2BrowserExtension> installed;
-            try { installed = await profile.GetBrowserExtensionsAsync(); }
+            try { installed = await OnProfile(p => p.GetBrowserExtensionsAsync()); }
             catch { installed = Array.Empty<CoreWebView2BrowserExtension>(); }
 
             foreach (var (storeId, rid) in ReadExtList())
@@ -6962,11 +7008,11 @@ partial class BrowserForm : Form
             var ext = installed?.FirstOrDefault(x => x.Id == e.RuntimeId);
             if (ext == null)
             {
-                try { ext = await profile.AddBrowserExtensionAsync(e.Folder); }
+                try { ext = await OnProfile(p => p.AddBrowserExtensionAsync(e.Folder)); }
                 catch
                 {
                     // déjà chargée sous un autre identifiant : on la retrouve par son nom
-                    var all = await profile.GetBrowserExtensionsAsync();
+                    var all = await OnProfile(p => p.GetBrowserExtensionsAsync());
                     ext = all.FirstOrDefault(x => defaultName != null && x.Name != null &&
                                                   x.Name.Contains(defaultName, StringComparison.OrdinalIgnoreCase));
                     if (ext == null) throw;
@@ -7067,7 +7113,7 @@ partial class BrowserForm : Form
     async Task<CoreWebView2BrowserExtension> FindExtension(ExtInfo e)
     {
         if (profile == null || e.RuntimeId == null) return null;
-        try { return (await profile.GetBrowserExtensionsAsync()).FirstOrDefault(x => x.Id == e.RuntimeId); }
+        try { return (await OnProfile(p => p.GetBrowserExtensionsAsync())).FirstOrDefault(x => x.Id == e.RuntimeId); }
         catch { return null; }
     }
 
