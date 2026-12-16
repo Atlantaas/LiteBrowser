@@ -2432,6 +2432,7 @@ partial class BrowserForm : Form
         LoadM8Settings();
         LoadChannels(appData);
         minuteTimer.Tick += (_, _) => MinuteTick();
+        StartSuivi(); // Features/Suivi.cs : dit à Sanctuary (ce PC seulement) sur quel site on est
         statusTimer.Tick += (_, _) => _ = RefreshStatus();
         FormClosed += (_, _) => { try { tray?.Dispose(); } catch { } };
         FormClosing += async (_, e) =>
@@ -3009,7 +3010,7 @@ partial class BrowserForm : Form
         };
         // Plantage du moteur web : avant, tous les onglets devenaient blancs sans explication
         core.ProcessFailed += (_, e) => BeginInvoke(new Action(() => OnProcessFailed(t, e.ProcessFailedKind, e.Reason, e.ExitCode)));
-        core.IsDocumentPlayingAudioChanged += (_, _) => { t.Audio = core.IsDocumentPlayingAudio; if (t.Audio) PrayerMute(t); strip.Invalidate(); }; // pendant la pause prière, ce qui se lance reste muet
+        core.IsDocumentPlayingAudioChanged += (_, _) => { t.Audio = core.IsDocumentPlayingAudio; if (t.Audio) PrayerMute(t); strip.Invalidate(); SuiviKick(); }; // pendant la pause prière, ce qui se lance reste muet
         core.IsMutedChanged += (_, _) => { t.Muted = core.IsMuted; strip.Invalidate(); };
         core.ContainsFullScreenElementChanged += (_, _) =>
         {
@@ -3080,6 +3081,7 @@ partial class BrowserForm : Form
         if (i < 0 || i >= tabs.Count) return;
         sel = i;
         addrEdited = false; // changement d'onglet : on affiche l'adresse du nouvel onglet
+        SuiviKick();
         revealTimer.Stop();
         revealing = null;
         if (soft)
@@ -3509,6 +3511,7 @@ partial class BrowserForm : Form
             blockedTotal,
             timeSaved = Omni.TimeSaved(blockedTotal),
             searchSuggest,
+            sanctuaryShare,
             isDefault = DefaultBrowser.IsDefault(),
             currentBrowser = DefaultBrowser.CurrentName(),
             importFrom = BookmarkSources().Select(x => x.Name).ToArray(),
@@ -3586,6 +3589,7 @@ partial class BrowserForm : Form
             case "tabDiscard": tabDiscardMin = Math.Clamp(I(15), 0, 240); break;
             case "historySave": historySave = B(); break;
             case "searchSuggest": searchSuggest = B(); break;
+            case "sanctuaryShare": sanctuaryShare = B(); SuiviKick(); break;
             case "clearOnExit": clearOnExit = B(); break;
             case "downloadAsk": downloadAsk = B(); break;
             case "prayerNotify": prayerNotify = B(); break;
@@ -4972,6 +4976,9 @@ partial class BrowserForm : Form
                     result = await ProbePlayers(core, resume, mute);
                     break;
                 case "log": NlLog(Arg(0)); break;
+                case "twitchReal": // « Points » : vraie page twitch.tv à la place de la tuile (Features/NurLivePoints.cs)
+                    result = await SetRealTwitch(core, args.ValueKind == JsonValueKind.Array && args.GetArrayLength() > 0 ? args[0] : default);
+                    break;
                 case "pickEvent": result = null; break;
                 case "testAlert": Notify("LiteBrowser : test d'alerte", "Les alertes Windows fonctionnent. Tu seras prévenu avant chaque match M8."); break;
                 case "open": if (Arg(0) is string u && u.StartsWith("http")) _ = NewTab(u); break;
@@ -5922,7 +5929,7 @@ partial class BrowserForm : Form
         try
         {
             for (int i = 0; i < 40 && !liveStatus.Values.Any(v => v.Live == true); i++) await Task.Delay(1000);
-            var pool = new[] { "otplol_", "mystk", "locklear", "doigby", "gotaga", "zerator", "kamet0", "squeezie", "ibai", "domingo" }
+            var pool = new[] { "otplol_", "mystk", "locklear", "doigby", "gotaga", "zerator", "kamet0", "squeezie", "ibai", "domingo", "bobross", "esl_dota2", "monstercat", "relaxbeats", "chowh1", "jltomy", "mistermv", "xqc", "hasanabi", "caseoh_" }
                 .Select(k => new Channel { Platform = "twitch", Key = k, Label = k }).ToList();
             var ids = (await LiveStatus.FetchAsync(pool)).Where(kv => kv.Value.Live == true).Select(kv => kv.Key).Take(4).ToList();
             Check("lives Twitch en cours", ids.Count >= 2, string.Join(", ", ids));
@@ -5997,12 +6004,8 @@ partial class BrowserForm : Form
             await Task.Delay(3000);
             await Playing("après le menu ⋯");
 
-            await Button("Mixage");
-            await Task.Delay(2500);
-            await Shot("mixage");
-            await Playing("mixage", expectSound: ids.Count);
-            await Button("Son principal");
-            await Task.Delay(2000);
+            // Son : plus aucun curseur dans Nur Live (Ryan le gère dans la barre Twitch)
+            Check("aucun curseur de son dans Nur Live", await JsN("!document.querySelector('.tile-vol, input.master')") == "true");
 
             foreach (var l in new[] { "Grand + bande", "Grand + colonne", "Grille auto" })
             {
@@ -6034,10 +6037,10 @@ partial class BrowserForm : Form
             await Key("t");
             await Task.Delay(2000);
 
-            await JsN("(() => { [...document.querySelectorAll('.nav-btn')].find(b => b.title === 'Réglages').click(); return 1; })()"); await Task.Delay(800); await JsN("document.querySelector('button.switch[aria-label=\"Mode éco\"]').click()"); await JsN("[...document.querySelectorAll('.nav-btn')].find(b => b.title === 'Lives').click()");
+            await JsN("(() => { [...document.querySelectorAll('.nav-btn')].find(b => b.title === 'Réglages').click(); return 1; })()"); await Task.Delay(800); await JsN("document.querySelector('button.switch[aria-label^=\"Basse qualité\"]').click()"); await JsN("[...document.querySelectorAll('.nav-btn')].find(b => b.title === 'Lives').click()");
             await Task.Delay(3000);
             await Playing("mode éco coupé");
-            await JsN("(() => { [...document.querySelectorAll('.nav-btn')].find(b => b.title === 'Réglages').click(); return 1; })()"); await Task.Delay(800); await JsN("document.querySelector('button.switch[aria-label=\"Mode éco\"]').click()"); await JsN("[...document.querySelectorAll('.nav-btn')].find(b => b.title === 'Lives').click()");
+            await JsN("(() => { [...document.querySelectorAll('.nav-btn')].find(b => b.title === 'Réglages').click(); return 1; })()"); await Task.Delay(800); await JsN("document.querySelector('button.switch[aria-label^=\"Basse qualité\"]').click()"); await JsN("[...document.querySelectorAll('.nav-btn')].find(b => b.title === 'Lives').click()");
             await Task.Delay(15_000); // qualité éco réappliquée
             await Playing("mode éco remis");
 
@@ -6289,6 +6292,7 @@ partial class BrowserForm : Form
                 if (parts[1] == "pc-menus") { await PcMenusTest(parts[0]); continue; }
                 if (parts[1] == "pc-onglets") { await PcOngletsTest(parts[0]); continue; }
                 if (parts[1] == "commandes") { await CommandesTest(parts[0]); continue; } // Features/Commandes.cs
+                if (parts[1] == "suivi") { await SuiviTest(parts[0]); continue; } // Features/Suivi.cs
                 if (parts[1] == "youtube")
                 {
                     var yr = new List<string>();
@@ -7446,6 +7450,7 @@ partial class BrowserForm : Form
         if (settings.TryGetValue("prayer.reminder", out var pr) && int.TryParse(pr, out var pri)) prayerReminder = Math.Clamp(pri, 0, 60);
         blockedTotal = blockedSaved = settings.TryGetValue("stats.blocked", out var sbl) && long.TryParse(sbl, out var sbv) ? Math.Max(0, sbv) : 0;
         searchSuggest = !settings.TryGetValue("omni.suggest", out var osg) || osg == "1";
+        sanctuaryShare = !settings.TryGetValue("sanctuary.share", out var ssh) || ssh == "1";
         defaultLater = settings.TryGetValue("default.later", out var dl) && dl == "1";
     }
 
@@ -7484,6 +7489,7 @@ partial class BrowserForm : Form
                 "prayer.reminder=" + prayerReminder,
                 "stats.blocked=" + blockedTotal,
                 "omni.suggest=" + (searchSuggest ? "1" : "0"),
+                "sanctuary.share=" + (sanctuaryShare ? "1" : "0"),
                 "default.later=" + (defaultLater ? "1" : "0"),
                 // réglages d'autres versions (ex. chemin Nur Live) : conservés tels quels
             }.Concat(settings.Where(kv => kv.Key.StartsWith("nurlive.")).Select(kv => kv.Key + "=" + kv.Value)));

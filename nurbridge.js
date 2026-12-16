@@ -161,6 +161,8 @@
     pin: async () => { data.pinned = !!(await rpc("pin")); return snap(); },
     fullscreen: async (v) => { data.fullscreen = !!(await rpc("fullscreen", [v === undefined ? null : v])); emit(); return true; },
     openLogs: () => rpc("openLogs"),
+    // « Points » : vraie page twitch.tv du principal, posée sur sa tuile ({channel, x, y, w, h, muted, shown} ou null)
+    twitchReal: (o) => rpc("twitchReal", [o || null]),
     twitchLogin: async () => { const a = await rpc("twitchLogin"); if (a) data.auth = a; return snap(); },
     twitchLogout: async () => {
       const a = await rpc("twitchLogout");

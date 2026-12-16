@@ -38,6 +38,7 @@ static class Program
         OmniTests();
         TabTests();
         PaletteTests();
+        await SuiviTests();
         WindowAndTabPlaceTests();
         NurLiveTests();
         PrayerParsing();
@@ -860,5 +861,98 @@ static class Program
             Check("dernière release trouvée : v" + r?.Version, r != null && r.Value.Url.EndsWith(".exe"));
         }
         catch (Exception e) { Check("GitHub", false, e.Message); }
+    }
+
+    // ---------- Partage d'activité avec Sanctuary (Features/Suivi.Logique.cs) ----------
+    static async Task SuiviTests()
+    {
+        Section("Partage d'activité avec Sanctuary");
+        Check("site : hôte sans www, en minuscules", SanctuaryShare.Site("https://WWW.YouTube.com/watch?v=abc&t=3") == "youtube.com");
+        Check("site : sous-domaine gardé", SanctuaryShare.Site("https://music.youtube.com/x") == "music.youtube.com");
+        Check("site : pages de LiteBrowser, fichiers, IP, local = vide",
+            SanctuaryShare.Site("https://litebrowser.home/settings.html") == "" && SanctuaryShare.Site("file:///C:/x.html") == ""
+            && SanctuaryShare.Site("http://192.168.18.1/admin") == "" && SanctuaryShare.Site("http://localhost:3000/") == ""
+            && SanctuaryShare.Site("about:blank") == "" && SanctuaryShare.Site(null) == "" && SanctuaryShare.Site("edge://settings") == "");
+        Check("sonde : 0 à 3, le reste = rien", SanctuaryShare.ParseProbe("3") == (true, true) && SanctuaryShare.ParseProbe("1") == (true, false)
+            && SanctuaryShare.ParseProbe("2") == (false, true) && SanctuaryShare.ParseProbe("null") == (false, false) && SanctuaryShare.ParseProbe("7") == (false, false) && SanctuaryShare.ParseProbe(null) == (false, false));
+
+        Check("Twitch : une chaîne = stream, en direct si ça joue", SanctuaryShare.Classify("https://www.twitch.tv/gotaga", true, false) == ("stream", true));
+        Check("Twitch : rediffusion = vidéo, pas en direct", SanctuaryShare.Classify("https://www.twitch.tv/videos/123", true, true) == ("video", false));
+        Check("Twitch : accueil sans lecture = page", SanctuaryShare.Classify("https://www.twitch.tv/directory", false, false) == ("page", false));
+        Check("YouTube : vidéo", SanctuaryShare.Classify("https://www.youtube.com/watch?v=1", true, false) == ("video", false));
+        Check("YouTube : direct = stream", SanctuaryShare.Classify("https://www.youtube.com/watch?v=1", true, true) == ("stream", true));
+        Check("YouTube : accueil sans lecture = page", SanctuaryShare.Classify("https://www.youtube.com/", false, false) == ("page", false));
+        Check("autre site : page, ou vidéo si une vidéo joue", SanctuaryShare.Classify("https://lemonde.fr/a", false, false) == ("page", false) && SanctuaryShare.Classify("https://www.netflix.com/watch/1", true, false) == ("video", false));
+
+        var yt = SanctuaryShare.Build(new[] { new ShareTab { Url = "https://www.youtube.com/watch?v=SECRET123", Selected = true, VideoPlaying = true, Audio = true } });
+        Check("rapport YouTube", yt == "{\"app\":\"litebrowser\",\"site\":\"youtube.com\",\"kind\":\"video\",\"playing\":true,\"live\":false,\"nurLive\":{\"count\":0},\"others\":[]}", yt);
+        Check("… jamais l'adresse ni l'identifiant de la vidéo", !yt.Contains("SECRET123") && !yt.Contains("http") && !yt.Contains("watch"));
+
+        var tw = SanctuaryShare.Build(new[] { new ShareTab { Url = "https://www.twitch.tv/nomdechaine", Selected = true, VideoPlaying = true } });
+        Check("rapport Twitch : stream en direct, sans le nom de la chaîne", tw.Contains("\"site\":\"twitch.tv\"") && tw.Contains("\"kind\":\"stream\"") && tw.Contains("\"live\":true") && !tw.Contains("nomdechaine"), tw);
+
+        var nl = SanctuaryShare.Build(new[] { new ShareTab { Url = "https://nurlive.home/index.html", Selected = true, NurLive = true, Players = 3, Audio = true } });
+        Check("Nur Live : twitch.tv, stream, 3 lives", nl.Contains("\"site\":\"twitch.tv\"") && nl.Contains("\"kind\":\"stream\"") && nl.Contains("\"playing\":true") && nl.Contains("\"nurLive\":{\"count\":3}"), nl);
+        var nl0 = SanctuaryShare.Build(new[] { new ShareTab { Url = "https://nurlive.home/index.html", Selected = true, NurLive = true, Players = 0 } });
+        Check("Nur Live vide : page sans site", nl0.Contains("\"site\":\"\"") && nl0.Contains("\"kind\":\"page\"") && nl0.Contains("\"playing\":false"), nl0);
+
+        Check("onglet affiché privé : RIEN (null)", SanctuaryShare.Build(new[] {
+            new ShareTab { Url = "https://www.youtube.com/watch?v=1", Selected = true, Private = true, VideoPlaying = true },
+            new ShareTab { Url = "https://www.twitch.tv/x", Audio = true } }) == null);
+        Check("aucun onglet affiché : rien", SanctuaryShare.Build(new ShareTab[0]) == null && SanctuaryShare.Build(null) == null);
+
+        var bg = SanctuaryShare.Build(new[] {
+            new ShareTab { Url = "https://docs.google.com/document/d/abc", Selected = true },
+            new ShareTab { Url = "https://www.twitch.tv/chaine", Audio = true },
+            new ShareTab { Url = "https://www.twitch.tv/autre", Audio = true },
+            new ShareTab { Url = "https://www.youtube.com/watch?v=2", Audio = true, Muted = true },
+            new ShareTab { Url = "https://secret.example/prive", Audio = true, Private = true },
+            new ShareTab { Url = "https://lemonde.fr/", Audio = false },
+            new ShareTab { Url = "https://nurlive.home/index.html", NurLive = true, Players = 2, Audio = true } });
+        Check("onglets de fond : seulement ceux qui jouent du son, ni privés ni muets, sans doublon",
+            bg.Contains("\"site\":\"docs.google.com\",\"kind\":\"page\",\"playing\":false") && bg.EndsWith("\"others\":[{\"site\":\"twitch.tv\",\"kind\":\"stream\"}]}"), bg);
+        Check("… le site privé n'apparaît nulle part", !bg.Contains("secret") && !bg.Contains("youtube") && !bg.Contains("lemonde"));
+
+        var t0 = new DateTime(2026, 12, 13, 12, 0, 0);
+        Check("Sanctuary fermé : 3 essais, puis un par minute", SanctuaryShare.ShouldTry(2, t0, t0.AddSeconds(15)) && !SanctuaryShare.ShouldTry(3, t0, t0.AddSeconds(45)) && SanctuaryShare.ShouldTry(3, t0, t0.AddSeconds(60)));
+
+        // Envoi réel sur un petit serveur local, puis hub fermé : silencieux dans les deux cas
+        string got = null; int port = 0;
+        var srv = new System.Net.Sockets.TcpListener(System.Net.IPAddress.Loopback, 0);
+        try
+        {
+            srv.Start(); port = ((System.Net.IPEndPoint)srv.LocalEndpoint).Port;
+            var serve = Task.Run(async () =>
+            {
+                using var c = await srv.AcceptTcpClientAsync();
+                using var ns = c.GetStream();
+                var buf = new byte[8192]; var sb = new StringBuilder();
+                while (true)
+                {
+                    int n = await ns.ReadAsync(buf, 0, buf.Length);
+                    if (n <= 0) break;
+                    sb.Append(Encoding.UTF8.GetString(buf, 0, n));
+                    var txt = sb.ToString(); int h = txt.IndexOf("\r\n\r\n");
+                    if (h < 0) continue;
+                    var m = System.Text.RegularExpressions.Regex.Match(txt, @"Content-Length:\s*(\d+)", System.Text.RegularExpressions.RegexOptions.IgnoreCase);
+                    if (m.Success && Encoding.UTF8.GetByteCount(txt.Substring(h + 4)) >= int.Parse(m.Groups[1].Value)) break;
+                }
+                got = sb.ToString();
+                var res = Encoding.ASCII.GetBytes("HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: 11\r\nConnection: close\r\n\r\n{\"ok\":true}");
+                await ns.WriteAsync(res, 0, res.Length);
+            });
+            using var http = new System.Net.Http.HttpClient(new System.Net.Http.SocketsHttpHandler { UseProxy = false }) { Timeout = TimeSpan.FromSeconds(3) };
+            bool ok = await SanctuaryShare.PostAsync(http, "http://127.0.0.1:" + port + "/api/activity/browser", yt);
+            await Task.WhenAny(serve, Task.Delay(3000));
+            Check("envoi : POST JSON reçu par le serveur local", ok && got != null && got.StartsWith("POST /api/activity/browser") && got.Contains("application/json") && got.EndsWith(yt), got);
+            srv.Stop();
+            var sw = Stopwatch.StartNew();
+            bool off = await SanctuaryShare.PostAsync(http, "http://127.0.0.1:" + port + "/api/activity/browser", yt);
+            Check("Sanctuary fermé : pas d'erreur, réponse « non » en moins de 3 s", !off && sw.ElapsedMilliseconds < 3500, sw.ElapsedMilliseconds + " ms");
+            Check("rien à envoyer (privé) : aucun appel", !await SanctuaryShare.PostAsync(http, "http://127.0.0.1:" + port + "/", null));
+        }
+        catch (Exception e) { Check("serveur local de test", false, e.Message); }
+        finally { try { srv.Stop(); } catch { } }
+        Check("adresse par défaut : ce PC seulement", SanctuaryShare.Endpoint.StartsWith("http://127.0.0.1:3847/"));
     }
 }
