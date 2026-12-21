@@ -26,22 +26,56 @@ partial class BrowserForm
                 "new Set([...document.querySelectorAll('.rise')].map(e => getComputedStyle(e).animationDelay)).size")).Trim('"') is var n && int.TryParse(n, out var k) && k >= 4, n);
 
             // la carte « Prochaine prière » attend les horaires : jusqu'à 8 s
-            string hasBar = "false";
-            for (int i = 0; i < 80 && hasBar != "true"; i++) { hasBar = await core.ExecuteScriptAsync("!!document.querySelector('#now .nbar i')"); if (hasBar != "true") await Task.Delay(100); }
-            if (hasBar == "true")
+            string hasArc = "false";
+            for (int i = 0; i < 80 && hasArc != "true"; i++) { hasArc = await core.ExecuteScriptAsync("!!document.querySelector('#now .arc .sun')"); if (hasArc != "true") await Task.Delay(50); }
+            if (hasArc == "true")
             {
+                // Pellicule : l'arc qui se compose, image par image
+                var t0 = DateTime.Now;
                 var a2 = await core.ExecuteScriptAsync(anims);
-                await Task.Delay(250);
-                await ShotAsync(name + "_2_barre");
-                C("carte prière : la barre se trace (animation « draw »)", a2.Contains("draw") || (await core.ExecuteScriptAsync("document.querySelector('#now .nbar i').className")).Contains("draw"), a2);
-                await Task.Delay(2600);
+                foreach (var (ms, tag) in new[] { (250, "a"), (700, "b"), (1150, "c"), (1700, "d"), (2300, "e"), (2900, "f") })
+                {
+                    var wait = ms - (int)(DateTime.Now - t0).TotalMilliseconds;
+                    if (wait > 0) await Task.Delay(wait);
+                    await ShotAsync(name + "_arc_" + tag);
+                }
+                C("arc du jour : horizon et arc qui s'encrent, repères qui s'allument, point qui voyage, nom révélé",
+                    a2.Contains("ink") && a2.Contains("pop") && a2.Contains("travel") && a2.Contains("reveal"), a2);
+                C("… un repère par horaire (lever compris)", (await core.ExecuteScriptAsync("document.querySelectorAll('#now .arc .tk').length")) == "6");
+                C("… dessiné en pixels réels (pas étiré)", (await core.ExecuteScriptAsync(
+                    "(() => { const a = document.querySelector('#now .arc'), s = a.querySelector('svg'); return Math.abs(+s.getAttribute('width') - a.clientWidth) <= 2; })()")) == "true");
+                // redessin pendant l'entrée : l'animation continue (décalage --el) au lieu de repartir de zéro
+                var cont = await core.ExecuteScriptAsync("(() => { document.getElementById('nowCd').__t = ''; renderNow(); const w = document.querySelector('#now .pw'); return w.classList.contains('intro') + ' ' + w.style.getPropertyValue('--el'); })()");
+                C("… redessinée pendant l'entrée : elle continue là où elle en était", cont.Contains("true -") || cont.Contains("false"), cont);
+                await Task.Delay(Math.Max(0, 3900 - (int)(DateTime.Now - t0).TotalMilliseconds));
+                var gap = await core.ExecuteScriptAsync(
+                    "(() => { const p = document.querySelector('#now .arc .done'), q = p.getPointAtLength(p.getTotalLength()), a = document.querySelector('#now .arc').getBoundingClientRect(), r = document.querySelector('#now .sun').getBoundingClientRect(); return Math.round(Math.hypot(r.left + r.width / 2 - a.left - q.x, r.top + r.height / 2 - a.top - q.y)); })()");
+                C("à l'arrivée : le point est exactement au bout du trait parcouru", int.TryParse(gap.Trim('"'), out var g) && g <= 2, gap + " px");
+                // En journée (simulé : Dhuhr + 1 h 30) : l'arc se recompose, le point monte sur l'arc, lueur sous le trajet
+                var dayJs = "(() => { const pi = prayerInfo(); pi.now = new Date(pi.times.find(t => t.key === 'Dhuhr').d.getTime() + 90 * 60000); pi.next = pi.times.find(t => t.key === 'Asr');"
+                    + " const box = document.getElementById('now'), w = box.querySelector('.pw'); w.classList.remove('intro'); void w.offsetWidth;"
+                    + " w.querySelector('.arc').outerHTML = dayArc(pi, Math.round(box.clientWidth - 48)); w.style.setProperty('--el', '0ms'); w.classList.add('intro');"
+                    + " return !!box.querySelector('.arc .glow') + ' ' + box.querySelectorAll('.arc .tk.past').length; })()";
+                var dayRes = await core.ExecuteScriptAsync(dayJs);
+                var t1 = DateTime.Now;
+                foreach (var (ms, tag) in new[] { (1200, "g"), (1900, "h"), (3300, "i") })
+                {
+                    var wait = ms - (int)(DateTime.Now - t1).TotalMilliseconds;
+                    if (wait > 0) await Task.Delay(wait);
+                    await ShotAsync(name + "_arc_" + tag);
+                }
+                C("en journée : lueur sous le trajet, Fajr, lever et Dhuhr passés (pleins)", dayRes.Contains("true 3"), dayRes);
+                await core.ExecuteScriptAsync("document.getElementById('now').__html = ''; renderNow()");
+                await Task.Delay(2200); // le compte à rebours refait un tour : les chiffres qui changent roulent
                 var rolls = await core.ExecuteScriptAsync("document.querySelectorAll('#nowCd .d').length + '/' + document.querySelectorAll('#nowCd .roll').length");
                 await ShotAsync(name + "_3_chiffres");
                 var parts = rolls.Trim('"').Split('/');
                 C("compte à rebours : chiffres séparés, seuls ceux qui changent roulent",
                     parts.Length == 2 && int.Parse(parts[0]) >= 6 && int.Parse(parts[1]) >= 1 && int.Parse(parts[1]) < int.Parse(parts[0]), rolls);
+                var running = await core.ExecuteScriptAsync("JSON.stringify(document.getAnimations().filter(a => a.playState === 'running' && a.animationName !== 'roll').map(a => a.animationName))");
+                C("après 4 s : plus rien ne tourne, hormis le chiffre qui roule chaque seconde (pas de boucle hors des 10 dernières minutes)", running.Contains("[]") || running.Contains("breatheSun"), running);
             }
-            else C("carte prière affichée (horaires reçus)", false, "pas d'horaires en 8 s : barre et chiffres non vérifiés");
+            else C("carte prière affichée (horaires reçus)", false, "pas d'horaires en 8 s : arc et chiffres non vérifiés");
 
             C("après l'entrée : la classe intro est retirée (rien ne rejoue)", (await core.ExecuteScriptAsync("document.body.classList.contains('intro')")) == "false");
 
