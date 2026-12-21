@@ -346,10 +346,10 @@ partial class BrowserForm
         if ((DateTime.Now - tabSearchClosedAt).TotalMilliseconds < 250) return; // clic sur le bouton qui vient de la refermer
         if (tabs.Count == 0) return;
         HideOmni(); TabHover(-1);
-        tabSearchField ??= new Font("Segoe UI", 10.5f);
-        tabSearchTitle ??= new Font("Segoe UI", 9.75f);
-        tabSearchSub ??= new Font("Segoe UI", 8.5f);
-        tabSearchSmall ??= new Font("Segoe UI", 8.25f);
+        tabSearchField ??= Polices.Ui(10.5f);
+        tabSearchTitle ??= Polices.Ui(9.75f);
+        tabSearchSub ??= Polices.Ui(8.5f);
+        tabSearchSmall ??= Polices.Ui(8.25f);
         var p = new TabSearchPopup(iconSmall, tabSearchField, tabSearchTitle, tabSearchSub, tabSearchSmall, theme, Offscreen);
         p.Picked += t =>
         {

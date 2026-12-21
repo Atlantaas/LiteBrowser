@@ -64,7 +64,7 @@ partial class BrowserForm
         sitePrefsPath = Path.Combine(dataDir, "sites.json");
         try { sitePrefs = SitePrefs.Parse(File.Exists(sitePrefsPath) ? File.ReadAllText(sitePrefsPath) : null); }
         catch { sitePrefs = new SitePrefs(); }
-        zoomBadge = new ZoomBadge(new Font("Segoe UI", 8.5f, FontStyle.Bold), () => addr.Box.BackColor) { Visible = false };
+        zoomBadge = new ZoomBadge(Polices.Ui(8.5f, semi: true), () => addr.Box.BackColor) { Visible = false };
         zoomBadge.Click += (_, _) => ZoomStep(Cur, 0);
         addr.Extra = zoomBadge;
         LocationChanged += (_, _) => PlacePermCard();
@@ -236,13 +236,13 @@ partial class BrowserForm
     ToolStripItem ZoomMenuRow()
     {
         SitesInit();
-        var font = new Font("Segoe UI", 9.5f);
+        var font = Polices.Ui(9.5f);
         var panel = new Panel { BackColor = theme.Bar, Size = new Size(S(300), S(34)) };
         var title = new Label { Text = "Zoom", AutoSize = false, ForeColor = theme.Text, BackColor = theme.Bar, Font = font, TextAlign = ContentAlignment.MiddleLeft };
         var minus = new IconButton("", iconSmall) { Theme = theme, BackColor = theme.Bar };
         var plus = new IconButton("", iconSmall) { Theme = theme, BackColor = theme.Bar };
-        var value = new Label { AutoSize = false, ForeColor = theme.Text, BackColor = theme.Bar, Font = new Font("Segoe UI", 9.5f, FontStyle.Bold), TextAlign = ContentAlignment.MiddleCenter };
-        var reset = new PillButton("Réinitialiser", new Font("Segoe UI", 8.5f)) { Subtle = true, Theme = theme, BackColor = theme.Bar };
+        var value = new Label { AutoSize = false, ForeColor = theme.Text, BackColor = theme.Bar, Font = Polices.Ui(9.5f, semi: true), TextAlign = ContentAlignment.MiddleCenter };
+        var reset = new PillButton("Réinitialiser", Polices.Ui(8.5f)) { Subtle = true, Theme = theme, BackColor = theme.Bar };
         panel.Controls.AddRange(new Control[] { title, minus, value, plus, reset });
         tip.SetToolTip(minus, "Zoom arrière (Ctrl+−)");
         tip.SetToolTip(plus, "Zoom avant (Ctrl++)");
@@ -905,10 +905,10 @@ sealed class SitePermCard : Form
     public SitePermCard(Font icons)
     {
         glyphFont = new Font(icons.FontFamily, 13f);
-        hostFont = new Font("Segoe UI Semibold", 10.5f);
-        textFont = new Font("Segoe UI", 10f);
-        btnFont = new Font("Segoe UI Semibold", 9.5f);
-        smallFont = new Font("Segoe UI", 9f);
+        hostFont = Polices.Ui(10.5f, semi: true);
+        textFont = Polices.Ui(10f);
+        btnFont = Polices.Ui(9.5f, semi: true);
+        smallFont = Polices.Ui(9f);
         FormBorderStyle = FormBorderStyle.None;
         ShowInTaskbar = false;
         StartPosition = FormStartPosition.Manual;

@@ -187,8 +187,9 @@ partial class BrowserForm
               } finally { state.channels = keep; renderLives(); }
             })()");
             Check("Accueil : spectateurs qui changent et chaînes réordonnées gardent le focus clavier", foc2.Contains("\\\"meme\\\":true") && foc2.Contains("\\\"chaine\\\":\\\"twitch:lbbeta\\\"") && foc2.Contains("\\\"premiere\\\":\\\"twitch:lbbeta\\\""), foc2);
-            var pr = await PsJs(hc, "(() => { const n = document.querySelector('#prayers .next'); return n ? getComputedStyle(n.querySelector('.n')).display + ' ' + getComputedStyle(n).borderRadius : 'absente'; })()");
-            Check("Accueil : la carte « Prochaine prière » garde sa mise en page", pr == "\"flex 14px\"" || pr.Contains("absente"), pr);
+            // refonte v5 : la prochaine prière est dans la carte albâtre « Maintenant » (#now), rayon 8 px
+            var pr = await PsJs(hc, "(() => { const n = document.getElementById('now'); return n ? getComputedStyle(n).borderRadius + ' ' + (n.textContent.trim().length > 0) : 'absente'; })()");
+            Check("Accueil : la carte « Maintenant » est là, avec du texte et sa mise en page", pr == "\"8px true\"", pr);
             var kb = await PsJs(hc, "(() => { const ch = document.querySelector('.ch'); if (!ch) return 'pas de chaîne'; ch.focus(); return JSON.stringify({ tab: ch.tabIndex, focus: document.activeElement === ch }); })()");
             await Task.Delay(300);
             var op = await PsJs(hc, "getComputedStyle(document.querySelector('.ch .ca')).opacity");

@@ -284,6 +284,34 @@ namespace LiteCore
                 "https://api.aladhan.com/v1/timings/{0:dd-MM-yyyy}?latitude={1:0.####}&longitude={2:0.####}&method={3}",
                 date, lat, lon, method);
 
+        /// Horaires donnés par Sanctuary (GET 127.0.0.1:3847/api/sanctuary/prayer) : une seule heure partout sur le PC.
+        /// null si Sanctuary n'a pas d'horaires (ok:false), réponse illisible, ou moins de 5 prières lisibles.
+        public static PrayerDay ParseSanctuary(string json, DateTime date)
+        {
+            try
+            {
+                using var doc = JsonDocument.Parse(json ?? "");
+                var r = doc.RootElement;
+                if (r.ValueKind != JsonValueKind.Object || !r.TryGetProperty("ok", out var ok) || ok.ValueKind != JsonValueKind.True) return null;
+                if (!r.TryGetProperty("times", out var t) || t.ValueKind != JsonValueKind.Object) return null;
+                var day = new PrayerDay
+                {
+                    Date = date.Date,
+                    City = r.TryGetProperty("city", out var c) && c.ValueKind == JsonValueKind.String ? c.GetString() : "",
+                    Source = "Sanctuary" + (r.TryGetProperty("method", out var me) && me.ValueKind == JsonValueKind.String && me.GetString().Length > 0 ? " (" + me.GetString() + ")" : ""),
+                };
+                foreach (var (key, name) in Names)
+                {
+                    if (!t.TryGetProperty(key, out var v) || v.ValueKind != JsonValueKind.String) continue;
+                    var m = Regex.Match(v.GetString() ?? "", "^(\\d{1,2}):(\\d{2})");
+                    if (m.Success && int.Parse(m.Groups[1].Value) < 24 && int.Parse(m.Groups[2].Value) < 60)
+                        day.Times.Add((key, name, new TimeSpan(int.Parse(m.Groups[1].Value), int.Parse(m.Groups[2].Value), 0)));
+                }
+                return day.Times.Count(x => x.Key != "Sunrise") >= 5 ? day : null;
+            }
+            catch { return null; }
+        }
+
         public static PrayerDay Parse(string json, DateTime date, string city)
         {
             using var doc = JsonDocument.Parse(json);
@@ -1176,6 +1204,8 @@ namespace LiteCore
             new("prayerPause", "Pause prière : couper le son de tout", "", "priere salat silence muet son couper"),
             new("prayerResume", "Reprendre le son après la prière", "", "priere son remettre reprendre"),
             new("prayers", "Horaires des prières", "", "priere salat horaires mosquee"),
+            new("focusStart", "Lancer une Bulle Focus", "", "focus concentration travail bloquer distraction procrastination mission"),
+            new("focusStop", "Arrêter la Bulle Focus", "", "focus concentration fin stop"),
             new("newTab", "Nouvel onglet", "Ctrl+T", "tab ouvrir"),
             new("privateTab", "Nouvel onglet privé", "Ctrl+Maj+N", "incognito prive navigation privee"),
             new("reopen", "Rouvrir l'onglet fermé", "Ctrl+Maj+T", "restaurer annuler fermeture"),
@@ -1192,6 +1222,7 @@ namespace LiteCore
             new("shot", "Capture de la partie visible", "Ctrl+Maj+X", "screenshot image ecran"),
             new("shotFull", "Capture de la page entière", "Ctrl+Maj+S", "screenshot image longue"),
             new("pip", "Image dans l'image (vidéo flottante)", "Alt+P", "pip video flottante"),
+            new("reader", "Mode lecture (article propre, sans pubs)", "Alt+L", "lecture lire article texte reader propre"),
             new("lens", "Lens : copier le texte d'une image ou d'une vidéo", "Ctrl+Maj+L", "ocr texte google lens"),
             new("split", "Vue partagée (deux pages côte à côte)", "Ctrl+Maj+D", "diviser cote a cote split"),
             new("fullscreen", "Plein écran", "F11", "ecran entier"),

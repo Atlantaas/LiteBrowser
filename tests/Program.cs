@@ -38,6 +38,8 @@ static class Program
         OmniTests();
         TabTests();
         PaletteTests();
+        FocusTests();
+        DesignGuard();
         await SuiviTests();
         WindowAndTabPlaceTests();
         NurLiveTests();
@@ -667,6 +669,67 @@ static class Program
         Check("onglet lâché après le dernier : au bout", TabPlace.DropIndex(tabsX, 900) == 4);
         Check("épinglé : reste dans le groupe des épinglés", TabPlace.InGroup(5, true, 2, 6) == 2 && TabPlace.InGroup(0, true, 2, 6) == 0);
         Check("non épinglé : jamais au milieu des épinglés", TabPlace.InGroup(0, false, 2, 6) == 2 && TabPlace.InGroup(9, false, 2, 6) == 6);
+    }
+
+    /// Garde-fou de la refonte v5 : aucune capitale espacée, ni cyan, ni police non embarquée dans les pages intégrées.
+    static void DesignGuard()
+    {
+        Section("Garde-fou design (refonte v5)");
+        var dir = new DirectoryInfo(AppContext.BaseDirectory);
+        while (dir != null && !File.Exists(Path.Combine(dir.FullName, "LiteBrowser.csproj"))) dir = dir.Parent;
+        if (dir == null) { Check("dossier du projet trouvé", false); return; }
+        foreach (var name in new[] { "home.html", "settings.html", "multi.html", "focus.html", "lecture.html" })
+        {
+            var f = Path.Combine(dir.FullName, name);
+            if (!File.Exists(f)) { Check(name + " présent", false); continue; }
+            var css = File.ReadAllText(f);
+            var upper = System.Text.RegularExpressions.Regex.Matches(css, @"text-transform\s*:\s*uppercase").Count;
+            var spacing = System.Text.RegularExpressions.Regex.Matches(css, @"letter-spacing\s*:\s*\.?[1-9]").Count;
+            Check($"{name} : aucune capitale espacée (uppercase {upper}, letter-spacing positif {spacing})", upper == 0 && spacing == 0);
+            var cyan = System.Text.RegularExpressions.Regex.IsMatch(css, @"#0ff\b|#00ffff|\bcyan\b|#22d3ee|#06b6d4", System.Text.RegularExpressions.RegexOptions.IgnoreCase);
+            Check($"{name} : pas de cyan", !cyan);
+            Check($"{name} : polices embarquées (Figtree)", css.Contains("fonts/Figtree"));
+        }
+        foreach (var font in new[] { "Figtree-Regular.ttf", "Lora-SemiBold.ttf", "JetBrainsMono-Regular.ttf" })
+            Check("police embarquée : " + font, File.Exists(Path.Combine(dir.FullName, "fonts", font)));
+    }
+
+    static void FocusTests()
+    {
+        Section("Horaires : suivre Sanctuary");
+        var hubJson = "{\"ok\":true,\"method\":\"UOIF\",\"city\":\"Creutzwald\",\"name\":\"Fajr\",\"at\":\"07:07\",\"times\":{\"Fajr\":\"07:07\",\"Sunrise\":\"08:25\",\"Dhuhr\":\"13:00\",\"Asr\":\"14:20\",\"Maghrib\":\"16:42\",\"Isha\":\"19:00\"}}";
+        var hd = Prayers.ParseSanctuary(hubJson, new DateTime(2026, 12, 21));
+        Check("réponse réelle du hub (21/12) : 6 horaires, ville et source", hd != null && hd.Times.Count == 6 && hd.City == "Creutzwald" && hd.Source == "Sanctuary (UOIF)", hd == null ? "null" : string.Join(" ", hd.Times.Select(x => x.Key + "=" + x.Time)));
+        Check("… Isha à 19:00 comme dans l'appli", hd != null && hd.Times.Any(x => x.Key == "Isha" && x.Time == new TimeSpan(19, 0, 0)));
+        Check("Sanctuary sans horaires (ok:false) → calcul habituel", Prayers.ParseSanctuary("{\"ok\":false}", DateTime.Today) == null);
+        Check("réponse illisible ou heures absurdes → calcul habituel", Prayers.ParseSanctuary("<html>", DateTime.Today) == null
+            && Prayers.ParseSanctuary("{\"ok\":true,\"times\":{\"Fajr\":\"99:99\",\"Dhuhr\":\"13:00\"}}", DateTime.Today) == null);
+
+        Section("Bulle Focus (porte d'intention)");
+        var sites = Bulle.DefaultSites;
+        var now = new DateTime(2026, 12, 21, 21, 0, 0);
+        var none = new Dictionary<string, DateTime>();
+        Check("YouTube pendant la bulle : porte", Bulle.ShouldGate("https://www.youtube.com/watch?v=x", true, sites, none, now));
+        Check("sous-domaine (m.youtube.com, clips.twitch.tv) : porte", Bulle.ShouldGate("https://m.youtube.com/", true, sites, none, now) && Bulle.ShouldGate("https://clips.twitch.tv/abc", true, sites, none, now));
+        Check("faux ami (notyoutube.com) : pas de porte", !Bulle.ShouldGate("https://notyoutube.com/", true, sites, none, now));
+        Check("site hors liste : pas de porte", !Bulle.ShouldGate("https://fr.wikipedia.org/", true, sites, none, now));
+        Check("sans bulle : jamais de porte", !Bulle.ShouldGate("https://www.youtube.com/", false, sites, none, now));
+        Check("page interne (Nur Live, multistream) : jamais de porte", !Bulle.ShouldGate("https://www.twitch.tv/x", true, sites, none, now, local: true));
+        Check("adresse non web (about:blank, fichier) : pas de porte", !Bulle.ShouldGate("about:blank", true, sites, none, now) && !Bulle.ShouldGate("file:///C:/a.html", true, sites, none, now));
+        var pass = new Dictionary<string, DateTime> { ["youtube.com"] = now.AddMinutes(3) };
+        Check("passe « 5 min » en cours : le site s'ouvre", !Bulle.ShouldGate("https://www.youtube.com/", true, sites, pass, now));
+        Check("… mais pas un autre site de la liste", Bulle.ShouldGate("https://www.twitch.tv/", true, sites, pass, now));
+        Check("passe fini : la porte revient", Bulle.ShouldGate("https://www.youtube.com/", true, sites, pass, now.AddMinutes(4)));
+        var gate = Bulle.GateUrl("https://litebrowser.home", "https://www.youtube.com/watch?v=a&t=1#x");
+        Check("adresse visée gardée telle quelle dans la porte", Bulle.TargetFromGate(gate) == "https://www.youtube.com/watch?v=a&t=1#x", gate);
+        Check("porte piégée (javascript:) : rien à ouvrir", Bulle.TargetFromGate(Bulle.GateUrl("https://litebrowser.home", "javascript:alert(1)")) == null);
+        Check("temps restant lisible", Bulle.Left(now.AddMinutes(17.2), now) == "encore 18 min" && Bulle.Left(now.AddMinutes(65), now) == "encore 1 h 05" && Bulle.Left(now, now) == "terminée");
+        Check("durée hors limites ramenée (0 → 25, 2 → 5, 999 → 240)", Bulle.CleanMinutes(0) == 25 && Bulle.CleanMinutes(2) == 5 && Bulle.CleanMinutes(999) == 240);
+        Check("liste de sites : vide → liste par défaut, www. retiré, ordre gardé", Bulle.ParseSites("").Count == Bulle.DefaultSites.Length && Bulle.ParseSites("www.Youtube.com, lemonde.fr").SequenceEqual(new[] { "youtube.com", "lemonde.fr" }));
+        long nowMs = 1_000_000;
+        Check("Sanctuary : verrou Focus en cours lu", Bulle.ParseHub("{\"ok\":true,\"focusLock\":true,\"endsAt\":2000000}", nowMs) == (true, 2000000));
+        Check("Sanctuary : verrou fini ou ok:false ou illisible → rien", Bulle.ParseHub("{\"ok\":true,\"focusLock\":true,\"endsAt\":5}", nowMs) == (false, 0)
+            && Bulle.ParseHub("{\"ok\":false}", nowMs) == (false, 0) && Bulle.ParseHub("<html>", nowMs) == (false, 0) && Bulle.ParseHub(null, nowMs) == (false, 0));
     }
 
     static void PaletteTests()

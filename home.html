@@ -2,285 +2,359 @@
 <html lang="fr">
 <head>
 <meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Nouvel onglet</title>
 <style>
-:root{
-  --bg:#08080a; --bg2:#0e0e12; --card:#141418; --card2:#1a1a20; --line:#26262d; --text:#f4f2ee; --sub:#8f8d96;
-  --accent:#d669d2; --accent-text:#08080a; --live:#ff3b3b; --glow:rgba(214,105,210,.10);
-  --head:"Bahnschrift","Segoe UI Variable Display","Segoe UI",system-ui,sans-serif;
+/* ---- Polices locales (servies à côté de la page : l’accueil marche hors connexion) ---- */
+@font-face{font-family:"Figtree";src:url(fonts/Figtree-Regular.ttf) format("truetype");font-weight:400;font-display:swap}
+@font-face{font-family:"Figtree";src:url(fonts/Figtree-Medium.ttf) format("truetype");font-weight:500;font-display:swap}
+@font-face{font-family:"Figtree";src:url(fonts/Figtree-SemiBold.ttf) format("truetype");font-weight:600;font-display:swap}
+@font-face{font-family:"Figtree";src:url(fonts/Figtree-Bold.ttf) format("truetype");font-weight:700;font-display:swap}
+@font-face{font-family:"Lora";src:url(fonts/Lora-Medium.ttf) format("truetype");font-weight:500;font-display:swap}
+@font-face{font-family:"Lora";src:url(fonts/Lora-SemiBold.ttf) format("truetype");font-weight:600 700;font-display:swap}
+@font-face{font-family:"JetBrains Mono";src:url(fonts/JetBrainsMono-Regular.ttf) format("truetype");font-weight:400 500;font-display:swap}
+
+/* ---- Jetons : Gentle Mates (défaut), Sanctuary, Sombre, Clair ---- */
+:root,body.m8{
+  --strip:#101214; --bar:#16191C; --hover:#1E2226; --field:#0C0E10; --line:#262B30; --text:#E6E2DA; --sub:#9A968E;
+  --accent:#D669D2; --accent-text:#101214; --accent-soft:#312435; --pos:#6FB08F; --warn:#D4A359; --live:#E5484D;
+  --focal:#F3EFE6; --focal-ink:#101214; --focal-sub:#5E5A52; --focal-accent:#9A3A97; --focal-on:#FFFFFF;
 }
-body.dark{ --bg:#1b1c1f; --bg2:#1f2023; --card:#2b2c30; --card2:#323337; --line:#3c4043; --text:#e8eaed; --sub:#9aa0a6;
-  --accent:#8ab4f8; --accent-text:#202124; --glow:rgba(138,180,248,.06); }
-body.light{ --bg:#f3f4f6; --bg2:#eceef1; --card:#ffffff; --card2:#f6f7f9; --line:#e2e4e8; --text:#1f1f1f; --sub:#5f6368;
-  --accent:#1a73e8; --accent-text:#ffffff; --glow:rgba(26,115,232,.05); }
+body.sanctuary{ --accent:#5F9E84; --accent-soft:#202C2B; --focal-accent:#3D6A55; }
+body.dark{ --strip:#1F2023; --bar:#2D2E31; --hover:#3E3F43; --field:#1F2023; --line:#45474B; --text:#E8EAED; --sub:#9AA0A6;
+  --accent:#8AB4F8; --accent-text:#202124; --accent-soft:#33404F; --pos:#81C995; --warn:#FDD663; --live:#F28B82;
+  --focal:#E8EAED; --focal-ink:#202124; --focal-sub:#5F6368; --focal-accent:#1558B0; --focal-on:#FFFFFF; }
+body.light{ --strip:#E9E4D9; --bar:#F3EFE6; --hover:#E2DCCF; --field:#FBF9F4; --line:#D6CFC1; --text:#1A1C1E; --sub:#5E5A52;
+  --accent:#9A3A97; --accent-text:#FFFFFF; --accent-soft:#EADCE6; --pos:#2F6B50; --warn:#8A5A14; --live:#B42318;
+  --focal:#16191C; --focal-ink:#E6E2DA; --focal-sub:#9A968E; --focal-accent:#D669D2; --focal-on:#101214; }
+:root{
+  --ui:"Figtree","Segoe UI Variable Text","Segoe UI",system-ui,sans-serif;
+  --serif:"Lora",Georgia,"Times New Roman",serif;
+  --mono:"JetBrains Mono",Consolas,"Cascadia Mono",monospace;
+  --icon:"Segoe Fluent Icons","Segoe MDL2 Assets";
+}
 
 *{box-sizing:border-box}
 html,body{margin:0;min-height:100%}
-body{background:var(--bg);color:var(--text);font-family:"Segoe UI Variable Text","Segoe UI",system-ui,sans-serif;
-  background-image:radial-gradient(1200px 500px at 20% -10%,var(--glow),transparent 60%),
-                   repeating-linear-gradient(115deg,transparent 0 22px,rgba(255,255,255,.012) 22px 23px);
-  transition:background-color .2s,color .2s}
-body.light{background-image:radial-gradient(1200px 500px at 20% -10%,var(--glow),transparent 60%)}
+body{background:var(--strip);color:var(--text);font:14px/1.45 var(--ui);transition:background-color .2s,color .2s}
 a{color:inherit;text-decoration:none}
-.wrap{max-width:1180px;margin:0 auto;padding:34px 28px 70px}
+button{font-family:inherit}
+:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.num,.mono{font-family:var(--mono);font-variant-numeric:tabular-nums}
+.wrap{max-width:1120px;margin:0 auto;padding:32px 32px 64px}
+.ic{font-family:var(--icon);font-style:normal;color:var(--sub);font-size:16px;line-height:1}
 
 /* ---- En-tête ---- */
-.top{display:flex;align-items:flex-end;justify-content:space-between;gap:24px;flex-wrap:wrap}
-.brand{display:flex;align-items:center;gap:14px}
-.badge{font-family:var(--head);font-weight:700;font-size:22px;letter-spacing:.5px;padding:6px 12px;border:2px solid var(--text);border-radius:10px;line-height:1}
-.brand-name{font-family:var(--head);font-weight:700;font-size:30px;letter-spacing:4px;text-transform:uppercase}
-.brand-sub{color:var(--sub);font-size:13px;letter-spacing:2px;text-transform:uppercase;margin-top:2px}
-.when{text-align:right}
-.clock{font-family:var(--head);font-size:64px;font-weight:300;line-height:.9;letter-spacing:-1px}
-.date{color:var(--sub);font-size:14px;margin-top:8px}
-.quick{display:flex;gap:6px;justify-content:flex-end;margin-top:10px}
-.qb{display:inline-flex;align-items:center;gap:7px;border:1px solid var(--line);background:var(--card);color:var(--sub);border-radius:10px;padding:5px 11px;font-size:12px;cursor:pointer;font-family:inherit;transition:color .12s,border-color .12s}
-.qb:hover{color:var(--text);border-color:var(--sub)}
-.qb .ic{font-size:12px}
+.top{display:flex;align-items:flex-end;justify-content:space-between;gap:24px}
+.hello{min-width:0}
+.hrow{display:flex;align-items:center;gap:12px}
+.badge{height:24px;display:inline-flex;align-items:center;padding:0 7px;border:1px solid var(--accent);color:var(--accent);border-radius:4px;font:600 12px/1 var(--ui);flex:none}
+h1{font:600 32px/1.15 var(--serif);margin:0}
+.date{color:var(--sub);font-size:14px;margin-top:6px}
+.when{text-align:right;flex:none}
+.clock{font:400 28px/1 var(--mono);font-variant-numeric:tabular-nums}
+.quick{display:flex;gap:8px;justify-content:flex-end;margin-top:12px}
+.qb{display:inline-flex;align-items:center;gap:8px;height:32px;border:1px solid var(--line);background:transparent;color:var(--sub);border-radius:6px;padding:0 12px;font-size:13px;cursor:pointer;transition:color .12s,background .12s}
+.qb:hover{color:var(--text);background:var(--hover)}
+.qb .ic{font-size:13px}
 
-body.m8 .badge{border-color:var(--accent);color:var(--accent)}
+/* ---- Carte « Maintenant » (seule surface claire, seule animation) ---- */
+.now{margin-top:24px;background:var(--focal);color:var(--focal-ink);border-radius:8px;padding:24px;min-height:148px;display:flex;flex-direction:column;justify-content:space-between;gap:12px}
+.now .r1{display:flex;align-items:center;justify-content:space-between;gap:16px;color:var(--focal-sub);font-size:13px}
+.now .r2{display:flex;align-items:flex-end;justify-content:space-between;gap:16px;min-width:0}
+.now .nt{font:600 28px/1.15 var(--serif);min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.now .ns{color:var(--focal-sub);font-size:13px;margin-top:4px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.now .cdn{font:400 44px/1 var(--mono);font-variant-numeric:tabular-nums;min-width:8ch;text-align:right;flex:none;white-space:nowrap}
+.now .right{display:flex;align-items:center;gap:16px;flex:none}
+.now .nbar{height:2px;background:color-mix(in srgb,var(--focal-sub) 22%,transparent);overflow:hidden}
+.now .nbar i{display:block;height:100%;background:var(--focal-accent)}
+.now .livew{display:inline-flex;align-items:center;gap:8px;color:var(--focal-ink);font-weight:600}
+.dot{width:8px;height:8px;border-radius:50%;background:var(--live);display:inline-block;flex:none}
+.now .go{height:36px;border:0;border-radius:6px;background:var(--focal-accent);color:var(--focal-on);font:600 14px var(--ui);padding:0 16px;cursor:pointer}
+.now .go:focus-visible{outline-color:var(--focal-accent)}
+.now .nbtn{height:32px;border:1px solid color-mix(in srgb,var(--focal-sub) 40%,transparent);background:transparent;color:var(--focal-ink);border-radius:6px;padding:0 12px;font:500 13px var(--ui);cursor:pointer}
+.now .sk{height:14px;border-radius:4px;background:color-mix(in srgb,var(--focal-sub) 18%,transparent)}
+
+/* ---- Bulle Focus ---- */
+.focus{display:flex;align-items:center;gap:12px;flex-wrap:wrap;margin-top:12px;padding:8px 8px 8px 16px;border:1px solid var(--line);border-radius:8px;background:var(--bar);min-height:48px}
+.focus .ft{font-weight:600}
+.focus .fs{color:var(--sub);font-size:13px;flex:1;min-width:180px}
+.focus.on{border-color:var(--accent)}
+.focus.on .fdot{width:6px;height:6px;border-radius:50%;background:var(--accent);flex:none}
+.seg{display:inline-flex;border:1px solid var(--line);border-radius:6px;padding:2px;gap:2px}
+.seg button{height:26px;min-width:36px;border:1px solid transparent;background:none;color:var(--sub);border-radius:4px;cursor:pointer;font:400 12px var(--mono);font-variant-numeric:tabular-nums}
+.seg button:hover{color:var(--text)}
+.seg button.on{background:var(--accent-soft);color:var(--text);border-color:var(--accent)}
+
 /* ---- Recherche ---- */
-#f{margin:28px 0 26px;display:flex;align-items:center;gap:8px;background:var(--card);border:1px solid var(--line);
-  border-radius:16px;height:58px;padding:0 8px 0 20px;transition:border-color .15s,box-shadow .15s}
-#f:focus-within{border-color:var(--accent);box-shadow:0 0 0 4px var(--glow)}
-.ic{font-family:"Segoe Fluent Icons","Segoe MDL2 Assets";color:var(--sub);font-size:16px}
-input{flex:1;min-width:0;border:0;outline:0;background:transparent;color:var(--text);font-size:17px;font-family:inherit;height:100%;padding-left:6px}
+.search{margin:24px 0 0}
+#f{position:relative;display:flex;align-items:center;gap:8px;background:var(--bar);border:1px solid var(--line);border-radius:8px;height:52px;padding:0 8px 0 16px}
+#f:focus-within{border-color:var(--accent);box-shadow:inset 0 0 0 1px var(--accent)}
+input{flex:1;min-width:0;border:0;outline:0;background:transparent;color:var(--text);font:400 16px var(--ui);height:100%;padding-left:6px}
 input::placeholder{color:var(--sub)}
-select{border:0;background:var(--card2);color:var(--text);border-radius:10px;padding:9px 12px;font-family:inherit;font-size:13px;cursor:pointer;outline:0}
-select option{background:var(--card);color:var(--text)}
+#f input:focus-visible{outline:0}
+select{border:1px solid var(--line);background:var(--field);color:var(--text);border-radius:6px;height:36px;padding:0 10px;font:400 13px var(--ui);cursor:pointer;outline:0}
+select:focus-visible{border-color:var(--accent)}
+select option{background:var(--bar);color:var(--text)}
+.qhelp{color:var(--sub);font-size:12px;margin:8px 2px 0;visibility:hidden}
+.search:focus-within .qhelp{visibility:visible}
+.qhelp kbd{font-size:12px}
 
 /* ---- Propositions de la recherche (comme la barre d’adresse) ---- */
-#f{position:relative}
-.osug{position:absolute;left:-1px;right:-1px;top:calc(100% + 6px);background:var(--card);border:1px solid var(--line);border-radius:14px;padding:6px;z-index:30;box-shadow:0 14px 36px rgba(0,0,0,.45)}
+.osug{position:absolute;left:-1px;right:-1px;top:calc(100% + 6px);background:var(--bar);border:1px solid var(--line);border-radius:8px;padding:4px;z-index:30;box-shadow:0 8px 24px rgba(0,0,0,.22)}
 .osug[hidden]{display:none}
-.os{display:flex;align-items:center;gap:12px;padding:9px 12px;border-radius:9px;cursor:pointer;min-width:0}
-.os .ic{width:18px;text-align:center;flex:none}
+.os{display:flex;align-items:center;gap:12px;height:36px;padding:0 12px;border-radius:6px;cursor:pointer;min-width:0}
+.os .ic{width:18px;text-align:center;flex:none;font-size:14px}
 .os b{font-weight:500;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0;max-width:65%}
 .os span.s{color:var(--sub);font-size:13px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0;flex:1}
-.os:hover{background:var(--card2)}
-.os.on{background:var(--card2);box-shadow:inset 3px 0 0 var(--accent)}
+.os:hover{background:var(--hover)}
+.os.on{background:var(--accent-soft);box-shadow:inset 2px 0 0 var(--accent)}
 .os.on .ic,.os .ic.fav{color:var(--accent)}
 
-/* ---- Bouclier façon Brave + navigateur par défaut ---- */
-.stats{display:flex;gap:28px;flex-wrap:wrap;align-items:flex-end;margin-top:22px}
+/* ---- Statistiques du bouclier + navigateur par défaut ---- */
+.stats{color:var(--sub);font-size:13px;margin-top:12px}
 .stats[hidden]{display:none}
-.stat b{display:block;font-family:var(--head);font-size:30px;font-weight:600;line-height:1;font-variant-numeric:tabular-nums}
-.stat span{color:var(--sub);font-size:12px;letter-spacing:1.5px;text-transform:uppercase}
-.stat:first-child b{color:var(--accent)}
-.stats .note{color:var(--sub);font-size:12px;margin-left:auto}
-.defb{display:flex;align-items:center;gap:14px;flex-wrap:wrap;margin-top:18px;background:var(--card);border:1px solid var(--line);border-left:3px solid var(--accent);border-radius:12px;padding:12px 16px}
+.stats b{font-weight:400;color:var(--text)}
+.stats .zero{display:none}
+.stats.is-zero .full{display:none}
+.stats.is-zero .zero{display:inline}
+.defb{display:flex;align-items:center;gap:16px;flex-wrap:wrap;margin-top:16px;background:var(--bar);border:1px solid var(--line);border-radius:8px;padding:12px 16px}
 .defb[hidden]{display:none}
 .defb p{margin:0;flex:1;min-width:220px;font-size:14px}
-.defb p small{display:block;color:var(--sub);font-size:12.5px;margin-top:2px}
-.defb .go{border:0;background:var(--accent);color:var(--accent-text);border-radius:9px;padding:8px 14px;font-weight:600;font-size:13px;font-family:inherit;cursor:pointer}
-.defb .later{border:0;background:none;color:var(--sub);font-family:inherit;font-size:13px;cursor:pointer;padding:8px}
-.defb .later:hover{color:var(--text)}
+.defb p b{font-weight:600}
+.defb p small{display:block;color:var(--sub);font-size:13px;margin-top:2px}
+
+/* ---- Boutons ---- */
+.btn{display:inline-flex;align-items:center;justify-content:center;gap:6px;height:32px;border:1px solid var(--line);background:transparent;color:var(--text);border-radius:6px;padding:0 12px;font:500 13px var(--ui);cursor:pointer;white-space:nowrap;transition:background .12s,border-color .12s}
+.btn:hover{background:var(--hover)}
+.btn.main{background:var(--accent);color:var(--accent-text);border-color:var(--accent);font-weight:600}
+.btn.main:hover{filter:brightness(1.06)}
+.btn.icon{padding:0;width:32px}
+.btn.off{opacity:.45}
+.btn[disabled]{cursor:default}
+.later{border:0;background:none;color:var(--sub);font:500 13px var(--ui);cursor:pointer;height:32px;padding:0 8px;border-radius:6px}
+.later:hover{color:var(--text);background:var(--hover)}
+.link{color:var(--sub);font-size:13px;cursor:pointer;border:0;background:none;font-family:inherit;height:32px;min-width:32px;padding:0 8px;border-radius:6px;white-space:nowrap}
+.link:hover{color:var(--text);background:var(--hover)}
 
 /* ---- Grille ---- */
-.grid{display:grid;grid-template-columns:minmax(0,1.75fr) minmax(0,1fr);gap:18px}
-.card{background:var(--card);border:1px solid var(--line);border-radius:18px;padding:18px 18px 14px}
-.card-h{display:flex;align-items:center;justify-content:space-between;margin-bottom:12px;gap:10px}
-.card-t{font-family:var(--head);font-weight:700;font-size:15px;letter-spacing:2.5px;text-transform:uppercase}
+.grid{display:grid;grid-template-columns:minmax(0,1fr) 360px;gap:16px;margin-top:24px;align-items:start}
+.side{display:flex;flex-direction:column;gap:16px;min-width:0}
+.card{background:var(--bar);border:1px solid var(--line);border-radius:8px;padding:16px 16px 12px;min-width:0}
+.card-h{display:flex;align-items:center;justify-content:space-between;margin-bottom:8px;gap:8px;min-height:32px}
+.card-t{font:600 18px/1.2 var(--serif);margin:0}
 .card-s{color:var(--sub);font-size:12px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.link{color:var(--sub);font-size:12px;cursor:pointer;border:0;background:none;font-family:inherit;padding:4px 6px;border-radius:6px}
-.link:hover{color:var(--text);background:var(--card2)}
+.card-s.warn{color:var(--warn)}
 
 /* ---- Matchs ---- */
-.match{display:grid;grid-template-columns:92px minmax(0,1fr) auto;align-items:center;gap:14px;padding:12px;border-radius:12px;
-  background:var(--card2);margin-bottom:8px;border:1px solid transparent;transition:border-color .12s,transform .12s}
-.match:hover{border-color:var(--line);transform:translateY(-1px)}
-.m-when .d{color:var(--sub);font-size:12px;text-transform:capitalize}
-.m-when .t{font-family:var(--head);font-size:22px;font-weight:600;letter-spacing:.5px}
-.m-when .t .tbd{display:block;font-size:12px;font-weight:400;letter-spacing:0;line-height:1.2;color:var(--accent)}
-.m-vs{display:flex;align-items:center;gap:10px;font-family:var(--head);font-size:18px;font-weight:700;min-width:0}
+.match{display:grid;grid-template-columns:72px minmax(0,1fr) auto;align-items:center;column-gap:16px;padding:8px 4px;min-height:56px;border-top:1px solid var(--line);transition:background .12s}
+.match:first-child{border-top:0}
+.match:hover{background:var(--hover)}
+.m-when{grid-row:1 / span 2}
+.m-when .d{color:var(--sub);font-size:12px}
+.m-when .t{font:400 18px/1.2 var(--mono);font-variant-numeric:tabular-nums}
+.m-when .t .tbd{display:block;font:400 12px/1.3 var(--ui);color:var(--sub)}
+.m-vs{display:flex;align-items:center;gap:8px;font-size:15px;font-weight:600;min-width:0}
 .m-vs .team{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.m-vs .gm{color:var(--text)}
-.m-vs .opp{color:var(--sub)}
-.m-vs .v{font-size:11px;color:var(--sub);letter-spacing:1px;flex:none}
-.m-meta{grid-column:2;display:flex;gap:8px;align-items:center;color:var(--sub);font-size:12px;min-width:0;margin-top:-6px}
+.m-vs .opp{color:var(--text)}
+.m-vs .v{font-size:12px;font-weight:400;color:var(--sub);flex:none}
+.m-meta{grid-column:2;display:flex;gap:8px;align-items:center;color:var(--sub);font-size:12px;min-width:0}
 .m-meta .tn{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.game{font-family:var(--head);font-size:10px;font-weight:700;letter-spacing:1.2px;padding:3px 7px;border-radius:5px;flex:none;color:#fff}
-.g-valorant{background:#d6404e}.g-valorantgc{background:#b4387a}.g-callofduty{background:#4c7a3a}.g-warzone{background:#6b6f2a}
-.g-rocketleague{background:#2f6fd6}.g-fortnite{background:#7a4cc7}.g-ageofempires{background:#9a6a2a}
-.m-act{display:flex;gap:6px;align-items:center;justify-content:flex-end;margin-top:6px}
-.btn{border:1px solid var(--line);background:var(--card);color:var(--text);border-radius:9px;padding:5px 10px;font-size:12px;cursor:pointer;font-family:inherit;white-space:nowrap}
-.btn:hover{border-color:var(--sub)}
-.btn.main{background:var(--accent);color:var(--accent-text);border-color:var(--accent);font-weight:600}
-.btn.icon{padding:5px 8px}
-.btn.off{opacity:.45}
-.tours{color:var(--sub);font-size:12px;margin:4px 2px 2px;line-height:1.6}
-.tours a{color:var(--text)}
-.settings{display:none;background:var(--card2);border-radius:12px;padding:12px;margin-bottom:10px;font-size:13px}
+.game{font-size:12px;font-weight:600;padding:1px 6px;border-radius:4px;flex:none;background:var(--accent-soft);color:var(--text)}
+.cd{grid-row:1 / span 2;grid-column:3;font-size:12px;color:var(--sub);text-align:right;white-space:nowrap}
+.cd .live{color:var(--text);font-weight:600;display:inline-flex;align-items:center;gap:6px}
+.cd .live::before{content:"";width:8px;height:8px;border-radius:50%;background:var(--live)}
+.m-act{display:flex;gap:6px;align-items:center;justify-content:flex-end;margin-top:4px}
+.tours{color:var(--sub);font-size:12px;margin:8px 4px 0;line-height:1.6}
+.tours:empty{display:none}
+.tours a{color:var(--text);text-decoration:underline;text-decoration-color:var(--line)}
+.settings{display:none;border:1px solid var(--line);border-radius:8px;background:var(--field);padding:12px;margin-bottom:8px;font-size:13px}
 .settings.open{display:block}
 .settings .row{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin:4px 0}
-.gchip{border:1px solid var(--line);background:var(--card);border-radius:14px;padding:4px 10px;font-size:12px;cursor:pointer;font-family:inherit;color:var(--text)}
-.gchip.on{background:var(--accent);color:var(--accent-text);border-color:var(--accent)}
+.settings input[type=checkbox]{flex:none;width:16px;height:16px;accent-color:var(--accent);vertical-align:middle;margin:0 6px 0 0}
+.gchip{height:28px;border:1px solid var(--line);background:transparent;border-radius:4px;padding:0 10px;font:500 12px var(--ui);cursor:pointer;color:var(--sub)}
+.gchip.on{background:var(--accent-soft);color:var(--text);border-color:var(--accent)}
+.credit{color:var(--sub);font-size:12px;margin-top:8px}
+.credit a{text-decoration:underline}
+
+/* ---- États (chargement / vide / erreur), toujours avec du texte ---- */
+.state{color:var(--sub);font-size:14px;padding:12px 4px;line-height:1.5}
+.state .acts{display:flex;gap:8px;margin-top:10px;flex-wrap:wrap}
+.state.err{color:var(--text)}
+.state.err::before{content:"";display:inline-block;width:6px;height:6px;border-radius:50%;background:var(--warn);margin-right:8px;vertical-align:middle}
+.skel{height:40px;border-radius:4px;background:var(--hover);margin:8px 4px}
+.skel.s2{height:24px;width:70%}
+
+/* ---- Prières ---- */
+.pnext.in{display:flex;justify-content:space-between;gap:8px;color:var(--sub);font-size:13px;padding:0 4px 6px}
+.pnext.in b{color:var(--text);font-weight:600}
+.prow{display:flex;align-items:center;justify-content:space-between;min-height:40px;padding:0 4px;border-top:1px solid var(--line);font-size:14px}
+.prow.past{color:var(--sub)}
+.prow.minor{color:var(--sub);font-size:13px}
+.prow.is-next{color:var(--accent);font-weight:700}
+.prow.is-next span:first-child::before{content:"";display:inline-block;width:6px;height:6px;border-radius:50%;background:var(--accent);margin-right:8px;vertical-align:middle}
+.prow .tm{font-family:var(--mono);font-variant-numeric:tabular-nums;font-weight:400}
+.pfoot{display:flex;justify-content:space-between;align-items:center;gap:8px;margin-top:8px;border-top:1px solid var(--line);padding-top:8px}
+.pfoot .credit{margin:0;min-width:0;flex:0 1 auto;max-width:45%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.pfoot .link{white-space:normal;text-align:right;height:auto;min-height:32px;line-height:1.3;padding:4px 8px;min-width:0}
+.ppause{margin-top:8px;width:100%;height:36px;display:flex;align-items:center;justify-content:center;gap:8px;border-radius:6px;border:1px solid var(--line);background:transparent;color:var(--text);font:500 13px var(--ui);cursor:pointer;transition:background .15s,border-color .15s}
+.ppause:hover{background:var(--hover)}
+.ppause.on{background:var(--accent-soft);border-color:var(--accent)}
+.psrc{color:var(--sub);font-size:12px;margin:8px 4px 0}
+
+/* ---- Raccourcis ---- */
+.tiles{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:4px}
+.tile{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:6px;height:72px;padding:0 4px;border-radius:6px;color:var(--text);font-size:12px;transition:background .12s;min-width:0}
+.tile:hover{background:var(--hover)}
+.fav{width:32px;height:32px;border-radius:6px;background:var(--field);border:1px solid var(--line);display:flex;align-items:center;justify-content:center;font-weight:700;font-size:14px;overflow:hidden}
+.fav img{width:18px;height:18px}
+.name{max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 
 /* ---- Lives ---- */
-.lives{margin-top:18px}
+.lives{margin-top:16px}
 .lv-tools{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
-.lv-tools input{background:var(--card2);border:1px solid var(--line);color:var(--text);border-radius:10px;padding:7px 12px;font-family:inherit;font-size:13px;outline:0;width:200px}
+.lv-tools input{height:32px;background:var(--field);border:1px solid var(--line);color:var(--text);border-radius:6px;padding:0 12px;font:400 13px var(--ui);outline:0;width:220px}
 .lv-tools input:focus{border-color:var(--accent)}
 .lv-in{position:relative}
-.lv-sugg{position:absolute;right:0;top:calc(100% + 6px);width:290px;max-width:80vw;background:var(--card);border:1px solid var(--line);border-radius:12px;padding:5px;z-index:20;box-shadow:0 12px 32px rgba(0,0,0,.45)}
+.lv-sugg{position:absolute;right:0;top:calc(100% + 6px);width:300px;max-width:80vw;background:var(--bar);border:1px solid var(--line);border-radius:8px;padding:4px;z-index:20;box-shadow:0 8px 24px rgba(0,0,0,.22)}
 .lv-sugg[hidden]{display:none}
-.lv-s{display:flex;align-items:center;gap:10px;padding:7px 8px;border-radius:9px;cursor:pointer}
-.lv-s:hover,.lv-s.on{background:var(--card2)}
-.lv-s img,.lv-s .av{width:30px;height:30px;border-radius:50%;flex:none;background:var(--card2);object-fit:cover}
-.lv-s .t{min-width:0;flex:1;display:flex;flex-direction:column;line-height:1.25}
+.lv-s{display:flex;align-items:center;gap:10px;padding:6px 8px;border-radius:6px;cursor:pointer}
+.lv-s:hover,.lv-s.on{background:var(--hover)}
+.lv-s img,.lv-s .av{width:32px;height:32px;border-radius:50%;flex:none;background:var(--hover);object-fit:cover}
+.lv-s .t{min-width:0;flex:1;display:flex;flex-direction:column;line-height:1.3}
 .lv-s .t b{font-size:13px;font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.lv-s .t span{font-size:11.5px;color:var(--sub);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.lv-s .lb{font-size:10px;font-weight:700;color:#fff;background:#e5484d;border-radius:5px;padding:2px 5px;flex:none}
-.chs{display:grid;grid-template-columns:repeat(auto-fill,minmax(230px,1fr));gap:8px}
-.ch{display:flex;gap:10px;align-items:center;padding:10px;border-radius:12px;background:var(--card2);border:1px solid transparent;cursor:pointer;position:relative;min-width:0}
-.ch:hover{border-color:var(--line)}
-.ch.off{opacity:.6}
-.av{width:42px;height:42px;border-radius:50%;flex:none;background:var(--card);border:2px solid var(--line);overflow:hidden;display:flex;align-items:center;justify-content:center;font-family:var(--head);font-weight:700}
-.ch.live .av{border-color:var(--live)}
+.lv-s .t span{font-size:12px;color:var(--sub);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.lv-s .lb{font-size:12px;font-weight:600;color:var(--text);display:inline-flex;align-items:center;gap:6px;flex:none}
+.lv-s .lb::before{content:"";width:6px;height:6px;border-radius:50%;background:var(--live)}
+.chs{display:grid;grid-template-columns:repeat(auto-fill,minmax(240px,1fr));gap:0 16px}
+.ch{display:flex;gap:12px;align-items:center;padding:10px 8px;border-radius:6px;border-top:1px solid var(--line);cursor:pointer;position:relative;min-width:0}
+.ch:hover{background:var(--hover)}
+.ch.off{opacity:.65}
+.av{width:40px;height:40px;border-radius:50%;flex:none;background:var(--hover);overflow:hidden;display:flex;align-items:center;justify-content:center;font-weight:700;position:relative}
 .av img{width:100%;height:100%;object-fit:cover}
+.ch.live .av{box-shadow:0 0 0 2px var(--bar),0 0 0 3px var(--live)}
 .ci{min-width:0;flex:1}
 .cn{font-weight:600;font-size:14px;display:flex;align-items:center;gap:6px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .cs{color:var(--sub);font-size:12px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.cs .lv{color:var(--live);font-weight:700}
-.ca{display:flex;gap:2px;flex:none;opacity:0;transition:opacity .12s}
+.cs .lv{color:var(--text);font-weight:600;font-family:var(--mono);font-variant-numeric:tabular-nums}
+.cs .lv::before{content:"";display:inline-block;width:6px;height:6px;border-radius:50%;background:var(--live);margin-right:6px;vertical-align:middle}
+.ca{display:flex;gap:2px;position:absolute;right:6px;top:50%;transform:translateY(-50%);background:var(--hover);border-radius:6px;opacity:0;transition:opacity .12s}
 .ch:hover .ca,.ch:focus-within .ca{opacity:1}
-.ch:focus-visible{outline:2px solid var(--accent);outline-offset:1px}
-.ca button{border:0;background:none;color:var(--sub);cursor:pointer;font-size:14px;padding:3px 5px;border-radius:6px}
-.ca button:hover{background:var(--card);color:var(--text)}
+.ca button{border:0;background:none;color:var(--sub);cursor:pointer;font-size:14px;width:28px;height:28px;border-radius:6px}
+.ca button:hover{background:var(--line);color:var(--text)}
 .ca button.on{color:var(--text)}
 .err{color:var(--live);font-size:12px;margin-top:6px}
-.cd{grid-row:1 / span 2;grid-column:3;font-size:12px;color:var(--sub);text-align:right;white-space:nowrap}
-.cd .live{color:var(--live);font-weight:700;letter-spacing:1px;display:inline-flex;align-items:center;gap:6px}
-.cd .live::before{content:"";width:8px;height:8px;border-radius:50%;background:var(--live);animation:pulse 1.2s infinite}
-@keyframes pulse{50%{opacity:.25}}
-.empty{color:var(--sub);font-size:14px;padding:18px 6px 10px;line-height:1.5}
-.skel{height:62px;border-radius:12px;background:linear-gradient(90deg,var(--card2),var(--line),var(--card2));background-size:200% 100%;animation:sk 1.4s infinite;margin-bottom:8px}
-@keyframes sk{to{background-position:-200% 0}}
-.credit{color:var(--sub);font-size:11px;margin-top:6px;opacity:.8}
-.credit a{text-decoration:underline}
+.err:empty{display:none}
 
-/* ---- Prières ---- */
-.next{background:var(--card2);border-radius:14px;padding:14px 16px;margin-bottom:10px}
-.next .l{color:var(--sub);font-size:12px;letter-spacing:1.5px;text-transform:uppercase}
-.next .n{display:flex;align-items:baseline;justify-content:space-between;gap:10px;margin-top:4px}
-.next .name{font-family:var(--head);font-size:28px;font-weight:700}
-.next .time{font-family:var(--head);font-size:28px;font-weight:300}
-.next .in{color:var(--sub);font-size:13px;margin-top:2px;display:flex;justify-content:space-between;gap:8px}
-.next .in b{color:var(--text);font-weight:600}
-.next.soon{background:var(--accent);color:var(--accent-text)}
-.next.soon .l,.next.soon .in,.next.soon .in b{color:var(--accent-text)}
-.next.soon .bar{background:rgba(0,0,0,.18)}.next.soon .bar i{background:var(--accent-text)}
-.bar{height:4px;border-radius:4px;background:var(--line);margin-top:10px;overflow:hidden}
-.bar i{display:block;height:100%;background:var(--accent);border-radius:4px;transition:width .4s}
-.pfoot{display:flex;justify-content:space-between;align-items:center;gap:8px;margin-top:8px}
-.pfoot .credit{margin:0}
-.ppause{margin-top:10px;width:100%;display:flex;align-items:center;justify-content:center;gap:8px;padding:8px 10px;border-radius:10px;border:1px solid var(--line, rgba(255,255,255,.08));background:var(--card2);color:var(--text);font:inherit;font-size:13px;cursor:pointer;transition:background .15s,border-color .15s}
-.ppause:hover{border-color:var(--accent)}
-.ppause.on{background:var(--accent);color:var(--accent-text);border-color:var(--accent)}
-.prow{display:flex;justify-content:space-between;padding:8px 6px;border-bottom:1px solid var(--line);font-size:14px}
-.prow:last-child{border-bottom:0}
-.prow.past{color:var(--sub)}
-.prow.minor{color:var(--sub);font-size:13px}
-.prow.is-next{font-weight:700}
-.prow.is-next span:first-child::before{content:"";display:inline-block;width:6px;height:6px;border-radius:50%;background:var(--accent);margin-right:8px;vertical-align:middle}
-.prow .tm{font-family:var(--head);font-variant-numeric:tabular-nums}
+.hint{text-align:center;color:var(--sub);font-size:12px;margin-top:32px;line-height:2;overflow-wrap:anywhere}
+kbd{font:400 12px var(--mono);background:var(--field);border:1px solid var(--line);border-radius:4px;padding:1px 6px;color:var(--text)}
 
-/* ---- Raccourcis ---- */
-.side{display:flex;flex-direction:column;gap:18px;min-width:0}
-.tiles{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:4px}
-.tile{display:flex;flex-direction:column;align-items:center;gap:8px;padding:10px 4px 9px;border-radius:12px;color:var(--text);font-size:12px;transition:background .12s;min-width:0}
-.tile:hover{background:var(--card2)}
-.fav{width:48px;height:48px;border-radius:14px;background:var(--card);border:1px solid var(--line);display:flex;align-items:center;justify-content:center;font-family:var(--head);font-weight:700;font-size:19px;overflow:hidden}
-.fav img{width:24px;height:24px}
-.name{max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.hint{text-align:center;color:var(--sub);font-size:12px;margin-top:26px}
-kbd{font-family:inherit;background:var(--card);border:1px solid var(--line);border-radius:5px;padding:1px 6px}
-
-@media (max-width:900px){.grid{grid-template-columns:1fr}.clock{font-size:48px}}
-@media (max-width:520px){.wrap{padding:22px 14px 50px}.match{grid-template-columns:70px minmax(0,1fr)}.cd{grid-row:auto;grid-column:2;text-align:left}.brand-name{font-size:22px}}
+/* ---- Une colonne sous 720 px : Maintenant, recherche, Prières, Matchs ---- */
+@media (max-width:720px){
+  .wrap{padding:20px 16px 48px}
+  .when .clock{display:none}
+  .top{flex-direction:column;align-items:flex-start;gap:12px}
+  .when{text-align:left}
+  .quick{justify-content:flex-start;margin-top:0}
+  .now .nt{white-space:normal}
+  h1{font-size:28px}
+  .now .cdn{font-size:36px}
+  .now .r2{flex-wrap:wrap}
+  .grid{grid-template-columns:minmax(0,1fr)}
+  .side{display:contents}
+  .side .pcard{order:-1}
+  .match{grid-template-columns:64px minmax(0,1fr)}
+  .cd{grid-row:auto;grid-column:2;text-align:left}
+  .qb,.btn,.link,.later{min-height:44px}
+}
 @keyframes page-in{from{opacity:0}}
 @media (prefers-reduced-motion:no-preference){body{animation:page-in .16s ease-out}}
 </style>
 </head>
-<body>
+<body class="m8">
 <div class="wrap">
   <header class="top">
-    <div class="brand">
-      <div class="badge">M8</div>
-      <div><div class="brand-name">Gentle Mates</div><div class="brand-sub">LiteBrowser · édition fan</div></div>
+    <div class="hello">
+      <div class="hrow"><span class="badge" title="Gentle Mates">M8</span><h1 id="hello">Bonjour</h1></div>
+      <div class="date" id="date"></div>
     </div>
-    <div class="when"><div class="clock" id="clock"></div><div class="date" id="date"></div>
+    <div class="when"><div class="clock" id="clock"></div>
       <div class="quick">
         <button class="qb" data-open="historique" title="Historique (Ctrl+H)"><span class="ic">&#xE81C;</span>Historique</button>
         <button class="qb" data-open="" title="Réglages (Ctrl+,)"><span class="ic">&#xE713;</span>Réglages</button>
       </div></div>
   </header>
 
-  <div class="stats" id="stats" hidden>
-    <div class="stat"><b id="stB">0</b><span>pubs et pisteurs bloqués</span></div>
-    <div class="stat"><b id="stT">–</b><span>de chargement gagné</span></div>
-    <span class="note">Estimation : environ 50 ms par élément bloqué.</span>
+  <section class="now" id="now" aria-label="Maintenant"><div class="r1"><span>Maintenant</span></div><div class="sk" style="width:40%"></div><div class="sk" style="width:65%"></div></section>
+  <div class="focus" id="focus"></div>
+
+  <div class="search">
+    <form id="f" autocomplete="off">
+      <span class="ic">&#xE721;</span>
+      <input id="q" placeholder="Rechercher ou saisir une adresse">
+      <select id="eng" title="Moteur de recherche"></select>
+      <div class="osug" id="osug" hidden></div>
+    </form>
+    <div class="qhelp">Raccourcis : <kbd>:yt</kbd> YouTube, <kbd>:w</kbd> Wikipédia, <kbd>:tw</kbd> Twitch, <kbd>:a</kbd> Amazon. Exemple : <kbd>:yt lofi</kbd> puis Entrée.</div>
+  </div>
+
+  <div class="stats" id="stats" hidden title="Estimation : environ 50 ms de chargement gagnées par élément bloqué.">
+    <span class="full"><b class="num" id="stB">0</b> pubs et pisteurs bloqués · <span id="stPre">environ </span><b class="num" id="stT">–</b> gagnée</span>
+    <span class="zero">Rien de bloqué pour l’instant</span>
   </div>
   <div class="defb" id="defb" hidden>
     <p><b>Fais de LiteBrowser ton navigateur principal</b><small id="defS">Les liens de Discord, des mails et de toutes tes applis s’ouvriront ici.</small></p>
-    <button class="go" id="defGo">Définir par défaut</button>
+    <button class="btn main" id="defGo">Définir par défaut</button>
     <button class="later" id="defLater">Plus tard</button>
   </div>
 
-  <form id="f" autocomplete="off">
-    <span class="ic">&#xE721;</span>
-    <input id="q" placeholder="Rechercher sur le web ou saisir une adresse" autofocus>
-    <select id="eng" title="Moteur de recherche"></select>
-    <div class="osug" id="osug" hidden></div>
-  </form>
-
   <div class="grid">
-    <section class="card">
+    <section class="card mcard">
       <div class="card-h">
-        <div class="card-t">Matchs Gentle Mates</div>
-        <div style="display:flex;align-items:center;gap:6px;min-width:0">
+        <h2 class="card-t">Matchs Gentle Mates</h2>
+        <div style="display:flex;align-items:center;gap:4px;min-width:0">
           <span class="card-s" id="mstatus"></span>
-          <button class="link" id="mset" title="Alertes et jeux suivis">&#x2699;</button>
-          <button class="link" id="mrefresh" title="Actualiser">&#x21bb;</button>
+          <button class="link" id="mset" title="Alertes et jeux suivis" aria-label="Alertes et jeux suivis">&#x2699;</button>
+          <button class="link" id="mrefresh" title="Actualiser" aria-label="Actualiser les matchs">&#x21bb;</button>
         </div>
       </div>
       <div class="settings" id="settings">
-        <div class="row"><label><input type="checkbox" id="snotify"> Alerte Windows avant chaque match</label>
+        <div class="row"><label><input type="checkbox" id="snotify">Alerte Windows avant chaque match</label>
           <select id="sreminder" title="Combien de temps avant ?">
             <option value="0">au coup d’envoi</option><option value="5">5 min avant</option><option value="15">15 min avant</option>
             <option value="30">30 min avant</option><option value="60">1 h avant</option></select></div>
         <div class="row" id="sgames"></div>
       </div>
-      <div id="matches"><div class="skel"></div><div class="skel"></div><div class="skel"></div></div>
+      <div id="matches"><div class="state">Chargement des matchs…</div><div class="skel"></div><div class="skel"></div><div class="skel"></div></div>
       <div class="tours" id="tours"></div>
       <div class="credit">Données : <a href="https://liquipedia.net/">Liquipedia</a> (CC BY-SA)</div>
     </section>
 
     <div class="side">
-      <aside class="card">
+      <aside class="card pcard">
         <div class="card-h">
-          <div class="card-t">Prières</div>
+          <h2 class="card-t">Prières</h2>
           <button class="link" id="city" title="Ville, mosquée, ajustements…">…</button>
         </div>
-        <div id="prayers"><div class="skel"></div><div class="skel" style="height:180px"></div></div>
+        <div id="prayers"><div class="state">Chargement des horaires…</div><div class="skel s2"></div><div class="skel s2"></div></div>
       </aside>
-      <section class="card">
-        <div class="card-h"><div class="card-t">Raccourcis</div><button class="link" data-open="favoris" title="Gérer les favoris">Gérer</button></div>
+      <section class="card tcard">
+        <div class="card-h"><h2 class="card-t">Raccourcis</h2><button class="link" data-open="favoris" title="Gérer les favoris">Gérer</button></div>
         <div class="tiles" id="tiles"></div>
       </section>
     </div>
   </div>
 
-  <section class="card lives">
+  <section class="card lives" id="lives">
     <div class="card-h">
-      <div class="card-t">Lives</div>
+      <h2 class="card-t">Lives</h2>
       <form class="lv-tools" id="lvadd" autocomplete="off">
         <button type="button" class="btn" id="lvfilter" title="Afficher seulement les chaînes en live">Tous</button>
         <button type="button" class="btn main" id="lvall" title="Ouvrir toutes les chaînes en live dans le multistream">Tout regarder</button>
-        <span class="lv-in"><input id="lvin" placeholder="+ Ajouter (nom Twitch ou lien)"><div class="lv-sugg" id="lvsugg" hidden></div></span>
+        <span class="lv-in"><input id="lvin" placeholder="Ajouter une chaîne" title="Nom Twitch, ou lien Twitch, Kick ou YouTube"><div class="lv-sugg" id="lvsugg" hidden></div></span>
       </form>
     </div>
-    <div class="chs" id="chs"></div>
+    <div class="chs" id="chs"><div class="state">Chargement des chaînes…</div></div>
     <div class="err" id="lverr"></div>
   </section>
 
@@ -294,6 +368,7 @@ let state = null;
 
 const pad = n => String(n).padStart(2, '0');
 const hm = d => pad(d.getHours()) + ':' + pad(d.getMinutes());
+const cap = s => s ? s.charAt(0).toUpperCase() + s.slice(1) : s;
 function dayLabel(d) {
   const t = new Date(); t.setHours(0,0,0,0);
   const x = new Date(d); x.setHours(0,0,0,0);
@@ -303,7 +378,7 @@ function dayLabel(d) {
   return d.toLocaleDateString('fr-FR', { weekday: 'short', day: 'numeric', month: 'short' });
 }
 function until(ms) {
-  const m = Math.max(0, Math.round(ms / 60000));
+  const m = Math.max(0, Math.floor(ms / 60000)); // arrondi vers le bas : jamais en avance sur le compte à rebours de « Maintenant »
   if (m < 1) return "maintenant";
   if (m < 60) return 'dans ' + m + ' min';
   const h = Math.floor(m / 60), r = m % 60;
@@ -345,10 +420,11 @@ function morphKids(a, b) {
 function tick() {
   const d = new Date();
   $('clock').textContent = hm(d);
-  let txt = d.toLocaleDateString('fr-FR', { weekday: 'long', day: 'numeric', month: 'long' });
+  $('hello').textContent = d.getHours() >= 18 ? 'Bonsoir' : 'Bonjour';
+  let txt = cap(d.toLocaleDateString('fr-FR', { weekday: 'long', day: 'numeric', month: 'long' }));
   if (state && state.prayers && state.prayers.hijri) txt += ' · ' + state.prayers.hijri;
   $('date').textContent = txt;
-  if (state) { renderMatches(); renderPrayers(); renderLives(); }
+  if (state) { renderMatches(); renderPrayers(); renderLives(); renderNow(); renderFocus(); }
 }
 
 // ---------- Recherche ----------
@@ -397,48 +473,81 @@ $('defLater').addEventListener('click', () => { $('defb').hidden = true; post({ 
 function renderStats() {
   const st = state.stats;
   $('stats').hidden = !st || !st.on;
-  if (st) { $('stB').textContent = Number(st.blocked || 0).toLocaleString('fr-FR'); $('stT').textContent = st.saved || '–'; }
+  if (st) {
+    const n = Number(st.blocked || 0), saved = String(st.saved || '–');
+    $('stB').textContent = n.toLocaleString('fr-FR');
+    $('stT').textContent = saved;
+    $('stPre').textContent = /^moins/.test(saved) ? '' : 'environ ';
+    $('stats').classList.toggle('is-zero', n === 0);
+  }
   $('defb').hidden = !state.defaultAsk;
   if (state.defaultAsk) $('defS').textContent = (state.currentBrowser && state.currentBrowser !== 'LiteBrowser' ? 'Aujourd’hui, c’est ' + state.currentBrowser + '. ' : '') +
     'Les liens de Discord, des mails et de toutes tes applis s’ouvriront ici.';
 }
 $('eng').addEventListener('change', () => { post({ type: 'engine', id: $('eng').value }); placeholder(); });
-function placeholder() { const o = $('eng').options[$('eng').selectedIndex]; $('q').placeholder = 'Rechercher avec ' + (o ? o.text : 'le web') + ' ou saisir une adresse  ·  :yt, :w, :tw…'; }
+function placeholder() { const o = $('eng').options[$('eng').selectedIndex]; $('q').placeholder = 'Rechercher ou saisir une adresse'; $('eng').title = 'Moteur de recherche : ' + (o ? o.text : 'le web'); }
 $('city').addEventListener('click', () => post({ type: 'city' }));
 document.addEventListener('click', e => {
   const o = e.target.closest('[data-open]');
   if (o) { e.preventDefault(); post({ type: 'openSettings', section: o.dataset.open || null }); }
   if (e.target.closest('[data-prayer-pause]')) post({ type: 'prayerPause' });
+  if (e.target.closest('[data-city]')) post({ type: 'city' });
+  if (e.target.closest('[data-m8-retry]')) { m8WaitFrom = Date.now(); armM8Wait(); post({ type: 'refreshMatches' }); renderMatches(); }
+  const w = e.target.closest('#now [data-watch]');
+  if (w) { e.preventDefault(); post({ type: 'watchMatch', id: w.dataset.watch }); }
 });
-$('mrefresh').addEventListener('click', () => post({ type: 'refreshMatches' }));
+$('mrefresh').addEventListener('click', () => { m8WaitFrom = Date.now(); armM8Wait(); post({ type: 'refreshMatches' }); });
 
 // ---------- Matchs ----------
+// État déterminé à partir des données reçues : chargement (30 s au plus), erreur, vide ou liste. Jamais « Mise à jour… » sans fin.
+const M8_WAIT = 30000;
+let m8WaitFrom = Date.now(), m8WaitTimer = 0;
+function armM8Wait() { clearTimeout(m8WaitTimer); m8WaitTimer = setTimeout(() => { if (state) renderMatches(); }, M8_WAIT + 500); }
+armM8Wait();
+const isLive = (x, now) => !x.timeUnknown && (x.status === 'live' || x.ts * 1000 <= now);
+function m8Error(m8) {
+  if (m8.error) return String(m8.error);
+  if (Array.isArray(m8.errors) && m8.errors.length) return 'liste';
+  return '';
+}
 function renderMatches() {
   const m8 = state.m8 || {}, box = $('matches'), list = m8.matches || [];
-  $('mstatus').textContent = m8.loading ? 'Mise à jour…' : (m8.updated ? 'Mis à jour à ' + hm(new Date(m8.updated)) + (m8.source === 'Nur Live' ? ' (Nur Live)' : '') : '');
+  const offline = navigator.onLine === false;
+  const st = $('mstatus');
+  st.classList.toggle('warn', offline && !!m8.updated);
+  st.textContent = m8.updated
+    ? (offline ? 'Dernière mise à jour à ' : 'Mis à jour à ') + hm(new Date(m8.updated)) + (m8.source === 'Nur Live' ? ' (Nur Live)' : '')
+    : '';
   // réglages
   $('snotify').checked = !!m8.notify;
   if (document.activeElement !== $('sreminder')) $('sreminder').value = String(m8.reminder ?? 15);
-  setHtml($('sgames'), (m8.games || []).map(g => `<button class="gchip ${g.on ? 'on' : ''}" data-game="${esc(g.id)}">${esc(g.label)}</button>`).join(''));
+  setHtml($('sgames'), (m8.games || []).map(g => `<button class="gchip ${g.on ? 'on' : ''}" data-game="${esc(g.id)}" aria-pressed="${g.on ? 'true' : 'false'}">${esc(g.label)}</button>`).join(''));
   // tournois annoncés
   const tours = m8.tournaments || [];
   setHtml($('tours'), tours.length ? 'À venir : ' + tours.map(t => `<a href="${esc(t.url)}">${esc(t.name)}</a> <span>(${esc(t.game)}, ${esc(t.when)})</span>`).join(' · ') : '');
   if (!list.length) {
-    setHtml(box, m8.loading && !m8.updated
-      ? '<div class="skel"></div><div class="skel"></div><div class="skel"></div>'
-      : '<div class="empty">Aucun match de Gentle Mates programmé pour le moment.<br>Les nouveaux matchs apparaîtront ici, avec une alerte avant le coup d’envoi.</div>');
+    const err = m8Error(m8), waiting = !m8.updated && (m8.loading || Date.now() - m8WaitFrom < M8_WAIT);
+    if (m8.updated) {
+      setHtml(box, '<div class="state">Aucun match prévu cette semaine.<br>Les nouveaux matchs apparaîtront ici, avec une alerte avant le coup d’envoi.' +
+        '<div class="acts"><a class="btn" href="https://liquipedia.net/valorant/Gentle_Mates">Voir sur Liquipedia</a></div></div>');
+    } else if (waiting && !err) {
+      setHtml(box, '<div class="state">Chargement des matchs…</div><div class="skel"></div><div class="skel"></div><div class="skel"></div>');
+    } else {
+      setHtml(box, `<div class="state err">${offline ? 'Pas de connexion : impossible de charger les matchs.' : 'Impossible de charger les matchs. Vérifie ta connexion.'}` +
+        '<div class="acts"><button class="btn" data-m8-retry>Réessayer</button><a class="btn" href="https://liquipedia.net/valorant/Gentle_Mates">Voir sur Liquipedia</a></div></div>');
+    }
     return;
   }
   const now = Date.now();
   setHtml(box, list.slice(0, 8).map(x => {
     const d = new Date(x.ts * 1000);
-    const live = !x.timeUnknown && (x.status === 'live' || d.getTime() <= now);
+    const live = isLive(x, now);
     return `<a class="match" data-key="${esc(x.id)}" href="${esc(x.url || '#')}" title="Voir sur Liquipedia">
       <div class="m-when"><div class="d">${esc(dayLabel(d))}</div><div class="t">${x.timeUnknown ? '<span class="tbd">horaire à venir</span>' : hm(d)}</div></div>
-      <div class="m-vs"><span class="team gm">M8</span><span class="v">VS</span><span class="team opp" title="${esc(x.opp)}">${esc(x.oppShort || x.opp)}</span></div>
-      <div class="cd">${live ? '<span class="live">EN DIRECT</span>' : x.timeUnknown ? 'alerte dès que l’heure est connue' : until(d - now)}
+      <div class="m-vs"><span class="team gm">M8</span><span class="v">contre</span><span class="team opp" title="${esc(x.opp)}">${esc(x.oppShort || x.opp)}</span></div>
+      <div class="cd">${live ? '<span class="live">En direct</span>' : x.timeUnknown ? 'alerte dès que l’heure est connue' : until(d - now)}
         <div class="m-act">
-          ${x.timeUnknown ? '' : `<button class="btn icon ${x.muted ? 'off' : ''}" data-mute="${esc(x.id)}" title="${x.muted ? 'Réactiver l’alerte de ce match' : 'Couper l’alerte de ce match'}">${x.muted ? '🔕' : '🔔'}</button>`}
+          ${x.timeUnknown ? '' : `<button class="btn icon ${x.muted ? 'off' : ''}" data-mute="${esc(x.id)}" title="${x.muted ? 'Réactiver l’alerte de ce match' : 'Couper l’alerte de ce match'}" aria-label="${x.muted ? 'Réactiver l’alerte' : 'Couper l’alerte'}">${x.muted ? '🔕' : '🔔'}</button>`}
           <button class="btn main" data-watch="${esc(x.id)}" title="Ouvre la co-diffusion M8 en live, sinon la diffusion officielle">Regarder</button>
         </div></div>
       <div class="m-meta"><span class="game g-${esc(x.game)}" title="${esc(x.gameLabel)}">${esc(x.gameShort)}</span>
@@ -462,6 +571,8 @@ document.addEventListener('mousedown', e => {
 $('snotify').addEventListener('change', () => post({ type: 'm8Settings', notify: $('snotify').checked }));
 $('sreminder').addEventListener('change', () => post({ type: 'm8Settings', reminder: +$('sreminder').value }));
 $('sgames').addEventListener('click', e => { const g = e.target.closest('[data-game]'); if (g) post({ type: 'm8Settings', toggleGame: g.dataset.game }); });
+window.addEventListener('online', () => { if (state) renderMatches(); });
+window.addEventListener('offline', () => { if (state) renderMatches(); });
 
 // ---------- Lives ----------
 let liveOnly = false;
@@ -474,10 +585,11 @@ function renderLives() {
   $('lvfilter').classList.toggle('main', liveOnly);
   $('lvall').disabled = !nLive;
   $('lvall').classList.toggle('off', !nLive);
+  if (!state.channels) { setHtml($('chs'), '<div class="state">Chargement des chaînes…</div>'); return; }
   setHtml($('chs'), list.length ? list.map(c => {
     const initial = esc(String(c.name || c.key).charAt(0).toUpperCase());
     const status = c.live === true
-      ? `<span class="lv">● ${c.viewers ? c.viewers.toLocaleString('fr-FR') : 'EN LIVE'}</span>${c.game ? ' · ' + esc(c.game) : ''}`
+      ? `<span class="lv">${c.viewers ? c.viewers.toLocaleString('fr-FR') : 'En live'}</span>${c.game ? ' · ' + esc(c.game) : ''}`
       : c.live === false ? 'Hors ligne' : (c.platform === 'youtube' ? 'YouTube' : 'Statut inconnu');
     return `<div class="ch ${c.live === true ? 'live' : c.live === false ? 'off' : ''}" data-key="${esc(c.id)}" data-id="${esc(c.id)}" title="${esc(c.title || '')}" tabindex="0" role="button" aria-label="Regarder ${esc(c.name || c.label)}">
       <div class="av">${c.avatar ? `<img src="${esc(c.avatar)}" alt="" onerror="this.parentNode.textContent='${initial}'">` : initial}</div>
@@ -488,7 +600,7 @@ function renderLives() {
         <button class="${c.notify ? 'on' : ''}" data-act="toggleNotify" title="${c.notify ? 'Ne plus prévenir' : 'Me prévenir quand il lance son live'}">${c.notify ? '🔔' : '🔕'}</button>
         <button data-act="removeChannel" title="Retirer">✕</button>
       </div></div>`;
-  }).join('') : `<div class="empty">${liveOnly ? 'Personne n’est en live parmi tes chaînes.' : 'Ajoute tes chaînes (nom Twitch, ou lien Twitch / Kick / YouTube).'}</div>`);
+  }).join('') : `<div class="state">${liveOnly ? 'Personne n’est en direct.' : 'Ajoute tes chaînes (nom Twitch, ou lien Twitch / Kick / YouTube).'}</div>`);
 }
 // Entrée ou Espace sur une chaîne (au clavier) : comme un clic
 $('chs').addEventListener('keydown', e => {
@@ -516,7 +628,7 @@ function renderSugg() {
   $('lvsugg').innerHTML = list.map((h, i) => `<div class="lv-s${i === suggSel ? ' on' : ''}" data-key="${esc(h.key)}">` +
     (h.avatar ? `<img src="${esc(h.avatar)}" alt="">` : '<span class="av"></span>') +
     `<div class="t"><b>${esc(h.name)}</b><span>${h.live ? 'En live · ' + fmtN(h.viewers) + (h.game ? ' · ' + esc(h.game) : '') : fmtN(h.followers) + ' abonnés'}</span></div>` +
-    (h.live ? '<b class="lb">LIVE</b>' : '') + '</div>').join('');
+    (h.live ? '<b class="lb">En direct</b>' : '') + '</div>').join('');
   $('lvsugg').hidden = false;
 }
 function pickSugg(key) {
@@ -559,43 +671,148 @@ $('lvadd').addEventListener('submit', e => {
 });
 
 // ---------- Prières ----------
-function renderPrayers() {
-  const p = state.prayers, box = $('prayers');
-  if (!p || !p.times || !p.times.length) {
-    $('city').textContent = p && p.city ? p.city : 'Choisir ma ville';
-    setHtml(box, '<div class="empty">' + (p && p.error ? esc(p.error) : 'Recherche de ta position…') + '</div>');
-    return;
-  }
-  $('city').textContent = (p.city || 'Ma ville') + ' ▾';
+// Prochaine prière, précédente et progression (Isha d’hier si on est avant Fajr) : partagé par la carte Prières et « Maintenant ».
+function prayerInfo() {
+  const p = state && state.prayers;
+  if (!p || !p.times || !p.times.length) return null;
   const now = new Date(), base = new Date(); base.setHours(0,0,0,0);
   const times = p.times.map(t => { const [h, mi] = t.time.split(':').map(Number); const d = new Date(base); d.setHours(h, mi, 0, 0); return { ...t, d }; });
   const five = times.filter(t => t.key !== 'Sunrise');
   let next = five.find(t => t.d > now);
   let nextAt = next ? next.d : null;
   if (!next) { next = five[0]; nextAt = new Date(next.d.getTime() + 86400000); }
-  // progression depuis la prière précédente (Isha d’hier si on est avant Fajr)
   const prev = [...five].reverse().find(t => t.d <= now);
   const prevAt = prev ? prev.d : new Date(five[five.length - 1].d.getTime() - 86400000);
   const pct = Math.max(2, Math.min(100, Math.round((now - prevAt) / (nextAt - prevAt) * 100)));
-  const soon = nextAt - now < 15 * 60000;
+  return { p, now, times, next, nextAt, prev, prevAt, pct, tomorrow: nextAt.getDate() !== now.getDate() };
+}
+function renderPrayers() {
+  const p = state.prayers, box = $('prayers'), pi = prayerInfo();
+  if (!pi) {
+    $('city').textContent = p && p.city ? p.city : 'Choisir ma ville';
+    if (!p) setHtml(box, '<div class="state">Chargement des horaires…</div><div class="skel s2"></div><div class="skel s2"></div>');
+    else if (p.error) setHtml(box, `<div class="state err">${esc(p.error)}<div class="acts"><button class="btn" data-city>Choisir ma ville</button></div></div>`);
+    else if (p.city) setHtml(box, `<div class="state">Chargement des horaires de ${esc(p.city)}…</div><div class="skel s2"></div><div class="skel s2"></div>`);
+    else setHtml(box, '<div class="state">Choisis ta ville pour voir les horaires.<div class="acts"><button class="btn main" data-city>Choisir ma ville</button></div></div>');
+    return;
+  }
+  const { now, times, next, nextAt, prev, tomorrow } = pi;
+  $('city').textContent = (p.city || 'Ma ville') + ' ▾';
   const remind = [p.notify ? 'Notification à l’heure' : '', p.reminder ? 'rappel ' + p.reminder + ' min avant' : ''].filter(Boolean).join(' · ') || 'Alertes coupées';
-  const tomorrow = nextAt.getDate() !== now.getDate();
   setHtml(box, `
-    <div class="next ${soon ? 'soon' : ''}"><div class="l">Prochaine prière${tomorrow ? ' · demain' : ''}</div>
-      <div class="n"><span class="name">${esc(next.name)}</span><span class="time">${hm(nextAt)}</span></div>
-      <div class="in"><b>${until(nextAt - now)}</b><span>${prev ? 'depuis ' + esc(prev.name) : ''}</span></div>
-      <div class="bar"><i style="width:${pct}%"></i></div></div>
+    <div class="pnext in"><span>${esc(next.name)}${tomorrow ? ' demain' : ''}${prev ? ' · depuis ' + esc(prev.name) : ''}</span><b>${until(nextAt - now)}</b></div>
     ${times.map(t => `<div class="prow ${t.key === 'Sunrise' ? 'minor' : ''} ${t.key === next.key && !tomorrow ? 'is-next' : (t.d < now ? 'past' : '')}">
         <span>${esc(t.name)}</span><span class="tm">${esc(t.time)}</span></div>`).join('')}
     ${p.jumua ? `<div class="prow minor"><span>Jumu’a (vendredi)</span><span class="tm">${esc(p.jumua)}</span></div>` : ''}
-    <div class="pfoot"><div class="credit">${esc(p.methodName || '')}</div>
+    <div class="pfoot"><div class="credit" title="${esc(p.methodName || '')}">${state.prayerSource ? 'Horaires : ' + esc(state.prayerSource) : esc(p.methodName || '')}</div>
       <button class="link" data-open="prieres" title="Notifications et rappels des prières">${esc(remind)}</button></div>
-    <button class="ppause ${p.paused ? 'on' : ''}" data-prayer-pause title="${p.paused ? 'Remet le son des onglets coupés par la pause' : 'Coupe le son de tout ce qui joue, puis le remet tel quel après'}">${p.paused ? 'Reprendre le son' : 'Pause prière'}</button>`);
+    <button class="ppause ${p.paused ? 'on' : ''}" data-prayer-pause title="${p.paused ? 'Remet le son des onglets coupés par la pause' : 'Coupe le son de tout ce qui joue, puis le remet tel quel après'}">${p.paused ? 'Reprendre le son' : 'Pause prière'}</button>
+`);
 }
+
+// ---------- Maintenant : match M8 en direct > match dans moins de 2 h > prochaine prière ----------
+const RM = window.matchMedia ? matchMedia('(prefers-reduced-motion: reduce)') : { matches: false };
+let cdTarget = 0, cdTimer = 0;
+function fmtCd(ms) {
+  const s = Math.max(0, Math.floor(ms / 1000)), h = Math.floor(s / 3600), m = Math.floor(s % 3600 / 60);
+  if (RM.matches) return h ? h + ' h ' + pad(m) : m + ' min';
+  return pad(h) + ':' + pad(m) + ':' + pad(s % 60);
+}
+function nowPick() {
+  const list = (state.m8 && state.m8.matches) || [], now = Date.now();
+  const live = list.find(x => isLive(x, now));
+  if (live) return { kind: 'live', x: live };
+  const soon = list.filter(x => !x.timeUnknown && x.ts * 1000 > now && x.ts * 1000 - now < 2 * 3600000).sort((a, b) => a.ts - b.ts)[0];
+  if (soon) return { kind: 'soon', x: soon };
+  const pi = prayerInfo();
+  if (pi) return { kind: 'prayer', pi };
+  return { kind: state.prayers && (state.prayers.error || !state.prayers.city) ? 'city' : 'wait' };
+}
+function renderNow() {
+  const k = nowPick(), box = $('now');
+  let html = '';
+  cdTarget = 0;
+  if (k.kind === 'live') {
+    const x = k.x;
+    html = `<div class="r1"><span class="livew"><span class="dot"></span>En direct</span><span>${esc(x.gameLabel || x.gameShort || '')}${x.tournament ? ' · ' + esc(x.tournament) : ''}</span></div>
+      <div class="r2"><div style="min-width:0"><div class="nt">Gentle Mates contre ${esc(x.opp || x.oppShort)}</div>${x.stage ? `<div class="ns">${esc(x.stage)}</div>` : ''}</div>
+        <div class="right">${x.score ? `<span class="cdn" style="min-width:0">${esc(x.score)}</span>` : ''}<button class="go" data-watch="${esc(x.id)}">Regarder</button></div></div>`;
+  } else if (k.kind === 'soon') {
+    const x = k.x, at = new Date(x.ts * 1000);
+    cdTarget = at.getTime();
+    html = `<div class="r1"><span>Prochain match · ${esc(x.gameLabel || x.gameShort || '')}</span><span class="num">${hm(at)}</span></div>
+      <div class="r2"><div style="min-width:0"><div class="nt">Gentle Mates contre ${esc(x.opp || x.oppShort)}</div><div class="ns">${esc(x.tournament || '')}</div></div>
+        <div class="right"><span class="cdn" id="nowCd">${fmtCd(cdTarget - Date.now())}</span><button class="go" data-watch="${esc(x.id)}">Regarder</button></div></div>`;
+  } else if (k.kind === 'prayer') {
+    const { next, nextAt, pct, tomorrow } = k.pi;
+    cdTarget = nextAt.getTime();
+    html = `<div class="r1"><span>Prochaine prière</span><span><span class="num">${hm(nextAt)}</span>${tomorrow ? ' · demain' : ''}</span></div>
+      <div class="r2"><div class="nt">${esc(next.name)}</div><span class="cdn" id="nowCd" aria-label="Temps restant">${fmtCd(cdTarget - Date.now())}</span></div>
+      <div class="nbar"><i style="width:${pct}%"></i></div>`;
+  } else if (k.kind === 'city') {
+    html = `<div class="r1"><span>Maintenant</span></div>
+      <div class="r2"><div style="min-width:0"><div class="nt">Rien d’urgent</div><div class="ns">Choisis ta ville pour voir ici la prochaine prière.</div></div>
+        <div class="right"><button class="nbtn" data-city>Choisir ma ville</button></div></div>`;
+  } else {
+    html = `<div class="r1"><span>Maintenant</span></div><div class="r2"><div class="ns">Chargement des horaires et des matchs…</div></div><div class="sk" style="width:40%"></div>`;
+  }
+  setHtml(box, html);
+  cdLoop();
+}
+// Les secondes défilent seulement si l’onglet est visible ; avec « réduire les animations », minutes seules.
+function cdLoop() {
+  clearTimeout(cdTimer); cdTimer = 0;
+  const el = $('nowCd');
+  updateFocusLeft();
+  if (!el || !cdTarget || document.hidden) return;
+  const left = cdTarget - Date.now();
+  const txt = fmtCd(left); if (el.textContent !== txt) el.textContent = txt;
+  if (left <= 0) { cdTarget = 0; setTimeout(tick, 1200); return; }
+  const n = Date.now();
+  cdTimer = setTimeout(cdLoop, RM.matches ? 60000 - n % 60000 + 30 : 1000 - n % 1000 + 10);
+}
+
+// ---------- Bulle Focus ----------
+let focusMin = 25, focusPending = 0;
+try { const v = +localStorage.getItem('lb.focusMin'); if ([25, 50, 90].includes(v)) focusMin = v; } catch {}
+const SITE_NAMES = { youtube: 'YouTube', twitch: 'Twitch', tiktok: 'TikTok', twitter: 'X', x: 'X', reddit: 'Reddit', instagram: 'Instagram', facebook: 'Facebook', netflix: 'Netflix', kick: 'Kick', discord: 'Discord', snapchat: 'Snapchat', primevideo: 'Prime Video' };
+function siteName(s) {
+  let h = String(s || '').trim().toLowerCase().replace(/^https?:\/\//, '').replace(/^www\./, '').split('/')[0];
+  const base = h.split('.').length > 1 ? h.split('.').slice(-2, -1)[0] : h;
+  return SITE_NAMES[base] || (base ? base.charAt(0).toUpperCase() + base.slice(1) : '');
+}
+function focusLeftText(f) { const m = Math.max(0, Math.ceil((Number(f.endsAt) - Date.now()) / 60000)); return m < 1 ? 'moins d’une minute' : m + ' min'; }
+function updateFocusLeft() { const f = state && state.focus, el = $('fLeft'); if (el && f && f.on) { const t = focusLeftText(f); if (el.textContent !== t) el.textContent = t; } }
+function renderFocus() {
+  const f = (state && state.focus) || {};
+  const box = $('focus');
+  box.classList.toggle('on', !!f.on);
+  if (f.on) {
+    focusPending = 0;
+    const names = [...new Set((f.sites || []).map(siteName).filter(Boolean))];
+    const what = names.length ? names.slice(0, 2).join(', ') + (names.length > 2 ? '…' : '') + (names.length > 1 ? ' sont en pause' : ' est en pause') : 'les sites qui distraient sont en pause';
+    setHtml(box, `<span class="fdot"></span><span class="ft">Bulle Focus · encore <span class="num" id="fLeft">${focusLeftText(f)}</span></span>
+      <span class="fs">— ${esc(what)}</span><button class="btn" data-focus-stop>Arrêter</button>`);
+  } else {
+    const busy = focusPending && Date.now() - focusPending < 4000;
+    setHtml(box, `<span class="ft">Bulle Focus</span><span class="fs">Met en pause YouTube, Twitch et les autres sites qui distraient.</span>
+      <div class="seg" role="group" aria-label="Durée de la Bulle Focus">${[25, 50, 90].map(n => `<button data-fmin="${n}" class="${n === focusMin ? 'on' : ''}" aria-pressed="${n === focusMin}" title="${n} minutes">${n}</button>`).join('')}</div>
+      <button class="btn main" data-focus-start${busy ? ' disabled' : ''}>${busy ? 'Lancement…' : 'Lancer une Bulle Focus · ' + focusMin + ' min'}</button>`);
+  }
+}
+$('focus').addEventListener('click', e => {
+  const m = e.target.closest('[data-fmin]');
+  if (m) { focusMin = +m.dataset.fmin; try { localStorage.setItem('lb.focusMin', String(focusMin)); } catch {} renderFocus(); return; }
+  if (e.target.closest('[data-focus-start]')) {
+    focusPending = Date.now(); post({ type: 'focusStart', minutes: focusMin }); renderFocus();
+    setTimeout(() => { if (focusPending) { focusPending = 0; renderFocus(); } }, 4200);
+  } else if (e.target.closest('[data-focus-stop]')) post({ type: 'focusStop' });
+});
 
 // ---------- Raccourcis ----------
 function renderTiles() {
   const tiles = $('tiles'); tiles.innerHTML = '';
+  if (!(state.tiles || []).length) { tiles.innerHTML = '<div class="state" style="grid-column:1/-1">Aucun raccourci. Ajoute un site avec <kbd>Ctrl+D</kbd>.</div>'; return; }
   for (const t of state.tiles || []) {
     let host = ''; try { host = new URL(t.url).hostname; } catch {}
     const a = document.createElement('a'); a.className = 'tile'; a.href = t.url; a.title = t.url;
@@ -622,7 +839,7 @@ function render(d) {
   }
   const first = !state;
   state = Object.assign(state || {}, d);
-  document.body.classList.remove('dark', 'light', 'm8');
+  document.body.classList.remove('dark', 'light', 'm8', 'sanctuary');
   document.body.classList.add(state.theme || 'm8');
   if (d.engines) {
     const eng = $('eng'); eng.innerHTML = '';
@@ -632,17 +849,18 @@ function render(d) {
   if (d.tiles) renderTiles();
   renderStats();
   tick();
-  if (first) $('q').focus();
+  if (first && !location.hash) $('q').focus();
 }
 
-// horloge recalée sur chaque changement de minute (avant : jusqu'à 15 s de retard), et à jour dès qu'on revient sur l'onglet
+// horloge recalée sur chaque changement de minute, et à jour dès qu'on revient sur l'onglet
 (function minute() { tick(); setTimeout(minute, 60000 - Date.now() % 60000 + 30); })();
-document.addEventListener('visibilitychange', () => { if (!document.hidden) tick(); });
+document.addEventListener('visibilitychange', () => { if (document.hidden) { clearTimeout(cdTimer); cdTimer = 0; } else tick(); });
+if (RM.addEventListener) RM.addEventListener('change', () => { if (state) renderNow(); });
 if (window.chrome && chrome.webview) {
   chrome.webview.addEventListener('message', e => render(e.data));
   post({ type: 'ready' });
 }
-$('q').focus();
+if (!location.hash) $('q').focus();
 </script>
 </body>
 </html>

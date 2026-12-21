@@ -333,7 +333,7 @@ return 'ok';}catch(e){return 'erreur '+e.message;}}";
         return m;
     }
 
-    static readonly Font navMenuFont = new("Segoe UI", 9.5f), navMenuBold = new("Segoe UI", 9.5f, FontStyle.Bold); // polices partagées : ces menus sont remplis à chaque ouverture
+    static readonly Font navMenuFont = Polices.Ui(9.5f), navMenuBold = Polices.Ui(9.5f, semi: true); // polices partagées : ces menus sont remplis à chaque ouverture
 
     async Task ShowNavHistory(IconButton b, int dir)
     {
@@ -770,7 +770,7 @@ sealed class FullscreenHint : Form
 {
     readonly System.Windows.Forms.Timer life = new() { Interval = 2600 };
     System.Windows.Forms.Timer fadeOut;
-    readonly Font font = new("Segoe UI", 10.5f);
+    readonly Font font = Polices.Ui(10.5f);
     Theme theme = Theme.M8;
     public string Message { get; private set; } = "";
 

@@ -10,7 +10,7 @@
     <AssemblyName>LiteBrowser</AssemblyName>
     <RootNamespace>LiteBrowser</RootNamespace>
     <Product>LiteBrowser</Product>
-    <Version>4.3.10</Version>
+    <Version>5.0.0</Version>
     <ApplicationIcon Condition="Exists('app.ico')">app.ico</ApplicationIcon>
     <!-- RÃ©glages pour consommer le moins de RAM possible cÃ´tÃ© appli -->
     <InvariantGlobalization>true</InvariantGlobalization>
@@ -24,7 +24,11 @@
     <EmbeddedResource Include="home.html" LogicalName="home.html" />
     <EmbeddedResource Include="multi.html" LogicalName="multi.html" />
     <EmbeddedResource Include="settings.html" LogicalName="settings.html" />
+    <EmbeddedResource Include="focus.html" LogicalName="focus.html" />
+    <EmbeddedResource Include="lecture.html" LogicalName="lecture.html" />
     <EmbeddedResource Include="nurbridge.js" LogicalName="nurbridge.js" />
+    <!-- Polices de la refonte v5 (Figtree, Lora, JetBrains Mono ; licence SIL OFL, voir fonts/OFL.txt) -->
+    <EmbeddedResource Include="fonts\*.ttf" LogicalName="%(Filename)%(Extension)" />
     <EmbeddedResource Include="Features\mobilic-prefill.js" LogicalName="mobilic-prefill.js" />
     <Compile Remove="tests/**" />
     <None Remove="tests/**" />

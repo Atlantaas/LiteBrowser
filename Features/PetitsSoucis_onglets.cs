@@ -102,7 +102,7 @@ partial class BrowserForm
     /// Ctrl+F, Ctrl+P, F5, zoom, Alt+←/→ restent au moteur. Lettres lues par e.key : justes en AZERTY.
     internal const string PageKeysScript = @"(() => {
   if (!window.chrome || !chrome.webview || window.top !== window) return;
-  const keys = { c: 'dhjkem,', cs: 'blamdxs', a: 'p' };
+  const keys = { c: 'dhjkem,', cs: 'blamdxs', a: 'pl' };
   addEventListener('keydown', e => {
     if (e.repeat || e.metaKey || !e.isTrusted) return;
     const m = (e.ctrlKey ? 'c' : '') + (e.shiftKey ? 's' : '') + (e.altKey ? 'a' : '');
@@ -139,7 +139,7 @@ partial class BrowserForm
         (Keys.Control | Keys.E) or (Keys.Control | Keys.M) or (Keys.Control | Keys.Oemcomma) or
         (Keys.Control | Keys.Shift | Keys.B) or (Keys.Control | Keys.Shift | Keys.L) or (Keys.Control | Keys.Shift | Keys.A) or
         (Keys.Control | Keys.Shift | Keys.M) or (Keys.Control | Keys.Shift | Keys.D) or (Keys.Control | Keys.Shift | Keys.X) or
-        (Keys.Control | Keys.Shift | Keys.S) or (Keys.Alt | Keys.P);
+        (Keys.Control | Keys.Shift | Keys.S) or (Keys.Alt | Keys.P) or (Keys.Alt | Keys.L);
 
     static bool MainOnlyKey(Keys k) => k is (Keys.Control | Keys.T) or (Keys.Control | Keys.Shift | Keys.T) or (Keys.Control | Keys.Shift | Keys.N);
     static bool DetachedOwnKey(Keys k) => k is (Keys.Control | Keys.W) or (Keys.Control | Keys.L) or Keys.F6;

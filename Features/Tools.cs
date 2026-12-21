@@ -42,6 +42,7 @@ partial class BrowserForm
             case Keys.Control | Keys.Shift | Keys.X: _ = CapturePage(false); return true;
             case Keys.Control | Keys.Shift | Keys.S: _ = CapturePage(true); return true;
             case Keys.Alt | Keys.P: _ = PictureInPicture(); return true;
+            case Keys.Alt | Keys.L: _ = OpenReader(); return true; // mode lecture (Features/Lecture.cs)
         }
         return false;
     }
@@ -59,6 +60,7 @@ partial class BrowserForm
             MI("Capturer la page entière", () => _ = CapturePage(true), "Ctrl+Maj+S"),
             MI("Imprimer…", PrintPage, "Ctrl+P"),
             MI("Vidéo en image dans l’image", () => _ = PictureInPicture(), "Alt+P"),
+            MI("Mode lecture", () => _ = OpenReader(), "Alt+L"),
             null,
             MI("Ouvrir le dossier des captures", () => OpenShotsFolder(null)),
         };
@@ -89,7 +91,7 @@ partial class BrowserForm
         }
         if (toolToast == null)
         {
-            toolToast = new ToolToast(new Font("Segoe UI", 9.5f, FontStyle.Bold), new Font("Segoe UI", 9f));
+            toolToast = new ToolToast(Polices.Ui(9.5f, semi: true), Polices.Ui(9f));
             // la fenêtre bouge, passe en plein écran ou perd sa barre : la notification s’en va (sinon elle resterait sur la page)
             toolbar.VisibleChanged += (_, _) => { if (!toolbar.Visible) toolToast.Hide(); };
             Resize += (_, _) => toolToast.Hide();
@@ -132,8 +134,8 @@ partial class BrowserForm
     Rectangle CompactToastSlot()
     {
         int right = extBtn.Left;
-        foreach (var p in new Control[] { prayerChip, updatePill })
-            if (p.Visible && p.Left < right) right = p.Left;
+        foreach (var p in new Control[] { prayerChip, focusChip, updatePill })
+            if (p != null && p.Visible && p.Left < right) right = p.Left;
         right -= S(6);
         int left = Math.Max(addr.Left + S(140), right - S(420));
         if (right - left < S(240)) return Rectangle.Empty;
@@ -297,7 +299,7 @@ partial class BrowserForm
     void EnsureFindBar()
     {
         if (findBar != null) return;
-        findBar = new FindBar(iconSmall, new Font("Segoe UI", 10f)) { Dock = DockStyle.Top, Height = S(40), Visible = false };
+        findBar = new FindBar(iconSmall, Polices.Ui(10f)) { Dock = DockStyle.Top, Height = S(40), Visible = false };
         findBar.ApplyTheme(theme);
         Controls.Add(findBar);
         Controls.SetChildIndex(findBar, Controls.GetChildIndex(content) + 1); // juste au-dessus de la page : elle la pousse vers le bas
@@ -647,13 +649,13 @@ const s=document.createElement('canvas').captureStream(5);document.getElementByI
             // (jamais ShowMenu ici : Windows ramène un menu hors écran sur l’écran visible)
             var tm = ToolsMenu();
             var labels = tm.DropDownItems.OfType<ToolStripMenuItem>().Select(x => x.Text + (x.ShortcutKeyDisplayString != null ? " [" + x.ShortcutKeyDisplayString + "]" : "")).ToList();
-            Check("menu ☰ > « Outils de la page » : les 6 outils", tm.Text == "Outils de la page" && labels.Count == 6 && labels.Contains("Vidéo en image dans l’image [Alt+P]") && labels.Contains("Capturer la page entière [Ctrl+Maj+S]"), string.Join(" | ", labels));
+            Check("menu ☰ > « Outils de la page » : les 7 outils (+ mode lecture)", tm.Text == "Outils de la page" && labels.Count == 7 && labels.Contains("Mode lecture [Alt+L]") && labels.Contains("Vidéo en image dans l’image [Alt+P]") && labels.Contains("Capturer la page entière [Ctrl+Maj+S]"), string.Join(" | ", labels));
             try
             {
                 // rendu du sous-menu en mémoire, sans l’afficher
                 var dd = (ToolStripDropDownMenu)tm.DropDown;
                 dd.Renderer = new MenuRenderer(theme, iconSmall);
-                dd.Font = new Font("Segoe UI", 9.5f);
+                dd.Font = Polices.Ui(9.5f);
                 dd.PerformLayout();
                 using var mb = new Bitmap(Math.Max(1, dd.Width), Math.Max(1, dd.Height));
                 dd.DrawToBitmap(mb, new Rectangle(Point.Empty, dd.Size));
@@ -720,7 +722,7 @@ const s=document.createElement('canvas').captureStream(5);document.getElementByI
             await ToolsShot(name + "_multi_plein_ecran");
             fullscreen = oldFs;
             strip.Visible = toolbar.Visible = true;
-            favBar.Visible = showFavBar;
+            favBar.Visible = FavBarShown;
             await Task.Delay(300);
             CloseTab(tabs.IndexOf(mtab));
             await Task.Delay(400);
@@ -788,8 +790,8 @@ sealed class FindBar : Panel
     public FindBar(Font glyph, Font text)
     {
         glyphFont = glyph;
-        counterFont = new Font("Segoe UI", 9f);
-        hintFont = new Font("Segoe UI", 8.5f);
+        counterFont = Polices.Ui(9f);
+        hintFont = Polices.Ui(8.5f);
         DoubleBuffered = true;
         SetStyle(ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer | ControlStyles.UserPaint | ControlStyles.ResizeRedraw, true);
         Box.Font = text;
@@ -890,7 +892,7 @@ sealed class ToolToast : Form
         ShowInTaskbar = false;
         StartPosition = FormStartPosition.Manual;
         SetStyle(ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer | ControlStyles.UserPaint | ControlStyles.ResizeRedraw, true);
-        button = new PillButton("", new Font("Segoe UI", 9f, FontStyle.Bold)) { Visible = false };
+        button = new PillButton("", Polices.Ui(9f, semi: true)) { Visible = false };
         button.Click += (_, _) => { var a = onButton; Hide(); a?.Invoke(); };
         Controls.Add(button);
         hideTimer.Tick += (_, _) =>

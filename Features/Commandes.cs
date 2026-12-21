@@ -97,6 +97,8 @@ partial class BrowserForm
         {
             if (c.Id == "prayerResume" && !PrayerPaused) continue;
             if (c.Id == "prayerPause" && PrayerPaused) continue;
+            if (c.Id == "focusStart" && FocusOn) continue;
+            if (c.Id == "focusStop" && !FocusOn) continue;
             rows.Add(new OmniRow { Kind = "cmd", Title = c.Title, Sub = c.Keys.Length > 0 ? c.Keys : "Action", Fill = typed, Cmd = c.Id });
         }
         if (rows.Count == 0) rows.Add(new OmniRow { Kind = "cmd", Title = "Aucune action ne correspond", Sub = "Essaie « capture », « onglet », « prière »…", Fill = typed });
@@ -129,6 +131,8 @@ partial class BrowserForm
             case "prayerPause": StartPrayerPause(); break;
             case "prayerResume": ResumePrayerPause(); break;
             case "prayers": ShowPrayerMenu(); break;
+            case "focusStart": StartFocus(focusMinutes); break;
+            case "focusStop": StopFocus(); break;
             case "newTab": _ = NewTab(); break;
             case "privateTab": _ = NewTab(priv: true); break;
             case "reopen": ReopenClosed(); break;
@@ -145,6 +149,7 @@ partial class BrowserForm
             case "shot": SendShortcut(Keys.Control | Keys.Shift | Keys.X); break;
             case "shotFull": SendShortcut(Keys.Control | Keys.Shift | Keys.S); break;
             case "pip": SendShortcut(Keys.Alt | Keys.P); break;
+            case "reader": _ = OpenReader(); break;
             case "lens": StartLens(); break;
             case "split": SplitToggle(); break;
             case "fullscreen": ToggleF11(); break;

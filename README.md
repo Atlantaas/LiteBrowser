@@ -13,6 +13,18 @@ puis **se met à jour automatiquement** à chaque nouvelle version publiée ici.
 - Onglets en arrière-plan : RAM réduite tout de suite, puis gelés après 30 s.
 - Services de fond coupés : sync, traduction, télémétrie, shopping Edge…
 
+## Nouveautés v5 (refonte « Gentle Mates × Chronographe »)
+- **Nouveau design** : obsidienne mate, filets de 1 px, plus aucune capitale espacée ; le rose M8 ne sert qu'à ce qui est vivant
+  (onglet actif, focus, chargement, direct). Polices embarquées : Figtree (texte), Lora (titres), JetBrains Mono (chiffres)
+- **4 thèmes** : Gentle Mates (défaut), **Sanctuary** (accent sauge), Sombre, Clair (albâtre)
+- **Accueil** : carte « Maintenant » (match M8 en direct, ou prochaine prière avec compte à rebours), vrais états vides / erreurs
+- **Bulle Focus** (accueil, F2 « focus », menu ☰) : 25 / 50 / 90 min ; YouTube, Twitch, TikTok… passent d'abord par une page
+  « C'est vraiment le moment ? » (revenir, ou 5 min pas plus). Nur Live et les pages déjà ouvertes ne bougent jamais.
+  Se lance toute seule quand le Focus de Sanctuary est verrouillé sur le PC
+- **Mode lecture** (Alt+L) : l'article seul, en Lora, taille réglable, temps de lecture ; rien du code du site ne passe
+- **Prières** : nouvelle source « Suivre Sanctuary » (même heure que l'appli sur ce PC), calcul habituel si Sanctuary est fermé
+- Barre de favoris vide masquée (elle apparaît au premier favori)
+
 ## Nouveautés v4
 - **Page Réglages** complète (`litebrowser://reglages`, Ctrl+,) : démarrage, moteur, thème, confidentialité, onglets,
   téléchargements, prières, matchs, favoris, historique (Ctrl+H, avec recherche), extensions, raccourcis, à propos
@@ -50,6 +62,7 @@ puis **se met à jour automatiquement** à chaque nouvelle version publiée ici.
 ## Raccourcis
 Ctrl+T nouvel onglet · Ctrl+W fermer · Ctrl+Maj+T rouvrir · Ctrl+Tab onglet suivant · Ctrl+1…9 aller à un onglet ·
 Ctrl+L barre d'adresse · Ctrl+D favori · Ctrl+Maj+B barre de favoris · Ctrl+M couper le son · Ctrl+Maj+M multistream · F5 actualiser · Alt+←/→ précédent/suivant · F11 plein écran ·
+Alt+L mode lecture · F2 palette (« focus » pour la Bulle Focus) ·
 Ctrl+Maj+N onglet privé · Ctrl+H historique · Ctrl+J téléchargements · Ctrl+, réglages · Ctrl+Maj+Suppr effacer les données
 
 ## Tester sans toucher au navigateur installé

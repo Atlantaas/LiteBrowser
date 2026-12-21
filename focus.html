@@ -1,0 +1,107 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<title>Bulle Focus</title>
+<style>
+@font-face{font-family:"Figtree";src:url(fonts/Figtree-Regular.ttf);font-weight:400;font-display:swap}
+@font-face{font-family:"Figtree";src:url(fonts/Figtree-SemiBold.ttf);font-weight:600;font-display:swap}
+@font-face{font-family:"Lora";src:url(fonts/Lora-SemiBold.ttf);font-weight:600;font-display:swap}
+@font-face{font-family:"JetBrains Mono";src:url(fonts/JetBrainsMono-Regular.ttf);font-weight:400;font-display:swap}
+:root{--bg:#101214;--card:#16191c;--line:#262b30;--text:#e6e2da;--sub:#9a968e;--accent:#d669d2;--on:#101214;
+  --focal:#f3efe6;--ink:#101214;--fsub:#5e5a52;--faccent:#9a3a97;--warn:#d4a359}
+body.sanctuary{--accent:#5f9e84;--faccent:#3d6a55}
+body.dark{--bg:#1f2023;--card:#2d2e31;--line:#45474b;--text:#e8eaed;--sub:#9aa0a6;--accent:#8ab4f8;--on:#202124;--focal:#e8eaed;--ink:#202124;--fsub:#5f6368;--faccent:#1558b0}
+body.light{--bg:#e9e4d9;--card:#f3efe6;--line:#d6cfc1;--text:#1a1c1e;--sub:#5e5a52;--accent:#9a3a97;--on:#fff;--focal:#16191c;--ink:#e6e2da;--fsub:#9a968e;--faccent:#d669d2;--warn:#8a5a14}
+*{box-sizing:border-box}
+html,body{margin:0;height:100%}
+body{background:var(--bg);color:var(--text);font:15px/1.5 "Figtree","Segoe UI",system-ui,sans-serif;display:grid;place-items:center;padding:32px}
+main{width:min(560px,100%)}
+.card{background:var(--focal);color:var(--ink);border-radius:8px;padding:28px 28px 24px}
+.k{color:var(--fsub);font-size:13px;margin:0 0 6px}
+h1{font-family:"Lora",Georgia,serif;font-weight:600;font-size:30px;line-height:1.15;margin:0 0 10px}
+h1 b{color:var(--faccent);font-weight:600}
+.left{font-family:"JetBrains Mono",Consolas,monospace;font-variant-numeric:tabular-nums;font-size:40px;line-height:1;margin:18px 0 4px}
+.sub{color:var(--fsub);font-size:13.5px;margin:0}
+.bar{height:2px;background:rgba(0,0,0,.08);margin-top:18px;border-radius:2px;overflow:hidden}
+.bar i{display:block;height:100%;background:var(--faccent);width:0}
+.acts{display:flex;flex-direction:column;gap:10px;margin-top:18px}
+button{font:inherit;cursor:pointer;border-radius:6px;min-height:44px;padding:10px 16px;text-align:left;display:flex;justify-content:space-between;align-items:center;gap:12px}
+button small{color:var(--sub);font-size:12.5px}
+.go{background:var(--accent);color:var(--on);border:1px solid var(--accent);font-weight:600}
+.go small{color:inherit;opacity:.75}
+.alt{background:var(--card);color:var(--text);border:1px solid var(--line)}
+.alt:hover{border-color:var(--sub)}
+button:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.foot{display:flex;justify-content:space-between;gap:12px;margin-top:14px;color:var(--sub);font-size:12.5px}
+.foot a{color:var(--sub);cursor:pointer;text-decoration:underline}
+.foot a:hover{color:var(--text)}
+.done .left{font-size:28px}
+@media (prefers-reduced-motion:reduce){.bar i{transition:none}}
+</style>
+</head>
+<body class="m8">
+<main id="m">
+  <div class="card">
+    <p class="k" id="k">Bulle Focus en cours</p>
+    <h1 id="t">Tu allais sur <b id="site">ce site</b>. C'est vraiment le moment&nbsp;?</h1>
+    <div class="left" id="left">--:--</div>
+    <p class="sub" id="s">avant la fin de ta Bulle Focus</p>
+    <div class="bar"><i id="p"></i></div>
+  </div>
+  <div class="acts">
+    <button class="go" id="back">Revenir à ce que je faisais <small>Échap</small></button>
+    <button class="alt" id="pass">5 min, pas plus <small id="passS">puis la porte revient</small></button>
+  </div>
+  <div class="foot"><span id="src"></span><a id="stop">Arrêter la Bulle Focus</a></div>
+</main>
+<script>
+const $ = id => document.getElementById(id);
+const send = m => { try { chrome.webview.postMessage(m); } catch (e) {} };
+let st = null, timer = 0;
+function target() { try { return decodeURIComponent(location.hash.slice(1)); } catch (e) { return ''; } }
+function pad(n) { return String(n).padStart(2, '0'); }
+function draw() {
+  if (!st) return;
+  const left = Math.max(0, st.endsAt - Date.now());
+  if (left <= 0 || !st.endsAt) {
+    document.body.classList.add('done');
+    $('k').textContent = st.stopped ? 'Bulle Focus arrêtée' : 'Bulle Focus terminée';
+    $('left').textContent = st.stopped ? 'Bulle arrêtée.' : 'Bravo, tu as tenu.';
+    $('s').textContent = 'Le site s’ouvre normalement.';
+    $('pass').hidden = true; $('stop').hidden = true;
+    $('back').firstChild.textContent = 'Ouvrir ' + (st.site || 'le site') + ' ';
+    $('back').onclick = () => send({ type: 'focusGo', url: target() });
+    clearInterval(timer); timer = 0;
+    return;
+  }
+  const s = Math.floor(left / 1000), h = Math.floor(s / 3600), m = Math.floor(s % 3600 / 60);
+  const reduce = matchMedia('(prefers-reduced-motion: reduce)').matches;
+  $('left').textContent = reduce ? (h ? h + ' h ' + pad(m) : Math.ceil(left / 60000) + ' min') : (h ? h + ':' + pad(m) : pad(m)) + ':' + pad(s % 60);
+  const total = Math.max(1, st.startedAt ? st.endsAt - st.startedAt : st.minutes * 60000); // vraie durée (Sanctuary, +10 min)
+  $('p').style.width = Math.min(100, Math.max(0, 100 - left / total * 100)) + '%';
+}
+function tick() { if (!document.hidden) draw(); }
+window.chrome?.webview?.addEventListener('message', ev => {
+  const d = ev.data || {};
+  if (d.type !== 'focusGate') return;
+  st = d;
+  document.body.className = d.theme || 'm8';
+  $('site').textContent = d.site || 'ce site';
+  $('src').textContent = d.source === 'sanctuary' ? 'Lancée depuis Sanctuary' : 'Lancée dans LiteBrowser';
+  $('passS').textContent = 'puis la porte revient';
+  $('pass').hidden = !!d.passUsed; // un seul passe par site et par bulle
+  if (d.passUsed) $('s').textContent = 'Tes 5 min sur ' + (d.site || 'ce site') + ' sont déjà prises pour cette bulle.';
+  draw();
+  if (!timer) timer = setInterval(tick, 1000);
+});
+$('back').onclick = () => send({ type: 'focusBack' });
+$('pass').onclick = () => send({ type: 'focusPass', url: target() });
+$('stop').onclick = () => send({ type: 'focusStop', url: target() });
+document.addEventListener('keydown', e => { if (e.key === 'Escape') { e.preventDefault(); send({ type: 'focusBack' }); } });
+document.addEventListener('visibilitychange', tick);
+send({ type: 'ready' });
+$('back').focus();
+</script>
+</body>
+</html>

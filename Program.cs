@@ -30,6 +30,7 @@ static class Program
     static void Main(string[] args)
     {
         StartUrl = Launch.UrlFromArgs(args);
+        Polices.Load(); // Figtree / Lora / JetBrains Mono embarquées (refonte v5)
         // Relance après une mise à jour : on attend la fin de l'ancienne fenêtre avant de prendre sa place
         foreach (var a in args ?? Array.Empty<string>())
             if (a.StartsWith("--attendre=") && int.TryParse(a[11..], out var oldPid))
@@ -407,23 +408,44 @@ static class Updater
 sealed class Theme
 {
     public Color Strip, Bar, Hover, Text, Sub, Field, FieldBorder, Accent;
+    /// Refonte v5 « Chronographe » : filet 1 px entre les zones, états positif (sauge/émeraude) et avertissement (ocre),
+    /// texte posé sur l'accent, fond d'accent très doux (onglet privé, sélection).
+    public Color Hairline, Positive, Warn, OnAccent, AccentSoft;
+    public string Id;
 
     public static readonly Theme Light = new()
     {
-        Strip = C(0xDEE1E6), Bar = C(0xFFFFFF), Hover = C(0xE8EAED), Text = C(0x1F1F1F),
-        Sub = C(0x5F6368), Field = C(0xF1F3F4), FieldBorder = C(0xDADCE0), Accent = C(0x1A73E8)
+        Id = "light", // « Clair » : albâtre, accent rose foncé lisible sur fond clair (fiche Yasmine)
+        Strip = C(0xE9E4D9), Bar = C(0xF3EFE6), Hover = C(0xE2DCCF), Text = C(0x1A1C1E),
+        Sub = C(0x5E5A52), Field = C(0xFBF9F4), FieldBorder = C(0xD6CFC1), Accent = C(0x9A3A97),
+        Hairline = C(0xD6CFC1), Positive = C(0x2F6B50), Warn = C(0x8A5A14), OnAccent = C(0xFFFFFF), AccentSoft = C(0xEADCE6)
     };
     public static readonly Theme Dark = new()
     {
+        Id = "dark", // « Sombre » : couleurs d'avant, nouvelle grammaire (filets, rayons, polices)
         Strip = C(0x1F2023), Bar = C(0x2D2E31), Hover = C(0x3E3F43), Text = C(0xE8EAED),
-        Sub = C(0x9AA0A6), Field = C(0x1F2023), FieldBorder = C(0x45474B), Accent = C(0x8AB4F8)
+        Sub = C(0x9AA0A6), Field = C(0x1F2023), FieldBorder = C(0x45474B), Accent = C(0x8AB4F8),
+        Hairline = C(0x45474B), Positive = C(0x81C995), Warn = C(0xFDD663), OnAccent = C(0x202124), AccentSoft = C(0x33404F)
     };
-    /// Thème « Gentle Mates » : noir profond, blanc cassé, accent rose M8 (#D669D2).
+    /// Thème « Gentle Mates » (par défaut) : rose M8 #D669D2 sur obsidienne mate, filets 1 px (grammaire Chronographe).
+    /// Le rose ne sert qu'à ce qui est vivant : onglet actif, focus, chargement, direct.
     public static readonly Theme M8 = new()
     {
-        Strip = C(0x08080A), Bar = C(0x141418), Hover = C(0x26262D), Text = C(0xF4F2EE),
-        Sub = C(0x8F8D96), Field = C(0x0E0E12), FieldBorder = C(0x26262D), Accent = C(0xD669D2)
+        Id = "m8",
+        Strip = C(0x101214), Bar = C(0x16191C), Hover = C(0x1E2226), Text = C(0xE6E2DA),
+        Sub = C(0x9A968E), Field = C(0x0C0E10), FieldBorder = C(0x262B30), Accent = C(0xD669D2),
+        Hairline = C(0x262B30), Positive = C(0x6FB08F), Warn = C(0xD4A359), OnAccent = C(0x101214), AccentSoft = C(0x312435)
     };
+    /// Thème « Sanctuary » : la même obsidienne, accent sauge (comme l'appli Sanctuary).
+    public static readonly Theme Sanctuary = new()
+    {
+        Id = "sanctuary",
+        Strip = C(0x101214), Bar = C(0x16191C), Hover = C(0x1E2226), Text = C(0xE6E2DA),
+        Sub = C(0x9A968E), Field = C(0x0C0E10), FieldBorder = C(0x262B30), Accent = C(0x5F9E84),
+        Hairline = C(0x262B30), Positive = C(0x6FB08F), Warn = C(0xD4A359), OnAccent = C(0x101214), AccentSoft = C(0x202C2B)
+    };
+    public static readonly string[] Ids = { "m8", "sanctuary", "dark", "light" };
+    public static Theme ById(string id) => id switch { "light" => Light, "dark" => Dark, "sanctuary" => Sanctuary, _ => M8 };
     static Color C(int rgb) => Color.FromArgb(255, (rgb >> 16) & 255, (rgb >> 8) & 255, rgb & 255);
 }
 
@@ -529,7 +551,7 @@ class IconButton : Control
         TextRenderer.DrawText(g, glyph, Font, ClientRectangle, col, G.Center);
         if (!string.IsNullOrEmpty(badge))
         {
-            using var f = new Font("Segoe UI", 6.5f, FontStyle.Bold);
+            using var f = Polices.Ui(6.5f, semi: true);
             var sz = TextRenderer.MeasureText(badge, f, Size.Empty, TextFormatFlags.NoPadding);
             int h = sz.Height, w = Math.Max(h, sz.Width + LogicalToDeviceUnits(4));
             var r = new RectangleF(Width - w, Height - h, w, h);
@@ -570,11 +592,11 @@ class PillButton : Control
         g.SmoothingMode = SmoothingMode.AntiAlias;
         g.Clear(BackColor);
         var r = new RectangleF(1, 1, Width - 2, Height - 2);
-        using var p = G.Round(r, r.Height / 2);
+        using var p = G.Round(r, LogicalToDeviceUnits(6));
         var fill = Subtle ? (hover ? Theme.Hover : Theme.Field) : hover ? G.Mix(Theme.Accent, Theme.Text, .15f) : Theme.Accent;
         using (var b = new SolidBrush(fill)) g.FillPath(b, p);
         if (Subtle) { using var pen = new Pen(Theme.FieldBorder); g.DrawPath(pen, p); }
-        var fg = Subtle ? Theme.Text : fill.GetBrightness() > .6f ? Color.FromArgb(32, 33, 36) : Color.White;
+        var fg = Subtle ? Theme.Text : Theme.OnAccent; // texte posé sur l'accent : sombre sur le rose et la sauge (contraste 6:1)
         TextRenderer.DrawText(g, Text, Font, ClientRectangle, fg, G.Center);
     }
 }
@@ -788,7 +810,7 @@ static class AdjustDialog
         {
             Text = "Ajuster les horaires de prière", FormBorderStyle = FormBorderStyle.FixedDialog, MaximizeBox = false, MinimizeBox = false,
             StartPosition = FormStartPosition.CenterParent, ShowInTaskbar = false, BackColor = t.Bar, ForeColor = t.Text,
-            Font = new Font("Segoe UI", 9.5f), AutoScaleMode = AutoScaleMode.Dpi, ClientSize = new Size(360, 330)
+            Font = Polices.Ui(9.5f), AutoScaleMode = AutoScaleMode.Dpi, ClientSize = new Size(360, 330)
         };
         f.Controls.Add(new Label { Text = "Décale chaque prière de quelques minutes\n(ex. pour coller aux horaires de ta mosquée) :", Left = 16, Top = 12, Width = 330, Height = 42 });
         var boxes = new Dictionary<string, NumericUpDown>();
@@ -829,7 +851,7 @@ static class Prompt
         {
             Text = title, FormBorderStyle = FormBorderStyle.FixedDialog, MaximizeBox = false, MinimizeBox = false,
             StartPosition = FormStartPosition.CenterParent, ShowInTaskbar = false, BackColor = t.Bar, ForeColor = t.Text,
-            Font = new Font("Segoe UI", 9.5f), AutoScaleMode = AutoScaleMode.Dpi, ClientSize = new Size(460, 150)
+            Font = Polices.Ui(9.5f), AutoScaleMode = AutoScaleMode.Dpi, ClientSize = new Size(460, 150)
         };
         var lbl = new Label { Text = text, Left = 16, Top = 14, Width = 428, Height = 40 };
         var box = new TextBox { Left = 16, Top = 60, Width = 428, BackColor = t.Field, ForeColor = t.Text, Text = value ?? "" };
@@ -1110,6 +1132,7 @@ partial class TabStrip : Control
     {
         var g = e.Graphics;
         g.Clear(Theme.Strip);
+        using (var hl = new Pen(Theme.Hairline)) g.DrawLine(hl, 0, Height - 1, Width, Height - 1); // filet 1 px (Chronographe)
         g.SmoothingMode = SmoothingMode.AntiAlias;
         int isz = Sc(16);
         if (scrollTarget > MaxScroll() + .5f) { ClampTarget(); anim.Start(); } // onglets fermés ou épinglés : la barre revient en place
@@ -1133,23 +1156,25 @@ partial class TabStrip : Control
 
             if (sel || hov)
             {
-                using var p = G.TopRound(new RectangleF(r.X, r.Y, r.Width, r.Height + 2), Sc(8));
-                var fill = sel ? Theme.Bar : G.Mix(Theme.Strip, Theme.Bar, .5f);
-                if (t.Private) fill = G.Mix(fill, Theme.Accent, .07f);
+                using var p = G.TopRound(new RectangleF(r.X, r.Y, r.Width, r.Height + 2), Sc(7));
+                var fill = sel ? Theme.Bar : G.Mix(Theme.Strip, Theme.Bar, .55f);
+                if (t.Private) fill = sel ? G.Mix(Theme.Bar, Theme.AccentSoft, .6f) : G.Mix(fill, Theme.AccentSoft, .5f);
                 using var b = new SolidBrush(fill);
                 g.FillPath(b, p);
                 if (sel)
                 {
-                    // trait d'accent sur l'onglet actif (signature M8)
+                    // filet 1 px autour de l'onglet actif, ouvert vers la page (grammaire Chronographe), puis trait d'accent
+                    using (var hp = G.TopRound(new RectangleF(r.X + .5f, r.Y + .5f, r.Width - 1, r.Height + 2), Sc(7)))
+                    using (var pen = new Pen(Theme.Hairline)) g.DrawPath(pen, hp);
                     using var ab = new SolidBrush(t.Private ? Theme.Sub : Theme.Accent);
-                    using var ap = G.Round(new RectangleF(r.X + Sc(12), r.Y, r.Width - Sc(24), Sc(2)), Sc(1));
+                    using var ap = G.Round(new RectangleF(r.X + Sc(10), r.Y + 1, r.Width - Sc(20), Sc(2)), Sc(1));
                     g.FillPath(ab, ap);
                 }
             }
             else if (i + 1 < Tabs.Count && i + 1 != Selected && i + 1 != hover)
             {
-                using var pen = new Pen(G.Mix(Theme.Strip, Theme.Sub, .35f));
-                g.DrawLine(pen, r.Right, r.Top + Sc(9), r.Right, r.Bottom - Sc(9));
+                using var pen = new Pen(Theme.Hairline);
+                g.DrawLine(pen, r.Right, r.Top + Sc(10), r.Right, r.Bottom - Sc(10));
             }
 
             int x = t.Pinned ? r.X + (r.Width - isz) / 2 : r.X + Sc(12), cy = r.Top + r.Height / 2;
@@ -1397,7 +1422,7 @@ class FavBar : Control
         var g = e.Graphics;
         g.Clear(Theme.Bar);
         g.SmoothingMode = SmoothingMode.AntiAlias;
-        using (var p = new Pen(Theme.FieldBorder)) g.DrawLine(p, 0, Height - 1, Width, Height - 1);
+        using (var p = new Pen(Theme.Hairline)) g.DrawLine(p, 0, Height - 1, Width, Height - 1);
         if (Items.Count == 0)
         {
             TextRenderer.DrawText(g, "Ajoute tes sites préférés ici avec l'étoile ☆ de la barre d'adresse (Ctrl+D)", Font,
@@ -1526,10 +1551,10 @@ class AddressBox : Panel
         bool f = Box.Focused;
         float inset = f ? Sc(1) : 0.5f;
         var r = new RectangleF(inset, inset, Width - 1 - inset * 2, Height - 1 - inset * 2);
-        using var p = G.Round(r, r.Height / 2);
+        using var p = G.Round(r, Sc(8));
         using (var b = new SolidBrush(f ? theme.Bar : theme.Field)) g.FillPath(b, p);
-        // champ actif : contour plus doux qu'un trait blanc plein (thème M8), mais bien visible
-        using (var pen = new Pen(f ? G.Mix(theme.Accent, theme.Bar, .35f) : theme.FieldBorder, f ? Sc(2) : 1)) g.DrawPath(pen, p);
+        // champ actif : anneau d'accent net (focus bien visible), sinon filet 1 px
+        using (var pen = new Pen(f ? theme.Accent : theme.FieldBorder, f ? Math.Max(1.5f, Sc(2) * .75f) : 1)) g.DrawPath(pen, p);
         TextRenderer.DrawText(g, badge, badgeFont, BadgeRect, theme.Sub, G.Center);
     }
 
@@ -2227,7 +2252,7 @@ partial class BrowserForm : Form
     Theme theme = Theme.Light;
     int sel = -1, blockedCount;
     bool forceDark, adblock = true, fullscreen, selectOnClick;
-    string themeName = "m8";                    // m8 (Gentle Mates) | dark | light
+    string themeName = "m8";                    // m8 (Gentle Mates) | sanctuary | dark | light
     bool dark => themeName != "light";
 
     // Matchs M8, lives, prières, notifications
@@ -2304,7 +2329,7 @@ partial class BrowserForm : Form
         iconSmall = new Font(fam, 8f);
 
         // --- Onglets ---
-        strip = new TabStrip(tabs, iconSmall) { Dock = DockStyle.Top, Height = S(42), Font = new Font("Segoe UI", 9f) };
+        strip = new TabStrip(tabs, iconSmall) { Dock = DockStyle.Top, Height = S(42), Font = Polices.Ui(9f) };
         strip.TabSelect += i => SelectTab(i);
         strip.TabClose += CloseTab;
         strip.NewTabRequested += () => _ = NewTab();
@@ -2317,7 +2342,7 @@ partial class BrowserForm : Form
         strip.TabListRequested += ShowTabSearch;
         tabCardTimer.Tick += (_, _) => { tabCardTimer.Stop(); if (tabCardFor >= 0) ShowTabCard(tabCardFor); };
 
-        favBar = new FavBar(iconSmall) { Dock = DockStyle.Top, Height = S(32), Font = new Font("Segoe UI", 9f) };
+        favBar = new FavBar(iconSmall) { Dock = DockStyle.Top, Height = S(32), Font = Polices.Ui(9f) };
         favBar.IconFor = FavIcon;
         revealTimer.Tick += (_, _) => Reveal(revealing);
         favBar.Open += (url, newTab) =>
@@ -2338,11 +2363,11 @@ partial class BrowserForm : Form
         menuBtn = Btn(Glyphs.More, "Menu : onglet privé, favoris, historique, réglages…", ShowMenu);
         extBtn = Btn("", "Extensions (NordPass, TrendTrack…)", ShowExtensionsMenu);
 
-        addr = new AddressBox(iconFont, iconSmall, new Font("Segoe UI", 10.5f));
+        addr = new AddressBox(iconFont, iconSmall, Polices.Ui(10.5f));
         addr.Star.Click += (_, _) => ToggleFavorite();
         tip.SetToolTip(addr.Star, "Ajouter / retirer des favoris (Ctrl+D)");
         addr.Shield.Click += (_, _) => ShowShieldMenu();
-        omni = new OmniPopup(iconSmall, new Font("Segoe UI", 10f), new Font("Segoe UI", 9f));
+        omni = new OmniPopup(iconSmall, Polices.Ui(10f), Polices.Ui(9f));
         omni.Picked += (i, newTab) => { if (i < omni.Rows.Count) OmniGo(omni.Rows[i], newTab); };
         addr.Box.TextChanged += (_, _) =>
         {
@@ -2415,11 +2440,11 @@ partial class BrowserForm : Form
             RefreshLocalPages(); RefreshSettingsPages();
         };
 
-        updatePill = new PillButton("Mise à jour prête · Redémarrer", new Font("Segoe UI", 9f, FontStyle.Bold)) { Visible = false };
+        updatePill = new PillButton("Mise à jour prête · Redémarrer", Polices.Ui(9f, semi: true)) { Visible = false };
         tip.SetToolTip(updatePill, "Une nouvelle version a été installée. Clique pour relancer LiteBrowser.");
         updatePill.Click += (_, _) => { Program.RestartRequested = true; Close(); };
 
-        prayerChip = new PillButton("", new Font("Segoe UI", 9f)) { Subtle = true, Visible = false };
+        prayerChip = new PillButton("", Polices.Ui(9f)) { Subtle = true, Visible = false };
         prayerChip.Click += (_, _) => ShowPrayerMenu();
 
         m8Path = Path.Combine(dataDir, "m8.json");
@@ -2453,10 +2478,11 @@ partial class BrowserForm : Form
             FormClosing += (_, e) => CrashLog.Write("FormClosing " + e.CloseReason, new Exception("fermeture demandée par :\n" + Environment.StackTrace));
 
         toolbar.Controls.AddRange(new Control[] { backBtn, fwdBtn, reloadBtn, homeBtn, addr, updatePill, prayerChip, extBtn, menuBtn });
+        FocusInit(); // Features/Focus.cs : pastille de la Bulle Focus
         toolbar.Resize += (_, _) => LayoutToolbar();
         toolbar.Paint += (_, e) =>
         {
-            using var p = new Pen(theme.FieldBorder);
+            using var p = new Pen(theme.Hairline);
             e.Graphics.DrawLine(p, 0, toolbar.Height - 1, toolbar.Width, toolbar.Height - 1);
             // barre de chargement façon Brave : fine ligne rose qui avance, puis s'efface
             var t = Cur;
@@ -2472,7 +2498,7 @@ partial class BrowserForm : Form
         Controls.Add(favBar);
         Controls.Add(toolbar);
         Controls.Add(strip);
-        favBar.Visible = showFavBar;
+        favBar.Visible = FavBarShown;
         RefreshFavBar();
 
         spin.Tick += (_, _) =>
@@ -2583,9 +2609,10 @@ partial class BrowserForm : Form
         int right = extBtn.Left - S(8);
         int ah = S(34), ax = x + S(6);
         // Les pastilles ne s'affichent que s'il reste assez de place pour la barre d'adresse
-        foreach (var pill in new[] { prayerChip, updatePill })
+        foreach (var pill in new[] { prayerChip, focusChip, updatePill })
         {
-            bool want = pill == prayerChip ? prayerChip.Tag as string == "on" : updateReady;
+            if (pill == null) continue;
+            bool want = pill == prayerChip ? prayerChip.Tag as string == "on" : pill == focusChip ? focusChip.Tag as string == "on" : updateReady;
             int pw = pill.PreferredWidth, ph = S(30);
             if (want && right - pw - S(8) - ax >= S(220))
             {
@@ -2615,7 +2642,7 @@ partial class BrowserForm : Form
 
         // Page d'accueil intégrée à l'exe, recopiée à chaque démarrage
         Directory.CreateDirectory(homeDir);
-        foreach (var (res, file) in new[] { ("home.html", "index.html"), ("multi.html", "multi.html"), ("settings.html", "settings.html") })
+        foreach (var (res, file) in new[] { ("home.html", "index.html"), ("multi.html", "multi.html"), ("settings.html", "settings.html"), ("focus.html", "focus.html"), ("lecture.html", "lecture.html") })
         {
             try
             {
@@ -2625,6 +2652,7 @@ partial class BrowserForm : Form
             }
             catch { /* déjà présente / ouverte par une autre fenêtre */ }
         }
+        Polices.CopyFor(homeDir); // @font-face des pages intégrées
 
         // On coupe tout ce qui tourne en arrière-plan pour rien
         var opts = new CoreWebView2EnvironmentOptions(
@@ -2910,6 +2938,8 @@ partial class BrowserForm : Form
                 int open = tabs.FindIndex(x => x != t && IsNurLivePage(x.View.CoreWebView2?.Source));
                 if (open >= 0) { e.Cancel = true; BeginInvoke(new Action(() => { int k = tabs.FindIndex(x => IsNurLivePage(x.View.CoreWebView2?.Source)); if (k >= 0) SelectTab(k); })); return; }
             }
+            // Bulle Focus : un site « fuite » passe d'abord par la page d'intention (Features/Focus.cs)
+            if (FocusGate(t, core, e)) return;
             // nouvelle page : compteur du bouclier remis à zéro, exception éventuelle du site appliquée
             Trace($"navigation commence « {t.Title} » → {e.Uri}{(e.IsRedirected ? " (redirection)" : "")}");
             if (!e.IsRedirected) t.Blocked = 0;
@@ -3444,6 +3474,8 @@ partial class BrowserForm : Form
     /// Adresse interne → alias lisible (null si ce n'est pas une page intégrée connue).
     static string LocalAlias(string url)
     {
+        if (IsFocusPage(url)) return "Bulle Focus · " + (SiteList.Host(Bulle.TargetFromGate(url)) ?? "page en pause");
+        if (IsReaderPage(url)) return "Lecture · " + (SiteList.Host(ReaderTarget(url)) ?? "article");
         if (!IsSettings(url) && !(url ?? "").StartsWith(MultiUrl, StringComparison.OrdinalIgnoreCase)) return null;
         var hash = url.Contains('#') ? url[(url.IndexOf('#') + 1)..] : "";
         if (url.StartsWith(MultiUrl, StringComparison.OrdinalIgnoreCase)) return "litebrowser://multistream";
@@ -3598,7 +3630,7 @@ partial class BrowserForm : Form
                 if (Prayers.Methods.Any(m => m.Id == I(-1))) { prayerMethod = I(12); _ = RefreshPrayers(); }
                 break;
             case "prayerSource":
-                prayerSource = S() == "mosque" && !string.IsNullOrEmpty(prayerMosque) ? "mosque" : "calc";
+                prayerSource = S() == "mosque" && !string.IsNullOrEmpty(prayerMosque) ? "mosque" : S() == "sanctuary" ? "sanctuary" : "calc";
                 _ = RefreshPrayers();
                 break;
             case "m8Notify": m8Notify = B(); SaveM8Settings(); SyncNlFromHost(); break;
@@ -3678,14 +3710,21 @@ partial class BrowserForm : Form
     {
         if (favBar == null) return;
         favBar.Items = favorites.ToList();
+        favBar.Visible = FavBarShown;
         favBar.Invalidate();
     }
+
+    /// Refonte v5 : une barre de favoris vide ne prend plus 32 px juste pour une phrase d'aide ; elle apparaît au 1er favori.
+    bool FavBarShown => showFavBar && !fullscreen && favorites.Count > 0;
 
     void ToggleFavBar()
     {
         showFavBar = !showFavBar;
-        favBar.Visible = showFavBar && !fullscreen;
+        favBar.Visible = FavBarShown;
         SaveSettings();
+        // barre vide : le réglage change quand même, mais on explique pourquoi rien n'apparaît encore
+        if (showFavBar && favorites.Count == 0)
+            ToolMessage("Barre de favoris", "Elle est vide pour l'instant : ajoute un site avec l'étoile de la barre d'adresse (Ctrl+D), elle apparaîtra ici.");
     }
 
     /// Icône d'un favori : celle du site si on l'a déjà, sinon téléchargée une fois puis gardée sur le disque.
@@ -3726,7 +3765,7 @@ partial class BrowserForm : Form
     {
         lastMenu?.Dispose();
         r = new MenuRenderer(theme, iconSmall);
-        font = new Font("Segoe UI", 9.5f);
+        font = Polices.Ui(9.5f);
         var m = new ContextMenuStrip { Renderer = r, Font = font, ShowItemToolTips = true };
         Fade.In(m);
         MenuHooks(m); // Features/PetitsSoucis_menus.cs : clavier au menu, bouton allumé
@@ -3919,7 +3958,7 @@ partial class BrowserForm : Form
         tabs.RemoveAt(i);
         if (i < sel || sel >= tabs.Count) sel = Math.Max(0, sel - (i <= sel ? 1 : 0));
         content.Controls.Remove(t.View);
-        var w = new DetachedWindow(t, theme, iconFont, new Font("Segoe UI", 10.5f), ResolveTyped, Icon);
+        var w = new DetachedWindow(t, theme, iconFont, Polices.Ui(10.5f), ResolveTyped, Icon);
         t.Window = w;
         detached.Add(w);
         var pt = screenPoint ?? Cursor.Position;
@@ -4155,7 +4194,7 @@ partial class BrowserForm : Form
             : t.Audio || t.Muted ? (t.Muted ? "Son coupé" : "Joue du son")
             : t.Blocked > 0 ? $"{t.Blocked} pub{(t.Blocked > 1 ? "s" : "")} et pisteur{(t.Blocked > 1 ? "s" : "")} bloqué{(t.Blocked > 1 ? "s" : "")}"
             : null;
-        tabCard ??= new TabCard(new Font("Segoe UI", 9.5f, FontStyle.Bold), new Font("Segoe UI", 8.5f));
+        tabCard ??= new TabCard(Polices.Ui(9.5f, semi: true), Polices.Ui(8.5f));
         tabCard.Set(t.Title, place, state, theme);
         var r = strip.TabBounds(i);
         var pt = strip.PointToScreen(new Point(r.Left, r.Bottom + S(4)));
@@ -4396,7 +4435,7 @@ partial class BrowserForm : Form
 
     void ApplyTheme()
     {
-        theme = themeName == "light" ? Theme.Light : themeName == "dark" ? Theme.Dark : Theme.M8;
+        theme = Theme.ById(themeName);
         BackColor = theme.Strip;
         strip.Theme = theme;
         favBar.Theme = theme;
@@ -4416,6 +4455,7 @@ partial class BrowserForm : Form
         prayerChip.Theme = theme;
         prayerChip.BackColor = theme.Bar;
         prayerChip.Invalidate();
+        if (focusChip != null) { focusChip.Theme = theme; focusChip.BackColor = theme.Bar; focusChip.Invalidate(); }
         addr.ApplyTheme(theme, theme.Bar);
         toolbar.Invalidate();
         SetTitleBarDark(dark);
@@ -4461,7 +4501,7 @@ partial class BrowserForm : Form
         fullscreen = on;
         SuspendLayout();
         strip.Visible = toolbar.Visible = !on;
-        favBar.Visible = !on && showFavBar;
+        favBar.Visible = !on && showFavBar && favorites.Count > 0;
         if (on)
         {
             prevState = WindowState;
@@ -4513,6 +4553,9 @@ partial class BrowserForm : Form
         return new
         {
             loading = m8.Loading,
+            // refonte v5 : vraie erreur seulement si AUCUNE page de jeu n'a pu être lue (une page en échec sur sept n'en est pas une)
+            error = !m8.Loading && m8.Errors.Count > 0 && m8.Errors.Count >= M8.Pages.Count(p => !m8Games.TryGetValue(p.Game, out var on) || on)
+                ? "Impossible de charger les matchs. Vérifie ta connexion." : null,
             updated = m8.FetchedAtMs > 0 ? m8.FetchedAtMs : (long?)null,
             source = m8.Source,
             notify = m8Notify,
@@ -4556,6 +4599,10 @@ partial class BrowserForm : Form
             channels = channels.Select(ChannelData).ToArray(),
             prayers = HomePrayers(),
             stats = new { on = adblock, blocked = blockedTotal, saved = Omni.TimeSaved(blockedTotal) },
+            focus = FocusHomeData(), // Bulle Focus (Features/Focus.cs)
+            prayerSource = prayerDay == null ? null : prayerDay.Source?.StartsWith("Sanctuary") == true ? prayerDay.Source
+                : prayerSource == "mosque" ? "Mosquée" + (string.IsNullOrEmpty(prayerMosqueName) ? "" : " · " + prayerMosqueName)
+                : "Calcul · " + (Prayers.Methods.FirstOrDefault(x => x.Id == prayerMethod).Name ?? "méthode " + prayerMethod),
             defaultAsk = !defaultLater && !DefaultBrowser.IsDefault(),
             currentBrowser = DefaultBrowser.CurrentName(),
         });
@@ -4588,6 +4635,8 @@ partial class BrowserForm : Form
             var root = doc.RootElement;
             string Str(string name) => root.TryGetProperty(name, out var v) && v.ValueKind == JsonValueKind.String ? v.GetString() : null;
             bool isHome = IsHome(core.Source);
+            if (HandleFocusMessage(core, t, Str("type"), root)) return; // Bulle Focus (Features/Focus.cs)
+            if (HandleReaderMessage(core, t, Str("type"), root)) return; // mode lecture (Features/Lecture.cs)
             switch (Str("type"))
             {
                 case "nlInit": SendNlInit(core); break;
@@ -4600,6 +4649,7 @@ partial class BrowserForm : Form
                 case "ready":
                     if (isHome) { SendHomeData(core); homeReady.TrySetResult(true); }
                     else if (IsSettings(core.Source)) SendSettingsData(core);
+                    else if (IsFocusPage(core.Source)) SendFocusData(core);
                     else { SendMultiData(core); multiReady?.TrySetResult(true); }
                     break;
                 case "openSettings": OpenSettings(Str("section")); break;
@@ -6293,6 +6343,8 @@ partial class BrowserForm : Form
                 if (parts[1] == "pc-onglets") { await PcOngletsTest(parts[0]); continue; }
                 if (parts[1] == "commandes") { await CommandesTest(parts[0]); continue; } // Features/Commandes.cs
                 if (parts[1] == "suivi") { await SuiviTest(parts[0]); continue; } // Features/Suivi.cs
+                if (parts[1] == "focus") { await FocusTest(parts[0]); continue; } // Features/Focus.cs
+                if (parts[1] == "lecture") { await ReaderTest(parts[0]); continue; } // Features/Lecture.cs
                 if (parts[1] == "youtube")
                 {
                     var yr = new List<string>();
@@ -6723,6 +6775,17 @@ partial class BrowserForm : Form
         lastPrayerTry = DateTime.Now;
         try
         {
+            // Refonte v5 : « Suivre Sanctuary » = les horaires du hub de ce PC (même heure que l'appli) ; hub fermé → calcul ci-dessous
+            if (prayerSource == "sanctuary")
+            {
+                var hub = await PrayersFromSanctuary();
+                if (hub != null)
+                {
+                    prayerDay = hub; // déjà les horaires de Sanctuary : les décalages de LiteBrowser ne s'ajoutent pas par-dessus
+                    prayerError = null;
+                    return;
+                }
+            }
             if (prayerSource == "mosque" && !string.IsNullOrEmpty(prayerMosque))
             {
                 try
@@ -6758,6 +6821,26 @@ partial class BrowserForm : Form
         }
     }
 
+    /// Horaires du hub Sanctuary de ce PC (LITEBROWSER_PRIERE_HUB = fichier ou adresse pour les tests ; en test sans elle : rien).
+    async Task<PrayerDay> PrayersFromSanctuary()
+    {
+        var src = Environment.GetEnvironmentVariable("LITEBROWSER_PRIERE_HUB") is string u && u.Length > 0 ? u
+            : SmokeReport != null || ShotsDir != null ? null : "http://127.0.0.1:3847/api/sanctuary/prayer";
+        if (src == null) return null;
+        try
+        {
+            string json;
+            if (src.StartsWith("http", StringComparison.OrdinalIgnoreCase))
+            {
+                using var http = new System.Net.Http.HttpClient { Timeout = TimeSpan.FromSeconds(3) };
+                json = await http.GetStringAsync(src);
+            }
+            else json = File.Exists(src) ? await File.ReadAllTextAsync(src) : "";
+            return Prayers.ParseSanctuary(json, DateTime.Today);
+        }
+        catch { return null; }
+    }
+
     void UpdatePrayerChip()
     {
         if (prayerDay == null || prayerDay.Times.Count == 0)
@@ -6790,6 +6873,8 @@ partial class BrowserForm : Form
         if (blockedTotal - blockedSaved >= 50) { blockedSaved = blockedTotal; SaveSettings(); } // compteur gardé même en cas de plantage
         // Nouveau jour → nouveaux horaires ; échec précédent → nouvel essai toutes les 10 min
         if (prayerDay != null && prayerDay.Date != DateTime.Today && DateTime.Now - lastPrayerTry > TimeSpan.FromMinutes(2)) { _ = RefreshPrayers(); return; }
+        // « Suivre Sanctuary » mais hub injoignable (lancé après LiteBrowser) : on le réessaie toutes les 2 min
+        if (prayerSource == "sanctuary" && prayerDay?.Source?.StartsWith("Sanctuary") != true && !prayerBusy && DateTime.Now - lastPrayerTry > TimeSpan.FromMinutes(2)) { _ = RefreshPrayers(); return; }
         if (prayerDay == null && !prayerBusy && DateTime.Now - lastPrayerTry > TimeSpan.FromMinutes(10)) { _ = RefreshPrayers(); return; }
         if (prayerDay != null)
         {
@@ -6857,9 +6942,11 @@ partial class BrowserForm : Form
         m.Items.Add(new ToolStripSeparator());
 
         // Source des horaires : calcul selon la ville, ou la mosquée choisie
-        bool mosque = prayerSource == "mosque" && !string.IsNullOrEmpty(prayerMosque);
+        bool mosque = prayerSource == "mosque" && !string.IsNullOrEmpty(prayerMosque), hubSrc = prayerSource == "sanctuary";
+        m.Items.Add(MI("Suivre Sanctuary (même heure que l'appli)" + (hubSrc && prayerDay?.Source?.StartsWith("Sanctuary") != true ? " · injoignable, calcul en attendant" : ""),
+            () => { prayerSource = "sanctuary"; SaveSettings(); _ = RefreshPrayers(); }, null, hubSrc));
         m.Items.Add(MI($"Calcul selon ma ville{(string.IsNullOrEmpty(prayerCity) ? "" : " (" + prayerCity + ")")}",
-            () => { prayerSource = "calc"; SaveSettings(); _ = RefreshPrayers(); }, null, !mosque));
+            () => { prayerSource = "calc"; SaveSettings(); _ = RefreshPrayers(); }, null, !mosque && !hubSrc));
         if (!string.IsNullOrEmpty(prayerMosque))
             m.Items.Add(MI("Ma mosquée : " + (prayerMosqueName ?? prayerMosque), () => { prayerSource = "mosque"; SaveSettings(); _ = RefreshPrayers(); }, null, mosque));
         var here = Mawaqit.NormalizeUrl(Core?.Source ?? "");
@@ -7054,7 +7141,7 @@ partial class BrowserForm : Form
         if (MenuReclick(extBtn)) return;
         lastMenu?.Dispose();
         var r = new MenuRenderer(theme, iconSmall);
-        var font = new Font("Segoe UI", 9.5f);
+        var font = Polices.Ui(9.5f);
         var m = new ContextMenuStrip { Renderer = r, Font = font, ShowItemToolTips = true, ImageScalingSize = new Size(S(20), S(20)), Tag = extBtn };
         Fade.In(m);
         MenuHooks(m);
@@ -7283,7 +7370,7 @@ partial class BrowserForm : Form
         if (MenuReclick(menuBtn)) return;
         lastMenu?.Dispose();
         var r = new MenuRenderer(theme, iconSmall);
-        var font = new Font("Segoe UI", 9.5f);
+        var font = Polices.Ui(9.5f);
         var m = new ContextMenuStrip { Renderer = r, Font = font, ShowItemToolTips = true, Tag = menuBtn };
         Fade.In(m);
         MenuHooks(m);
@@ -7324,9 +7411,11 @@ partial class BrowserForm : Form
 
         // Réglages rapides (tout le reste est dans la page Réglages)
         var th = MI("Thème");
-        foreach (var (id, label) in new[] { ("m8", "Gentle Mates"), ("dark", "Sombre"), ("light", "Clair") })
+        foreach (var (id, label) in new[] { ("m8", "Gentle Mates"), ("sanctuary", "Sanctuary"), ("dark", "Sombre"), ("light", "Clair") })
             th.DropDownItems.Add(MI(label, () => SetTheme(id), null, themeName == id));
         m.Items.Add(th);
+        m.Items.Add(FocusOn ? MI($"Bulle Focus · {Bulle.Left(focusUntil, DateTime.Now)} — arrêter", () => StopFocus())
+                            : MI($"Lancer une Bulle Focus · {focusMinutes} min", () => StartFocus(focusMinutes)));
         m.Items.Add(MI("Afficher la barre de favoris", ToggleFavBar, "Ctrl+Maj+B", showFavBar));
         m.Items.Add(MI($"Bloquer les pubs, y compris YouTube  ({PetitsSoucis.Blocked(blockedCount)})", () => SetAdblock(!adblock), null, adblock));
         m.Items.Add(MI("Plein écran", ToggleF11, "F11"));
@@ -7390,7 +7479,7 @@ partial class BrowserForm : Form
 
     void SetTheme(string id)
     {
-        if (id != "m8" && id != "dark" && id != "light") return;
+        if (!Theme.Ids.Contains(id)) return;
         themeName = id;
         SaveSettings();
         ApplyTheme();
@@ -7420,7 +7509,7 @@ partial class BrowserForm : Form
         }
         catch { }
 
-        themeName = settings.TryGetValue("theme", out var th) && (th == "m8" || th == "dark" || th == "light") ? th : "m8";
+        themeName = settings.TryGetValue("theme", out var th) && Theme.Ids.Contains(th) ? th : "m8";
         if (settings.TryGetValue("themeVersion", out var tv) == false) themeName = "m8"; // passage à la v3 : thème Gentle Mates par défaut
         _ = systemDark;
         if (settings.TryGetValue("prayer.lat", out var la) && double.TryParse(la, System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var lat)) prayerLat = lat;
@@ -7429,7 +7518,7 @@ partial class BrowserForm : Form
         if (settings.TryGetValue("prayer.method", out var pm) && int.TryParse(pm, out var pmi) && Prayers.Methods.Any(x => x.Id == pmi)) prayerMethod = pmi;
         prayerNotify = !settings.TryGetValue("prayer.notify", out var pn) || pn == "1";
         prayerAuto = !settings.TryGetValue("prayer.auto", out var pa) || pa == "1";
-        prayerSource = settings.TryGetValue("prayer.source", out var ps) && ps == "mosque" ? "mosque" : "calc";
+        prayerSource = settings.TryGetValue("prayer.source", out var ps) && (ps == "mosque" || ps == "sanctuary") ? ps : "calc";
         prayerMosque = settings.TryGetValue("prayer.mosque", out var pmq) && pmq.Length > 0 ? pmq : null;
         prayerMosqueName = settings.TryGetValue("prayer.mosqueName", out var pmn) && pmn.Length > 0 ? pmn : null;
         prayerOffsets = settings.TryGetValue("prayer.offsets", out var po) ? po : "";
@@ -7452,6 +7541,8 @@ partial class BrowserForm : Form
         searchSuggest = !settings.TryGetValue("omni.suggest", out var osg) || osg == "1";
         sanctuaryShare = !settings.TryGetValue("sanctuary.share", out var ssh) || ssh == "1";
         defaultLater = settings.TryGetValue("default.later", out var dl) && dl == "1";
+        FocusLoadSettings(); // Features/Focus.cs
+        ReaderLoadSettings(); // Features/Lecture.cs
     }
 
     void SaveSettings()
@@ -7492,7 +7583,7 @@ partial class BrowserForm : Form
                 "sanctuary.share=" + (sanctuaryShare ? "1" : "0"),
                 "default.later=" + (defaultLater ? "1" : "0"),
                 // réglages d'autres versions (ex. chemin Nur Live) : conservés tels quels
-            }.Concat(settings.Where(kv => kv.Key.StartsWith("nurlive.")).Select(kv => kv.Key + "=" + kv.Value)));
+            }.Concat(settings.Where(kv => kv.Key.StartsWith("nurlive.") || kv.Key.StartsWith("focus.") || kv.Key.StartsWith("reader.")).Select(kv => kv.Key + "=" + kv.Value)));
         }
         catch { }
     }

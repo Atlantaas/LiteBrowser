@@ -4,13 +4,20 @@
 <meta charset="utf-8">
 <title>Multistream</title>
 <style>
-:root{--bg:#08080a;--bar:#111114;--card:#17171c;--line:#26262d;--text:#f4f2ee;--sub:#8f8d96;--accent:#d669d2;--accent-text:#08080a;--live:#ff3b3b;
-  --head:"Bahnschrift","Segoe UI Variable Display","Segoe UI",system-ui,sans-serif}
-body.light{--bg:#eef0f3;--bar:#ffffff;--card:#ffffff;--line:#dfe2e6;--text:#1f1f1f;--sub:#5f6368;--accent:#1a73e8;--accent-text:#fff}
-body.dark{--bg:#1b1c1f;--bar:#26272a;--card:#2b2c30;--line:#3c4043;--text:#e8eaed;--sub:#9aa0a6;--accent:#8ab4f8;--accent-text:#202124}
+@font-face{font-family:"Figtree";src:url(fonts/Figtree-Regular.ttf) format("truetype");font-weight:400;font-display:swap}
+@font-face{font-family:"Figtree";src:url(fonts/Figtree-Medium.ttf) format("truetype");font-weight:500;font-display:swap}
+@font-face{font-family:"Figtree";src:url(fonts/Figtree-SemiBold.ttf) format("truetype");font-weight:600;font-display:swap}
+@font-face{font-family:"Figtree";src:url(fonts/Figtree-Bold.ttf) format("truetype");font-weight:700;font-display:swap}
+@font-face{font-family:"Lora";src:url(fonts/Lora-SemiBold.ttf) format("truetype");font-weight:600 700;font-display:swap}
+@font-face{font-family:"JetBrains Mono";src:url(fonts/JetBrainsMono-Regular.ttf) format("truetype");font-weight:400 500;font-display:swap}
+:root,body.m8{--bg:#101214;--bar:#16191C;--card:#1E2226;--line:#262B30;--text:#E6E2DA;--sub:#9A968E;--accent:#D669D2;--accent-text:#101214;--live:#E5484D;
+  --head:"Figtree","Segoe UI Variable Text","Segoe UI",system-ui,sans-serif;--mono:"JetBrains Mono",Consolas,monospace}
+body.sanctuary{--accent:#5F9E84}
+body.light{--bg:#E9E4D9;--bar:#F3EFE6;--card:#FBF9F4;--line:#D6CFC1;--text:#1A1C1E;--sub:#5E5A52;--accent:#9A3A97;--accent-text:#FFFFFF;--live:#B42318}
+body.dark{--bg:#1F2023;--bar:#2D2E31;--card:#3E3F43;--line:#45474B;--text:#E8EAED;--sub:#9AA0A6;--accent:#8AB4F8;--accent-text:#202124;--live:#F28B82}
 *{box-sizing:border-box}
 html,body{margin:0;height:100%;overflow:hidden}
-body{background:var(--bg);color:var(--text);font-family:"Segoe UI Variable Text","Segoe UI",system-ui,sans-serif;display:flex;flex-direction:column}
+body{background:var(--bg);color:var(--text);font-family:"Figtree","Segoe UI Variable Text","Segoe UI",system-ui,sans-serif;display:flex;flex-direction:column}
 button{font-family:inherit;color:inherit}
 
 /* ---- Barre ---- */
@@ -19,7 +26,7 @@ body.cinema #bar{position:fixed;left:0;right:0;top:0;z-index:20;margin-top:-52px
 body.cinema #bar:hover,body.cinema #bar:focus-within{margin-top:0}
 body.cinema #hot{position:fixed;left:0;right:0;top:0;height:8px;z-index:19}
 body.cinema #hot:hover + #bar{margin-top:0}
-.title{font-family:var(--head);font-weight:700;letter-spacing:2px;text-transform:uppercase;font-size:13px;margin-right:4px;white-space:nowrap}
+.title{font-family:var(--head);font-weight:600;font-size:14px;margin-right:4px;white-space:nowrap}
 #chips{display:flex;gap:6px;min-width:0;overflow-x:auto;scrollbar-width:none;flex:1}
 .chip{display:flex;align-items:center;gap:7px;padding:5px 6px 5px 10px;border-radius:20px;background:var(--card);border:1px solid var(--line);cursor:pointer;white-space:nowrap;font-size:13px;flex:none}
 .chip.on{border-color:var(--accent)}
@@ -322,7 +329,7 @@ window.addEventListener('hashchange', () => {
 function onData(d) {
   if (d.type === 'multi') {
     parent = d.parent || parent;
-    document.body.classList.remove('m8', 'dark', 'light');
+    document.body.classList.remove('m8', 'sanctuary', 'dark', 'light');
     document.body.classList.add(d.theme || 'm8');
     info = {}; for (const c of d.channels || []) info[c.id] = c;
     $('favs').innerHTML = (d.channels || []).filter(c => !S.ids.includes(c.id))
