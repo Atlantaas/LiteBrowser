@@ -2270,7 +2270,7 @@ partial class BrowserForm : Form
     readonly System.Windows.Forms.Timer statusTimer = new() { Interval = 120_000 };
     readonly List<string> pendingSuggestions = new();
     bool prayerPending;
-    string prayerSource = "calc", prayerMosque, prayerMosqueName, prayerOffsets = "";
+    string prayerSource = "sanctuary", prayerMosque, prayerMosqueName, prayerOffsets = "";
     PrayerDay prayerDay;
     string prayerError, prayerCity, lastNotified;
     double prayerLat = double.NaN, prayerLon = double.NaN;
@@ -4602,7 +4602,7 @@ partial class BrowserForm : Form
             focus = FocusHomeData(), // Bulle Focus (Features/Focus.cs)
             prayerSource = prayerDay == null ? null : prayerDay.Source?.StartsWith("Sanctuary") == true ? prayerDay.Source
                 : prayerSource == "mosque" ? "Mosquée" + (string.IsNullOrEmpty(prayerMosqueName) ? "" : " · " + prayerMosqueName)
-                : "Calcul · " + (Prayers.Methods.FirstOrDefault(x => x.Id == prayerMethod).Name ?? "méthode " + prayerMethod),
+                : (prayerSource == "sanctuary" ? "Sanctuary fermé, calcul en attendant · " : "Calcul · ") + (Prayers.Methods.FirstOrDefault(x => x.Id == prayerMethod).Name ?? "méthode " + prayerMethod),
             defaultAsk = !defaultLater && !DefaultBrowser.IsDefault(),
             currentBrowser = DefaultBrowser.CurrentName(),
         });
@@ -6345,6 +6345,7 @@ partial class BrowserForm : Form
                 if (parts[1] == "suivi") { await SuiviTest(parts[0]); continue; } // Features/Suivi.cs
                 if (parts[1] == "focus") { await FocusTest(parts[0]); continue; } // Features/Focus.cs
                 if (parts[1] == "lecture") { await ReaderTest(parts[0]); continue; } // Features/Lecture.cs
+                if (parts[1] == "motion") { await MotionTest(parts[0]); continue; } // Features/Motion.cs
                 if (parts[1] == "youtube")
                 {
                     var yr = new List<string>();
@@ -6836,6 +6837,8 @@ partial class BrowserForm : Form
                 json = await http.GetStringAsync(src);
             }
             else json = File.Exists(src) ? await File.ReadAllTextAsync(src) : "";
+            // appli Sanctuary fermée depuis la veille (ou depuis longtemps) : ses horaires ne sont plus ceux d'aujourd'hui
+            if (!Prayers.SanctuaryFresh(json, DateTime.Now)) return null;
             return Prayers.ParseSanctuary(json, DateTime.Today);
         }
         catch { return null; }
@@ -6875,14 +6878,19 @@ partial class BrowserForm : Form
         if (prayerDay != null && prayerDay.Date != DateTime.Today && DateTime.Now - lastPrayerTry > TimeSpan.FromMinutes(2)) { _ = RefreshPrayers(); return; }
         // « Suivre Sanctuary » mais hub injoignable (lancé après LiteBrowser) : on le réessaie toutes les 2 min
         if (prayerSource == "sanctuary" && prayerDay?.Source?.StartsWith("Sanctuary") != true && !prayerBusy && DateTime.Now - lastPrayerTry > TimeSpan.FromMinutes(2)) { _ = RefreshPrayers(); return; }
+        // v5.0.1 : même quand tout va bien, on relit le hub toutes les 15 min (appli fermée entre-temps, nouveau jour sans date côté hub)
+        if (prayerSource == "sanctuary" && !prayerBusy && DateTime.Now - lastPrayerTry > TimeSpan.FromMinutes(15)) { _ = RefreshPrayers(); return; }
         if (prayerDay == null && !prayerBusy && DateTime.Now - lastPrayerTry > TimeSpan.FromMinutes(10)) { _ = RefreshPrayers(); return; }
         if (prayerDay != null)
         {
             // Notification à l'heure de la prière
             var now = DateTime.Now;
+            // v5.0.1 : horaires venus de Sanctuary = l'appli tourne et affiche déjà sa carte « Moment de la prière » :
+            // LiteBrowser ne double pas (ni l'heure, ni le rappel). Repli sur le calcul (Sanctuary fermé) → il notifie lui-même.
+            bool sanctuaryNotifies = prayerDay.Source?.StartsWith("Sanctuary") == true;
             foreach (var (key, name, time) in prayerDay.Times)
             {
-                if (key == "Sunrise") continue;
+                if (key == "Sunrise" || sanctuaryNotifies) continue;
                 var at = DateTime.Today + time;
                 var id = $"{DateTime.Today:yyyyMMdd}-{key}";
                 if (prayerNotify && now >= at && now < at.AddMinutes(5) && lastNotified != id)
@@ -7518,7 +7526,10 @@ partial class BrowserForm : Form
         if (settings.TryGetValue("prayer.method", out var pm) && int.TryParse(pm, out var pmi) && Prayers.Methods.Any(x => x.Id == pmi)) prayerMethod = pmi;
         prayerNotify = !settings.TryGetValue("prayer.notify", out var pn) || pn == "1";
         prayerAuto = !settings.TryGetValue("prayer.auto", out var pa) || pa == "1";
-        prayerSource = settings.TryGetValue("prayer.source", out var ps) && (ps == "mosque" || ps == "sanctuary") ? ps : "calc";
+        // v5.0.1 : par défaut, les horaires de la mosquée que suit Sanctuary (repli sur le calcul si Sanctuary n'est pas là).
+        // Migration une seule fois : « calc » d'avant la 5.0.1 passe à « sanctuary » ; une mosquée Mawaqit choisie reste.
+        prayerSource = settings.TryGetValue("prayer.source", out var ps) && (ps == "mosque" || ps == "sanctuary" || ps == "calc") ? ps : "sanctuary";
+        if (prayerSource == "calc" && !settings.ContainsKey("prayer.v501")) prayerSource = "sanctuary";
         prayerMosque = settings.TryGetValue("prayer.mosque", out var pmq) && pmq.Length > 0 ? pmq : null;
         prayerMosqueName = settings.TryGetValue("prayer.mosqueName", out var pmn) && pmn.Length > 0 ? pmn : null;
         prayerOffsets = settings.TryGetValue("prayer.offsets", out var po) ? po : "";
@@ -7563,6 +7574,7 @@ partial class BrowserForm : Form
                 "prayer.mosque=" + (prayerMosque ?? ""),
                 "prayer.mosqueName=" + (prayerMosqueName ?? "").Replace('\n', ' '),
                 "prayer.offsets=" + (prayerOffsets ?? ""),
+                "prayer.v501=1",
                 "forcedark=" + (forceDark ? "1" : "0"),
                 "adblock=" + (adblock ? "1" : "0"),
                 "engine=" + engineId,

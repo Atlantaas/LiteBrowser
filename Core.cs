@@ -312,6 +312,32 @@ namespace LiteCore
             catch { return null; }
         }
 
+        /// Les horaires du hub sont-ils ceux d'aujourd'hui ? Le hub ne garde pas de date : l'appli Sanctuary y pousse
+        /// « at » (prochaine prière) et « countdown » (temps restant). Si l'appli est fermée depuis la veille, le compte à rebours
+        /// ne colle plus à l'heure qu'il est → données périmées. Un champ « date » (yyyy-MM-dd), s'il existe un jour, est prioritaire.
+        /// Sans ces champs, on ne peut pas savoir : on fait confiance.
+        public static bool SanctuaryFresh(string json, DateTime now)
+        {
+            try
+            {
+                using var doc = JsonDocument.Parse(json ?? "");
+                var r = doc.RootElement;
+                if (r.ValueKind != JsonValueKind.Object) return false;
+                if (r.TryGetProperty("date", out var d) && d.ValueKind == JsonValueKind.String && d.GetString().Length >= 10)
+                    return d.GetString()[..10] == now.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
+                if (!r.TryGetProperty("at", out var at) || at.ValueKind != JsonValueKind.String) return true;
+                if (!r.TryGetProperty("countdown", out var cd) || cd.ValueKind != JsonValueKind.String) return true;
+                var ma = Regex.Match(at.GetString() ?? "", "^(\\d{1,2}):(\\d{2})");
+                var mc = Regex.Match(cd.GetString() ?? "", "^(\\d{1,2}):(\\d{2})(?::(\\d{2}))?$");
+                if (!ma.Success || !mc.Success) return true;
+                var next = now.Date + new TimeSpan(int.Parse(ma.Groups[1].Value), int.Parse(ma.Groups[2].Value), 0);
+                if (next < now.AddMinutes(-1)) next = next.AddDays(1); // Fajr de demain
+                var left = new TimeSpan(int.Parse(mc.Groups[1].Value), int.Parse(mc.Groups[2].Value), mc.Groups[3].Success ? int.Parse(mc.Groups[3].Value) : 0);
+                return Math.Abs(((next - now) - left).TotalMinutes) <= 3;
+            }
+            catch { return false; }
+        }
+
         public static PrayerDay Parse(string json, DateTime date, string city)
         {
             using var doc = JsonDocument.Parse(json);

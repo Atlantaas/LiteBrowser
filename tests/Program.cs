@@ -710,6 +710,16 @@ static class Program
         Check("réponse illisible ou heures absurdes → calcul habituel", Prayers.ParseSanctuary("<html>", DateTime.Today) == null
             && Prayers.ParseSanctuary("{\"ok\":true,\"times\":{\"Fajr\":\"99:99\",\"Dhuhr\":\"13:00\"}}", DateTime.Today) == null);
 
+        // v5.0.1 : le hub ne date pas ses horaires → on vérifie que le compte à rebours colle à l'heure qu'il est
+        var fresh = "{\"ok\":true,\"at\":\"07:07\",\"countdown\":\"07:20:26\",\"times\":{}}";
+        Check("hub frais : 23:46:34 + 7 h 20 min 26 s = Fajr 07:07 demain", Prayers.SanctuaryFresh(fresh, new DateTime(2026, 12, 21, 23, 46, 34)));
+        Check("après minuit, appli fermée depuis la veille : compte à rebours périmé → pas pris", !Prayers.SanctuaryFresh(fresh, new DateTime(2026, 12, 22, 2, 0, 0)));
+        Check("en journée : Dhuhr 13:00 dans 1 h 30 à 11:30 → frais", Prayers.SanctuaryFresh("{\"ok\":true,\"at\":\"13:00\",\"countdown\":\"01:30:00\"}", new DateTime(2026, 12, 22, 11, 30, 0)));
+        Check("2 min d'écart toléré (rafraîchissement de l'appli)", Prayers.SanctuaryFresh("{\"ok\":true,\"at\":\"13:00\",\"countdown\":\"01:28:00\"}", new DateTime(2026, 12, 22, 11, 30, 0)));
+        Check("champ date d'hier → périmé, d'aujourd'hui → frais", !Prayers.SanctuaryFresh("{\"ok\":true,\"date\":\"2026-12-21\"}", new DateTime(2026, 12, 22, 0, 5, 0))
+            && Prayers.SanctuaryFresh("{\"ok\":true,\"date\":\"2026-12-22\"}", new DateTime(2026, 12, 22, 0, 5, 0)));
+        Check("sans at / countdown : impossible de savoir → on fait confiance", Prayers.SanctuaryFresh("{\"ok\":true}", DateTime.Now));
+
         Section("Bulle Focus (porte d'intention)");
         var sites = Bulle.DefaultSites;
         var now = new DateTime(2026, 12, 21, 21, 0, 0);
