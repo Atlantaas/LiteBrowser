@@ -10,7 +10,7 @@
     <AssemblyName>LiteBrowser</AssemblyName>
     <RootNamespace>LiteBrowser</RootNamespace>
     <Product>LiteBrowser</Product>
-    <Version>5.0.2</Version>
+    <Version>5.1.0</Version>
     <ApplicationIcon Condition="Exists('app.ico')">app.ico</ApplicationIcon>
     <!-- RÃ©glages pour consommer le moins de RAM possible cÃ´tÃ© appli -->
     <InvariantGlobalization>true</InvariantGlobalization>
@@ -31,6 +31,7 @@
     <EmbeddedResource Include="fonts\*.ttf" LogicalName="%(Filename)%(Extension)" />
     <EmbeddedResource Include="Features\mobilic-prefill.js" LogicalName="mobilic-prefill.js" />
     <Compile Remove="tests/**" />
+    <Compile Remove="_backup/**;out/**" /> <!-- copies de sauvegarde : jamais compilées -->
     <None Remove="tests/**" />
   </ItemGroup>
 

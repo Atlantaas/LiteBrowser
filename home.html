@@ -15,6 +15,10 @@
 @font-face{font-family:"JetBrains Mono";src:url(fonts/JetBrainsMono-Regular.ttf) format("truetype");font-weight:400 500;font-display:swap}
 
 /* ---- Jetons : Gentle Mates (défaut), Sanctuary, Sombre, Clair ---- */
+/* Jury J2 : color-scheme suit le thème (barres de défilement et contrôles natifs aux couleurs de la page) */
+:root{color-scheme:dark;scrollbar-color:#3A4148 #101214}
+:root:has(body.dark){scrollbar-color:#5F6368 #1F2023}
+:root:has(body.light){color-scheme:light;scrollbar-color:#B5AC9C #E9E4D9}
 :root,body.m8{
   --strip:#101214; --bar:#16191C; --hover:#1E2226; --field:#0C0E10; --line:#262B30; --text:#E6E2DA; --sub:#9A968E;
   --accent:#D669D2; --accent-text:#101214; --accent-soft:#312435; --pos:#6FB08F; --warn:#D4A359; --live:#E5484D;
@@ -24,7 +28,7 @@ body.sanctuary{ --accent:#5F9E84; --accent-soft:#202C2B; --focal-accent:#3D6A55;
 body.dark{ --strip:#1F2023; --bar:#2D2E31; --hover:#3E3F43; --field:#1F2023; --line:#45474B; --text:#E8EAED; --sub:#9AA0A6;
   --accent:#8AB4F8; --accent-text:#202124; --accent-soft:#33404F; --pos:#81C995; --warn:#FDD663; --live:#F28B82;
   --focal:#E8EAED; --focal-ink:#202124; --focal-sub:#5F6368; --focal-accent:#1558B0; --focal-on:#FFFFFF; }
-body.light{ --strip:#E9E4D9; --bar:#F3EFE6; --hover:#E2DCCF; --field:#FBF9F4; --line:#D6CFC1; --text:#1A1C1E; --sub:#5E5A52;
+body.light{ color-scheme:light; --strip:#E9E4D9; --bar:#F3EFE6; --hover:#E2DCCF; --field:#FBF9F4; --line:#D6CFC1; --text:#1A1C1E; --sub:#5E5A52;
   --accent:#9A3A97; --accent-text:#FFFFFF; --accent-soft:#EADCE6; --pos:#2F6B50; --warn:#8A5A14; --live:#B42318;
   --focal:#16191C; --focal-ink:#E6E2DA; --focal-sub:#9A968E; --focal-accent:#D669D2; --focal-on:#101214; }
 :root{
@@ -47,7 +51,11 @@ button{font-family:inherit}
 /* ---- En-tête ---- */
 .top{display:flex;align-items:flex-end;justify-content:space-between;gap:24px}
 .hello{min-width:0}
-.hrow{display:flex;align-items:center;gap:12px}
+.hrow{display:flex;align-items:baseline;gap:12px}
+.hrow .badge{align-self:center}
+/* Perf P3 : lien du couvre-feu à côté de « Il est tard » (zone cliquable de 44 px) ; Jury J2 : posé sur la ligne de base du titre */
+.hrow .hlnk{padding:13px 8px;margin:-13px 0;font-size:13px;color:var(--sub)}
+.hrow .hlnk[hidden]{display:none}
 .badge{height:24px;display:inline-flex;align-items:center;padding:0 7px;border:1px solid var(--accent);color:var(--accent);border-radius:4px;font:600 12px/1 var(--ui);flex:none}
 h1{font:600 32px/1.15 var(--serif);margin:0}
 .date{color:var(--sub);font-size:14px;margin-top:6px}
@@ -62,16 +70,24 @@ h1{font:600 32px/1.15 var(--serif);margin:0}
 .now{margin-top:24px;background:var(--focal);color:var(--focal-ink);border-radius:8px;padding:24px;min-height:148px;display:flex;flex-direction:column;justify-content:space-between;gap:12px}
 .now .r1{display:flex;align-items:center;justify-content:space-between;gap:16px;color:var(--focal-sub);font-size:13px}
 .now .r2{display:flex;align-items:flex-end;justify-content:space-between;gap:16px;min-width:0}
-.now .nt{font:600 28px/1.15 var(--serif);min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.now .nt{font:600 28px/1.15 var(--serif);min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;padding-bottom:6px;margin-bottom:-6px} /* DA K1 : jambages (g, j) entiers malgré overflow:hidden */
 .now .ns{color:var(--focal-sub);font-size:13px;margin-top:4px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.now .cdn{font:400 44px/1 var(--mono);font-variant-numeric:tabular-nums;min-width:8ch;text-align:right;flex:none;white-space:nowrap}
+.now .cdn{font:400 44px/1 var(--mono);font-variant-numeric:tabular-nums;min-width:5ch;text-align:right;flex:none;white-space:nowrap}
+/* Jury J2 : chiffres en JetBrains Mono 44 px, unités « h » et « min » en Figtree 18 px, avec un petit espace */
+.now .cdn .u{font:400 18px/1 var(--ui);color:var(--focal-sub)}
 .now .right{display:flex;align-items:center;gap:16px;flex:none}
 .now .nbar{height:2px;background:color-mix(in srgb,var(--focal-sub) 22%,transparent);overflow:hidden}
 .now .nbar i{display:block;height:100%;background:var(--focal-accent)}
+.now .vdi{display:flex;align-items:baseline;justify-content:space-between;gap:16px;padding-top:12px;border-top:1px solid color-mix(in srgb,var(--focal-sub) 22%,transparent);color:var(--focal-sub);font-size:13px}
+.now .vdi a{color:var(--focal-ink);text-decoration:none;border-bottom:1px solid color-mix(in srgb,var(--focal-ink) 35%,transparent)}
+.now .vdi a:hover{border-bottom-color:var(--focal-ink)}
+.now .vdi .num{font-family:var(--mono);font-variant-numeric:tabular-nums;white-space:nowrap}
 .now .livew{display:inline-flex;align-items:center;gap:8px;color:var(--focal-ink);font-weight:600}
 .dot{width:8px;height:8px;border-radius:50%;background:var(--live);display:inline-block;flex:none}
 .now .go{height:36px;border:0;border-radius:6px;background:var(--focal-accent);color:var(--focal-on);font:600 14px var(--ui);padding:0 16px;cursor:pointer}
 .now .go:focus-visible{outline-color:var(--focal-accent)}
+.now .go.line{background:transparent;color:var(--focal-ink);border:1px solid var(--focal-accent)} /* DA K1 : seul le match en direct garde un bouton plein */
+.now .go.line:hover{background:color-mix(in srgb,var(--focal-accent) 10%,transparent)}
 .now .nbtn{height:32px;border:1px solid color-mix(in srgb,var(--focal-sub) 40%,transparent);background:transparent;color:var(--focal-ink);border-radius:6px;padding:0 12px;font:500 13px var(--ui);cursor:pointer}
 .now .sk{height:14px;border-radius:4px;background:color-mix(in srgb,var(--focal-sub) 18%,transparent)}
 
@@ -99,6 +115,10 @@ select option{background:var(--bar);color:var(--text)}
 .qhelp{color:var(--sub);font-size:12px;margin:8px 2px 0;visibility:hidden}
 .search:focus-within .qhelp{visibility:visible}
 .qhelp kbd{font-size:12px}
+.qhelp[hidden]{display:none}
+.ohelp{color:var(--sub);font-size:12px;padding:8px 12px;border-bottom:1px solid var(--line);margin-bottom:4px}
+.ohelp kbd{font-size:12px}
+.sr{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
 
 /* ---- Propositions de la recherche (comme la barre d’adresse) ---- */
 .osug{position:absolute;left:-1px;right:-1px;top:calc(100% + 6px);background:var(--bar);border:1px solid var(--line);border-radius:8px;padding:4px;z-index:30;box-shadow:0 8px 24px rgba(0,0,0,.22)}
@@ -115,9 +135,6 @@ select option{background:var(--bar);color:var(--text)}
 .stats{color:var(--sub);font-size:13px;margin-top:12px}
 .stats[hidden]{display:none}
 .stats b{font-weight:400;color:var(--text)}
-.stats .zero{display:none}
-.stats.is-zero .full{display:none}
-.stats.is-zero .zero{display:inline}
 .defb{display:flex;align-items:center;gap:16px;flex-wrap:wrap;margin-top:16px;background:var(--bar);border:1px solid var(--line);border-radius:8px;padding:12px 16px}
 .defb[hidden]{display:none}
 .defb p{margin:0;flex:1;min-width:220px;font-size:14px}
@@ -129,6 +146,8 @@ select option{background:var(--bar);color:var(--text)}
 .btn:hover{background:var(--hover)}
 .btn.main{background:var(--accent);color:var(--accent-text);border-color:var(--accent);font-weight:600}
 .btn.main:hover{filter:brightness(1.06)}
+.btn.line{background:transparent;color:var(--accent);border-color:var(--accent);font-weight:600} /* action secondaire : une seule action pleine par écran */
+.btn.line:hover{background:var(--accent-soft)}
 .btn.icon{padding:0;width:32px}
 .btn.off{opacity:.45}
 .btn[disabled]{cursor:default}
@@ -138,7 +157,13 @@ select option{background:var(--bar);color:var(--text)}
 .link:hover{color:var(--text);background:var(--hover)}
 
 /* ---- Grille ---- */
-.grid{display:grid;grid-template-columns:minmax(0,1fr) 360px;gap:16px;margin-top:24px;align-items:start}
+.grid{display:grid;grid-template-columns:minmax(0,1fr) 360px;grid-template-areas:"m s" "l l";gap:16px;margin-top:24px;align-items:start}
+.grid > .mcard{grid-area:m}
+.grid > .side{grid-area:s}
+.grid > .lives{grid-area:l;margin-top:0}
+/* Jury J2 : fenêtre large, les Lives passent dans la colonne de gauche (plus de grand vide sous les matchs) ;
+   la 2e rangée prend le reste (1fr) : pas d'espace entre les matchs et les lives */
+@media (min-width:1100px){ .grid{grid-template-areas:"m s" "l s";grid-template-rows:auto 1fr} }
 .side{display:flex;flex-direction:column;gap:16px;min-width:0}
 .card{background:var(--bar);border:1px solid var(--line);border-radius:8px;padding:16px 16px 12px;min-width:0}
 .card-h{display:flex;align-items:center;justify-content:space-between;margin-bottom:8px;gap:8px;min-height:32px}
@@ -194,8 +219,8 @@ select option{background:var(--bar);color:var(--text)}
 .prow.is-next{color:var(--accent);font-weight:700}
 .prow.is-next span:first-child::before{content:"";display:inline-block;width:6px;height:6px;border-radius:50%;background:var(--accent);margin-right:8px;vertical-align:middle}
 .prow .tm{font-family:var(--mono);font-variant-numeric:tabular-nums;font-weight:400}
-.pfoot{display:flex;justify-content:space-between;align-items:center;gap:8px;margin-top:8px;border-top:1px solid var(--line);padding-top:8px}
-.pfoot .credit{margin:0;min-width:0;flex:0 1 auto;max-width:45%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.pfoot{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:4px 8px;margin-top:8px;border-top:1px solid var(--line);padding-top:8px}
+.pfoot .credit{margin:0;min-width:0;flex:1 1 100%;white-space:normal;overflow-wrap:anywhere;line-height:1.35}
 .pfoot .link{white-space:normal;text-align:right;height:auto;min-height:32px;line-height:1.3;padding:4px 8px;min-width:0}
 .ppause{margin-top:8px;width:100%;height:36px;display:flex;align-items:center;justify-content:center;gap:8px;border-radius:6px;border:1px solid var(--line);background:transparent;color:var(--text);font:500 13px var(--ui);cursor:pointer;transition:background .15s,border-color .15s}
 .ppause:hover{background:var(--hover)}
@@ -243,6 +268,12 @@ select option{background:var(--bar);color:var(--text)}
 .ca button{border:0;background:none;color:var(--sub);cursor:pointer;font-size:14px;width:28px;height:28px;border-radius:6px}
 .ca button:hover{background:var(--line);color:var(--text)}
 .ca button.on{color:var(--text)}
+/* Jury J2 : cloche en trait (plus d'émoji doré) : --sub, --accent quand l'alerte est active */
+.bell{display:block;margin:auto}
+.btn.icon[data-mute]{color:var(--accent)}
+.btn.icon[data-mute].off{color:var(--sub);opacity:1}
+.ca button[data-act=toggleNotify]{color:var(--sub)}
+.ca button[data-act=toggleNotify].on{color:var(--accent)}
 .err{color:var(--live);font-size:12px;margin-top:6px}
 .err:empty{display:none}
 
@@ -260,7 +291,8 @@ kbd{font:400 12px var(--mono);background:var(--field);border:1px solid var(--lin
   h1{font-size:28px}
   .now .cdn{font-size:36px}
   .now .r2{flex-wrap:wrap}
-  .grid{grid-template-columns:minmax(0,1fr)}
+  .grid{grid-template-columns:minmax(0,1fr);grid-template-areas:none}
+  .grid > .mcard,.grid > .side,.grid > .lives{grid-area:auto}
   .side{display:contents}
   .side .pcard{order:-1}
   .match{grid-template-columns:64px minmax(0,1fr)}
@@ -288,7 +320,11 @@ kbd{font:400 12px var(--mono);background:var(--field);border:1px solid var(--lin
 .now .arc .tk circle{fill:var(--focal);stroke:var(--focal-sub);stroke-width:1}
 .now .arc .tk.past circle{fill:var(--focal-accent);stroke:var(--focal-accent)}
 .now .arc .tk.next circle{stroke:var(--focal-accent);stroke-width:1.5}
-.now .arc .tk text{font:500 11px var(--ui);fill:var(--focal-sub)}
+.now .arc .tk text{font:500 12px var(--ui);fill:var(--focal-sub)}
+/* Perf P3 : repère « Départ 05:00 » sur la traîne de nuit (le point lumineux l’atteint avant Fajr) */
+.now .arc .dep path{stroke:color-mix(in srgb,var(--focal-ink) 60%,transparent);stroke-width:1}
+.now .arc .dep text{font:500 12px var(--ui);fill:var(--focal-sub)}
+.now .arc .dep .num{font-family:var(--mono);font-variant-numeric:tabular-nums}
 .now .arc .tk.next text{fill:var(--focal-ink);font-weight:600}
 .now .arc .pop{transform-box:fill-box;transform-origin:center}
 .now .sun{position:absolute;left:0;top:0;width:11px;height:11px;offset-anchor:center;border-radius:50%;offset-rotate:0deg;offset-distance:100%;
@@ -302,20 +338,23 @@ kbd{font:400 12px var(--mono);background:var(--field);border:1px solid var(--lin
   @keyframes travel{from{offset-distance:0%}}
   @keyframes sunIn{from{opacity:0;transform:scale(.2)}}
   @keyframes ripple{0%{opacity:.7;transform:scale(1)}100%{opacity:0;transform:scale(4.2)}}
-  @keyframes reveal{from{clip-path:inset(0 100% 0 0)}to{clip-path:inset(0 0 0 0)}}
-  @keyframes cdIn{from{opacity:0;transform:translateY(8px)}}
-  .pw.intro .hz{stroke-dasharray:1 1;animation:ink .7s calc(120ms + var(--el)) cubic-bezier(.65,0,.35,1) both}
-  .pw.intro .base{stroke-dasharray:1 1;animation:ink 1.3s calc(320ms + var(--el)) cubic-bezier(.65,0,.35,1) both}
-  .pw.intro .done{stroke-dasharray:1 1;animation:ink 1.5s calc(1000ms + var(--el)) cubic-bezier(.45,0,.2,1) both}
-  .pw.intro .tk .pop{animation:pop .5s calc(var(--d) + var(--el)) cubic-bezier(.2,.8,.2,1) both}
-  .pw.intro .tk text{animation:lbl .5s calc(var(--d) + 120ms + var(--el)) ease-out both}
-  .pw.intro .sun{animation:sunIn .4s calc(900ms + var(--el)) ease-out both,travel 1.5s calc(1000ms + var(--el)) cubic-bezier(.45,0,.2,1) both}
+  /* Jury J2 (D5) : entrée complète une fois par jour (lb.introJour), 1,3 s + l'onde ; nom et compte à rebours là dès la 1re image.
+     Les temps sont ceux d'ARC_T (script) : horizon 0-400, arc 80-680, point 400-1300 (900 ms), lueur 1000-1500, onde 1300-1900.
+     Les autres onglets du jour : l'arc déjà posé apparaît en fondu (180 ms). */
+  .pw.intro .hz{stroke-dasharray:1 1;animation:ink .4s var(--el) cubic-bezier(.65,0,.35,1) both}
+  .pw.intro .base{stroke-dasharray:1 1;animation:ink .6s calc(80ms + var(--el)) cubic-bezier(.65,0,.35,1) both}
+  .pw.intro .done{stroke-dasharray:1 1;animation:ink .9s calc(400ms + var(--el)) cubic-bezier(.45,0,.2,1) both}
+  .pw.intro .tk .pop{animation:pop .3s calc(var(--d) + var(--el)) cubic-bezier(.2,.8,.2,1) both}
+  .pw.intro .tk text{animation:lbl .24s calc(var(--d) + 60ms + var(--el)) ease-out both}
+  .pw.intro .sun{animation:sunIn .25s calc(150ms + var(--el)) ease-out both,travel .9s calc(400ms + var(--el)) cubic-bezier(.45,0,.2,1) both}
   @keyframes glowIn{from{opacity:0}}
-  .pw.intro .glow{animation:glowIn 1.2s calc(1900ms + var(--el)) ease-out both}
-  .pw.intro .sun::after{animation:ripple 1s calc(2450ms + var(--el)) cubic-bezier(.2,.7,.2,1) both}
-  .pw.intro .nt{animation:reveal .8s calc(500ms + var(--el)) cubic-bezier(.65,0,.35,1) both}
-  .pw.intro .cdn{animation:cdIn .9s calc(700ms + var(--el)) cubic-bezier(.2,.7,.2,1) both}
-  .now.hot .sun{animation:breatheSun 2.6s ease-in-out infinite}
+  .pw.intro .glow{animation:glowIn .5s calc(1000ms + var(--el)) ease-out both}
+  .pw.intro .sun::after{animation:ripple .6s calc(1300ms + var(--el)) cubic-bezier(.2,.7,.2,1) both}
+  @keyframes arcFade{from{opacity:0}}
+  .pw.quick .arc{animation:arcFade .18s var(--el) cubic-bezier(.23,1,.32,1) both}
+  .now.hot .sun{animation:breatheSun 2.6s ease-in-out var(--brn,1)}
+  body.hid .now.hot .sun{animation-play-state:paused}
+  .now .sun.arrive::after{animation:ripple 1s cubic-bezier(.2,.7,.2,1) both}
   @keyframes breatheSun{50%{box-shadow:0 0 0 8px color-mix(in srgb,var(--focal-accent) 10%,transparent),0 0 28px color-mix(in srgb,var(--focal-accent) 55%,transparent)}}
   body.intro .rise{animation:rise .56s cubic-bezier(.2,.7,.2,1) both;animation-delay:calc(var(--i,0) * 60ms)}
   @keyframes rise{from{opacity:0;transform:translateY(12px)}}
@@ -326,13 +365,53 @@ kbd{font:400 12px var(--mono);background:var(--field);border:1px solid var(--lin
   .focus.lit::after{content:'';position:absolute;left:8px;right:8px;top:-1px;height:1px;background:var(--accent);transform-origin:left center;animation:sweep 1.2s cubic-bezier(.2,.7,.2,1) both;pointer-events:none}
   @keyframes sweep{0%{transform:scaleX(0);opacity:1}70%{transform:scaleX(1);opacity:1}100%{transform:scaleX(1);opacity:0}}
 }
+/* Tâche du jour, couvre-feu et score caché (Features/Couvrefeu.cs) */
+.dtask{position:relative;display:flex;align-items:center;gap:12px;flex-wrap:wrap;margin-top:12px;padding:8px 8px 8px 16px;border:1px solid var(--line);border-radius:8px;background:var(--bar);min-height:48px}
+.dtask .dl{color:var(--sub);font-size:13px;flex:none}
+.dtask form{flex:1;display:flex;gap:8px;min-width:220px}
+.dtask input{flex:1;min-width:0;height:32px;background:var(--field);border:1px solid var(--line);border-radius:6px;padding:0 10px;color:var(--text);font:400 14px var(--ui);outline:0}
+.dtask input:focus{border-color:var(--accent)}
+.dtask .dt{flex:1;min-width:0;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.dtask .dtx{position:relative}
+.dtask .dtx::after{content:"";position:absolute;left:0;right:0;top:56%;height:1px;background:var(--accent);transform:scaleX(0);transform-origin:left center}
+.dtask.done .dt{color:var(--sub);font-weight:400}
+.dtask.done .dtx::after{transform:scaleX(1)}
+.dtask .ck{position:relative;width:32px;height:32px;flex:none;display:grid;place-items:center;border:1px solid var(--line);border-radius:50%;background:transparent;cursor:pointer;padding:0;color:var(--sub)}
+.dtask .ck svg{display:block}
+.dtask .ck:hover{border-color:var(--accent)}
+.dtask.done .ck{background:var(--accent);border-color:var(--accent)}
+.dtask.done .ck{color:var(--accent-text)}
+.dtask .prev{flex-basis:100%;color:var(--sub);font-size:13px;display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.dtask .prev i{font-style:normal;color:var(--text)}
+.dtask .err{flex-basis:100%;color:var(--warn);font-size:13px}
+.lnk{background:none;border:0;padding:4px 6px;border-radius:4px;color:var(--text);font:500 13px var(--ui);cursor:pointer;text-decoration:underline;text-underline-offset:3px;text-decoration-color:var(--line)}
+.lnk:hover{background:var(--hover);text-decoration-color:var(--sub)}
+.nuit{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-top:8px;padding:0 4px 0 16px;min-height:32px;color:var(--sub);font-size:13px}
+.nuit .nd{width:6px;height:6px;border-radius:50%;background:var(--accent);flex:none}
+.nuit .nt2{color:var(--text)}
+.nuit .sep{flex:1}
+.nuit .seg button{height:24px}
+.sreveal{background:none;border:0;padding:0;color:var(--sub);font:inherit;cursor:pointer;text-decoration:underline dotted;text-underline-offset:3px}
+.sreveal:hover{color:var(--text)}
+@media (max-width:720px){ .dtask .ck::before{content:"";position:absolute;inset:-6px} .dtask input{height:44px} } /* DA K1 : champ à la hauteur du bouton (44 px) */
+/* Perf P3 · « un moment, une seule fois » : la coche s’encre, la tâche se barre, un trait salue, puis plus rien.
+   renderDtask réécrit la carte : --el décale tout du temps déjà écoulé (une animation continue, ne repart pas). */
+@media (prefers-reduced-motion:no-preference){
+  .dtask.just .ck{transition:background-color .16s,border-color .16s,color .16s;animation:dtpop .45s var(--el,0ms) cubic-bezier(.2,.7,.2,1) both}
+  @keyframes dtpop{0%{transform:scale(1)}40%{transform:scale(1.18)}100%{transform:scale(1)}}
+  .dtask.just .ck path{stroke-dasharray:1 1;animation:ink .32s calc(120ms + var(--el,0ms)) cubic-bezier(.65,0,.35,1) both}
+  .dtask.just .dtx::after{animation:draw .45s calc(280ms + var(--el,0ms)) cubic-bezier(.2,.7,.2,1) both}
+  .dtask.just .dt{animation:dtsub .3s calc(450ms + var(--el,0ms)) ease both}
+  @keyframes dtsub{from{color:var(--text)}to{color:var(--sub)}}
+  .dtask.just::after{content:"";position:absolute;left:8px;right:8px;top:-1px;height:1px;background:var(--accent);transform-origin:left center;animation:sweep .6s calc(400ms + var(--el,0ms)) cubic-bezier(.23,1,.32,1) both;pointer-events:none}
+}
 </style>
 </head>
 <body class="m8">
 <div class="wrap">
   <header class="top">
     <div class="hello">
-      <div class="hrow"><span class="badge" title="Gentle Mates">M8</span><h1 id="hello">Bonjour</h1></div>
+      <div class="hrow"><span class="badge" title="Gentle Mates">M8</span><h1 id="hello">Bonjour</h1><button class="lnk hlnk" id="helloLnk" hidden></button></div>
       <div class="date" id="date"></div>
     </div>
     <div class="when"><div class="clock" id="clock"></div>
@@ -343,7 +422,10 @@ kbd{font:400 12px var(--mono);background:var(--field);border:1px solid var(--lin
   </header>
 
   <section class="now" id="now" aria-label="Maintenant"><div class="r1"><span>Maintenant</span></div><div class="sk" style="width:40%"></div><div class="sk" style="width:65%"></div></section>
+  <div class="dtask" id="dtask" hidden></div>
+  <div class="sr" id="dtLive" aria-live="polite"></div>
   <div class="focus" id="focus"></div>
+  <div class="nuit" id="nuit" hidden></div>
 
   <div class="search">
     <form id="f" autocomplete="off">
@@ -352,17 +434,21 @@ kbd{font:400 12px var(--mono);background:var(--field);border:1px solid var(--lin
       <select id="eng" title="Moteur de recherche"></select>
       <div class="osug" id="osug" hidden></div>
     </form>
-    <div class="qhelp">Raccourcis : <kbd>:yt</kbd> YouTube, <kbd>:w</kbd> Wikipédia, <kbd>:tw</kbd> Twitch, <kbd>:a</kbd> Amazon. Exemple : <kbd>:yt lofi</kbd> puis Entrée.</div>
+    <div class="qhelp" id="qhelp">Raccourcis : <kbd>:yt</kbd> YouTube, <kbd>:w</kbd> Wikipédia, <kbd>:tw</kbd> Twitch, <kbd>:a</kbd> Amazon. Exemple : <kbd>:yt lofi</kbd> puis Entrée.</div>
   </div>
 
-  <div class="stats" id="stats" hidden title="Estimation : environ 50 ms de chargement gagnées par élément bloqué.">
-    <span class="full"><b class="num" id="stB">0</b> pubs et pisteurs bloqués · <span id="stPre">environ </span><b class="num" id="stT">–</b> gagnée</span>
-    <span class="zero">Rien de bloqué pour l’instant</span>
+  <div class="stats" id="stats" hidden>
+    <span class="full"><b class="num" id="stB">0</b> pubs et pisteurs bloqués</span>
   </div>
   <div class="defb" id="defb" hidden>
     <p><b>Fais de LiteBrowser ton navigateur principal</b><small id="defS">Les liens de Discord, des mails et de toutes tes applis s’ouvriront ici.</small></p>
-    <button class="btn main" id="defGo">Définir par défaut</button>
+    <button class="btn line" id="defGo">Définir par défaut</button>
     <button class="later" id="defLater">Plus tard</button>
+  </div>
+  <div class="defb" id="sgb" hidden><!-- DA K1 : avis unique après la mise à jour (Features/SuggestionsAvis.cs) -->
+    <p><b>Les suggestions de recherche Google sont coupées</b> : ce que tu tapes ne part plus chez Google à chaque lettre.</p>
+    <button class="btn line" id="sgOn">Les remettre</button>
+    <button class="later" id="sgOff">Garder coupées</button>
   </div>
 
   <div class="grid">
@@ -400,20 +486,20 @@ kbd{font:400 12px var(--mono);background:var(--field);border:1px solid var(--lin
         <div class="tiles" id="tiles"></div>
       </section>
     </div>
-  </div>
 
   <section class="card lives" id="lives">
     <div class="card-h">
       <h2 class="card-t">Lives</h2>
       <form class="lv-tools" id="lvadd" autocomplete="off">
         <button type="button" class="btn" id="lvfilter" title="Afficher seulement les chaînes en live">Tous</button>
-        <button type="button" class="btn main" id="lvall" title="Ouvrir toutes les chaînes en live dans le multistream">Tout regarder</button>
+        <button type="button" class="btn line" id="lvall" title="Ouvrir toutes les chaînes en live dans le multistream">Tout regarder</button>
         <span class="lv-in"><input id="lvin" placeholder="Ajouter une chaîne" title="Nom Twitch, ou lien Twitch, Kick ou YouTube"><div class="lv-sugg" id="lvsugg" hidden></div></span>
       </form>
     </div>
     <div class="chs" id="chs"><div class="state">Chargement des chaînes…</div></div>
     <div class="err" id="lverr"></div>
   </section>
+  </div>
 
   <div class="hint"><kbd>Ctrl+T</kbd> nouvel onglet &nbsp;·&nbsp; <kbd>Ctrl+Maj+N</kbd> onglet privé &nbsp;·&nbsp; <kbd>Ctrl+D</kbd> favori &nbsp;·&nbsp; <kbd>Ctrl+H</kbd> historique &nbsp;·&nbsp; <kbd>Ctrl+,</kbd> réglages</div>
 </div>
@@ -447,6 +533,12 @@ const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '
 // Met à jour un bloc sans le réécrire : seuls les textes et attributs qui changent sont touchés (compte à rebours,
 // spectateurs…), les éléments restent les mêmes. Le focus clavier et le survol ne sautent plus à chaque minute.
 // Les lignes portant data-key (match, chaîne) suivent leur contenu même si l'ordre change.
+// Jury J2 : cloche dessinée en trait (alerte active) ou barrée (alerte coupée), couleur du texte du bouton
+function bell(on) {
+  return `<svg class="bell" viewBox="0 0 16 16" width="16" height="16" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round">`
+    + `<path d="M8 2.2a3.6 3.6 0 0 0-3.6 3.6v2.5L3 11.2h10L11.6 8.3V5.8A3.6 3.6 0 0 0 8 2.2z"/><path d="M6.5 13.2a1.6 1.6 0 0 0 3 0"/>`
+    + (on ? '' : '<path d="M2.5 2.5l11 11"/>') + '</svg>';
+}
 function setHtml(el, html) {
   if (el.__html === html) return;
   el.__html = html;
@@ -477,20 +569,32 @@ function morphKids(a, b) {
 function tick() {
   const d = new Date();
   $('clock').textContent = hm(d);
-  $('hello').textContent = d.getHours() >= 18 ? 'Bonsoir' : 'Bonjour';
+  $('hello').textContent = d.getHours() < 4 ? 'Il est tard' : d.getHours() >= 18 ? 'Bonsoir' : 'Bonjour';
   let txt = cap(d.toLocaleDateString('fr-FR', { weekday: 'long', day: 'numeric', month: 'long' }));
   if (state && state.prayers && state.prayers.hijri) txt += ' · ' + state.prayers.hijri;
   $('date').textContent = txt;
   if (state) { renderMatches(); renderPrayers(); renderLives(); renderNow(); renderFocus(); }
+  renderNuit();
 }
 
 // ---------- Recherche ----------
 let orows = [], osel = 0, otimer;
+// Perf P3 : l’aide des raccourcis n’est montrée qu’aux 3 premières ouvertures (et plus jamais après un raccourci utilisé) ;
+// ensuite, taper « : » la rappelle en tête des suggestions.
+let qhelpShow = false;
+try {
+  const n = +localStorage.getItem('lb.qhelpSeen') || 0, used = localStorage.getItem('lb.qhelpUsed') === '1';
+  qhelpShow = !used && n < 3;
+  if (qhelpShow) localStorage.setItem('lb.qhelpSeen', String(n + 1));
+} catch { qhelpShow = true; }
+$('qhelp').hidden = !qhelpShow;
+const QHELP = $('qhelp').innerHTML;
 const OGLYPH = { fav: '&#xE735;', history: '&#xE81C;', url: '&#xE774;', search: '&#xE721;', suggest: '&#xE721;' };
 function renderOmni() {
   const box = $('osug');
-  if (!orows.length || document.activeElement !== $('q')) { box.hidden = true; return; }
-  box.innerHTML = orows.map((r, i) => `<div class="os${i === osel ? ' on' : ''}" data-i="${i}"><span class="ic${r.kind === 'fav' ? ' fav' : ''}">${OGLYPH[r.kind] || OGLYPH.search}</span>` +
+  const help = !qhelpShow && $('q').value.trimStart().startsWith(':');
+  if ((!orows.length && !help) || document.activeElement !== $('q')) { box.hidden = true; return; }
+  box.innerHTML = (help ? `<div class="ohelp">${QHELP}</div>` : '') + orows.map((r, i) => `<div class="os${i === osel ? ' on' : ''}" data-i="${i}"><span class="ic${r.kind === 'fav' ? ' fav' : ''}">${OGLYPH[r.kind] || OGLYPH.search}</span>` +
     `<b>${esc(r.title)}</b>${r.sub ? `<span class="s">— ${esc(r.sub)}</span>` : ''}</div>`).join('');
   box.hidden = false;
 }
@@ -500,6 +604,7 @@ $('q').addEventListener('input', () => {
   clearTimeout(otimer);
   const q = $('q').value.trim();
   if (!q) { hideOmni(); return; }
+  if (q.startsWith(':')) renderOmni();
   otimer = setTimeout(() => post({ type: 'omni', q }), 90);
 });
 $('q').addEventListener('keydown', e => {
@@ -523,21 +628,20 @@ $('f').addEventListener('submit', e => {
   const v = $('q').value.trim();
   const r = !$('osug').hidden && osel > 0 ? orows[osel] : null;
   hideOmni();
+  if (/^:[a-z]+\b/i.test(v)) { try { localStorage.setItem('lb.qhelpUsed', '1'); } catch {} }
   if (r) goRow(r); else if (v) post({ type: 'search', q: v });
 });
 $('defGo').addEventListener('click', () => post({ type: 'setDefault' }));
 $('defLater').addEventListener('click', () => { $('defb').hidden = true; post({ type: 'defaultLater' }); });
+$('sgOn').addEventListener('click', () => { $('sgb').hidden = true; post({ type: 'suggestNotice', choice: 'on' }); }); // DA K1
+$('sgOff').addEventListener('click', () => { $('sgb').hidden = true; post({ type: 'suggestNotice', choice: 'off' }); });
 function renderStats() {
   const st = state.stats;
-  $('stats').hidden = !st || !st.on;
-  if (st) {
-    const n = Number(st.blocked || 0), saved = String(st.saved || '–');
-    $('stB').textContent = n.toLocaleString('fr-FR');
-    $('stT').textContent = saved;
-    $('stPre').textContent = /^moins/.test(saved) ? '' : 'environ ';
-    $('stats').classList.toggle('is-zero', n === 0);
-  }
+  const n = st ? Number(st.blocked || 0) : 0;
+  $('stats').hidden = !st || !st.on || n < 1; // Perf P3 : rien de bloqué = rien à dire
+  if (n >= 1) $('stB').textContent = n.toLocaleString('fr-FR');
   $('defb').hidden = !state.defaultAsk;
+  $('sgb').hidden = !state.suggestAsk; // DA K1
   if (state.defaultAsk) $('defS').textContent = (state.currentBrowser && state.currentBrowser !== 'LiteBrowser' ? 'Aujourd’hui, c’est ' + state.currentBrowser + '. ' : '') +
     'Les liens de Discord, des mails et de toutes tes applis s’ouvriront ici.';
 }
@@ -550,6 +654,8 @@ document.addEventListener('click', e => {
   if (e.target.closest('[data-prayer-pause]')) post({ type: 'prayerPause' });
   if (e.target.closest('[data-city]')) post({ type: 'city' });
   if (e.target.closest('[data-m8-retry]')) { m8WaitFrom = Date.now(); armM8Wait(); post({ type: 'refreshMatches' }); renderMatches(); }
+  const kf = e.target.closest('[data-kahf]'); // Zaki C : sourate Al-Kahf dans un nouvel onglet (lien vers la source seulement)
+  if (kf) { e.preventDefault(); post({ type: 'openUrl', url: kf.href }); }
   const w = e.target.closest('#now [data-watch]');
   if (w) { e.preventDefault(); post({ type: 'watchMatch', id: w.dataset.watch }); }
 });
@@ -604,11 +710,11 @@ function renderMatches() {
       <div class="m-vs"><span class="team gm">M8</span><span class="v">contre</span><span class="team opp" title="${esc(x.opp)}">${esc(x.oppShort || x.opp)}</span></div>
       <div class="cd">${live ? '<span class="live">En direct</span>' : x.timeUnknown ? 'alerte dès que l’heure est connue' : until(d - now)}
         <div class="m-act">
-          ${x.timeUnknown ? '' : `<button class="btn icon ${x.muted ? 'off' : ''}" data-mute="${esc(x.id)}" title="${x.muted ? 'Réactiver l’alerte de ce match' : 'Couper l’alerte de ce match'}" aria-label="${x.muted ? 'Réactiver l’alerte' : 'Couper l’alerte'}">${x.muted ? '🔕' : '🔔'}</button>`}
-          <button class="btn main" data-watch="${esc(x.id)}" title="Ouvre la co-diffusion M8 en live, sinon la diffusion officielle">Regarder</button>
+          ${x.timeUnknown ? '' : `<button class="btn icon ${x.muted ? 'off' : ''}" data-mute="${esc(x.id)}" title="${x.muted ? 'Réactiver l’alerte de ce match' : 'Couper l’alerte de ce match'}" aria-label="${x.muted ? 'Réactiver l’alerte' : 'Couper l’alerte'}">${bell(!x.muted)}</button>`}
+          <button class="btn line" data-watch="${esc(x.id)}" title="Ouvre la co-diffusion M8 en live, sinon la diffusion officielle">Regarder</button>
         </div></div>
       <div class="m-meta"><span class="game g-${esc(x.game)}" title="${esc(x.gameLabel)}">${esc(x.gameShort)}</span>
-        <span class="tn">${esc(x.tournament || x.gameLabel)}${x.stage ? ' · ' + esc(x.stage) : ''}${x.score ? ' · ' + esc(x.score) : ''}</span></div>
+        <span class="tn">${esc(x.tournament || x.gameLabel)}${x.stage ? ' · ' + esc(x.stage) : ''}${x.score ? ' · ' + (scoreShown(x) ? esc(x.score) : `<button class="sreveal" data-score="${esc(x.id)}" title="Score masqué pour ne pas te gâcher le match">Afficher le score</button>`) : ''}</span></div>
     </a>`;
   }).join(''));
 }
@@ -654,7 +760,7 @@ function renderLives() {
         ${c.live === true && c.title ? `<div class="cs">${esc(c.title)}</div>` : ''}</div>
       <div class="ca">
         <button class="${c.fav ? 'on' : ''}" data-act="toggleFav" title="Favori">${c.fav ? '★' : '☆'}</button>
-        <button class="${c.notify ? 'on' : ''}" data-act="toggleNotify" title="${c.notify ? 'Ne plus prévenir' : 'Me prévenir quand il lance son live'}">${c.notify ? '🔔' : '🔕'}</button>
+        <button class="${c.notify ? 'on' : ''}" data-act="toggleNotify" title="${c.notify ? 'Ne plus prévenir' : 'Me prévenir quand il lance son live'}">${bell(c.notify)}</button>
         <button data-act="removeChannel" title="Retirer">✕</button>
       </div></div>`;
   }).join('') : `<div class="state">${liveOnly ? 'Personne n’est en direct.' : 'Ajoute tes chaînes (nom Twitch, ou lien Twitch / Kick / YouTube).'}</div>`);
@@ -750,7 +856,7 @@ function renderPrayers() {
     if (!p) setHtml(box, '<div class="state">Chargement des horaires…</div><div class="skel s2"></div><div class="skel s2"></div>');
     else if (p.error) setHtml(box, `<div class="state err">${esc(p.error)}<div class="acts"><button class="btn" data-city>Choisir ma ville</button></div></div>`);
     else if (p.city) setHtml(box, `<div class="state">Chargement des horaires de ${esc(p.city)}…</div><div class="skel s2"></div><div class="skel s2"></div>`);
-    else setHtml(box, '<div class="state">Choisis ta ville pour voir les horaires.<div class="acts"><button class="btn main" data-city>Choisir ma ville</button></div></div>');
+    else setHtml(box, '<div class="state">Choisis ta ville pour voir les horaires.<div class="acts"><button class="btn line" data-city>Choisir ma ville</button></div></div>');
     return;
   }
   const { now, times, next, nextAt, prev, tomorrow } = pi;
@@ -763,17 +869,35 @@ function renderPrayers() {
     ${p.jumua ? `<div class="prow minor"><span>Jumu’a (vendredi)</span><span class="tm">${esc(p.jumua)}</span></div>` : ''}
     <div class="pfoot"><div class="credit" title="${esc(p.methodName || '')}">${state.prayerSource ? 'Horaires : ' + esc(state.prayerSource) : esc(p.methodName || '')}</div>
       <button class="link" data-open="prieres" title="Notifications et rappels des prières">${esc(remind)}</button></div>
-    <button class="ppause ${p.paused ? 'on' : ''}" data-prayer-pause title="${p.paused ? 'Remet le son des onglets coupés par la pause' : 'Coupe le son de tout ce qui joue, puis le remet tel quel après'}">${p.paused ? 'Reprendre le son' : 'Pause prière'}</button>
+    <button class="ppause ${p.paused ? 'on' : ''}" data-prayer-pause title="${p.paused ? 'Remet le son des onglets coupés par la pause' : 'Coupe le son de ce qui joue et met les vidéos en pause à leur place, puis remet tout comme avant'}">${p.paused ? 'Reprendre le son' : 'Pause prière'}</button>
 `);
 }
 
 // ---------- Maintenant : match M8 en direct > match dans moins de 2 h > prochaine prière ----------
 const RM = window.matchMedia ? matchMedia('(prefers-reduced-motion: reduce)') : { matches: false };
 let cdTarget = 0, cdTimer = 0;
+// Perf P3 : « 4 h 32 » (espaces insécables), « 32 min », puis « 9:42 » les 10 dernières minutes (« 9 min » sans animations)
+const NB = '\u00a0';
 function fmtCd(ms) {
   const s = Math.max(0, Math.floor(ms / 1000)), h = Math.floor(s / 3600), m = Math.floor(s % 3600 / 60);
-  if (RM.matches) return h ? h + ' h ' + pad(m) : m + ' min';
-  return pad(h) + ':' + pad(m) + ':' + pad(s % 60);
+  if (h) return h + NB + 'h' + NB + pad(m);
+  if (m >= 10) return m + NB + 'min';
+  if (RM.matches) return Math.max(1, Math.ceil(ms / 60000)) + NB + 'min';
+  return m + ':' + pad(s % 60);
+}
+function cdSpoken(ms) {
+  const s = Math.max(0, Math.floor(ms / 1000)), h = Math.floor(s / 3600), m = Math.floor(s % 3600 / 60), pl = (n, w) => n + ' ' + w + (n > 1 ? 's' : '');
+  if (h) return pl(h, 'heure') + ' ' + pl(m, 'minute');
+  if (m >= 10 || RM.matches) return pl(Math.max(1, m), 'minute');
+  return pl(m, 'minute') + ' ' + pl(s % 60, 'seconde');
+}
+// Heure de départ du matin (réglage du couvre-feu, « HH:MM ») ; null si inconnue
+function departHm() { const d = nuitD && nuitD.curfew && nuitD.curfew.depart; return /^\d\d:\d\d$/.test(d || '') ? d : null; }
+// Départ qui précède (ou égale) un instant donné
+function departBefore(t) {
+  const hm = departHm(); if (!hm) return null;
+  const [h, m] = hm.split(':').map(Number), d = new Date(t); d.setHours(h, m, 0, 0);
+  return d.getTime() > t ? d.getTime() - 86400000 : d.getTime();
 }
 function nowPick() {
   const list = (state.m8 && state.m8.matches) || [], now = Date.now();
@@ -785,7 +909,23 @@ function nowPick() {
   if (pi) return { kind: 'prayer', pi };
   return { kind: state.prayers && (state.prayers.error || !state.prayers.city) ? 'city' : 'wait' };
 }
-let nowDrawn = false, arcIntroAt = 0;
+let nowDrawn = false, arcIntroAt = 0, arcKind = '', hotFor = 0, hotStart = 0;
+// Jury J2 (D5) : entrée complète de l'arc une seule fois par jour (localStorage « lb.introJour » = la date), fondu court ensuite
+function arcEntry() {
+  if (RM.matches) return '';
+  const day = new Date().toLocaleDateString('sv');
+  try { if (localStorage.getItem('lb.introJour') === day) return 'quick'; localStorage.setItem('lb.introJour', day); } catch {}
+  return 'intro';
+}
+// Jury J2 (D6) : temps de l'entrée (ms, voir le CSS) et inverse des courbes, pour qu'un repère s'allume au passage du point
+const ARC_T = { base: [80, 600, [.65, 0, .35, 1]], travel: [400, 900, [.45, 0, .2, 1]] };
+// cubic-bezier(x1, y1, x2, y2) : temps (0-1) auquel la progression vaut p (y monotone : recherche par dichotomie)
+function bezierTime(p, [x1, y1, x2, y2]) {
+  const b = (s, a, c) => 3 * a * s * (1 - s) * (1 - s) + 3 * c * s * s * (1 - s) + s * s * s;
+  let lo = 0, hi = 1;
+  for (let i = 0; i < 30; i++) { const m = (lo + hi) / 2; if (b(m, y1, y2) < p) lo = m; else hi = m; }
+  return b((lo + hi) / 2, x1, x2);
+}
 // L'arc du jour : Fajr → Isha sur un arc (sinus), la nuit le long de l'horizon. Tout en pixels réels.
 function dayArc(pi, W) {
   const H = 88, Y = 66, A = 50, x0 = W * .05, x1 = W * .95;
@@ -795,7 +935,7 @@ function dayArc(pi, W) {
   const pt = v => [x0 + (x1 - x0) * v, Y - A * Math.sin(Math.PI * v)];
   const seg = (a, b) => { const n = Math.max(2, Math.ceil(Math.abs(b - a) * 72)); let d = ''; for (let i = 0; i <= n; i++) { const [x, y] = pt(a + (b - a) * i / n); d += (i ? 'L' : 'M') + x.toFixed(1) + ' ' + y.toFixed(1); } return d; };
   const day = now >= fajr && now <= isha;
-  let prog;
+  let prog, depMark = '';
   let glow = '';
   if (day) {
     prog = seg(0, Math.max(.004, u(now)));
@@ -807,55 +947,82 @@ function dayArc(pi, W) {
     const night = now > isha ? (now - isha) / (fajr + 86400000 - isha) : (now - (isha - 86400000)) / (fajr - (isha - 86400000));
     const xe = x1 - (x1 - x0) * Math.max(.004, Math.min(1, night));
     prog = `M${x1.toFixed(1)} ${Y}L${xe.toFixed(1)} ${Y}`;
+    // Perf P3 : repère « Départ 05:00 » entre Isha et le départ (le point lumineux l’atteint avant Fajr)
+    const ishaRef = now > isha ? isha : isha - 86400000, fajrRef = ishaRef + (fajr + 86400000 - isha);
+    const dt = departBefore(fajrRef);
+    if (dt != null && dt > ishaRef && dt > now) {
+      const xd = x1 - (x1 - x0) * (dt - ishaRef) / (fajrRef - ishaRef), lw = 82;
+      const up = Math.abs(xd - x0) < lw / 2 + 24; // trop près du libellé « Fajr » : au-dessus de l’horizon
+      depMark = `<g class="dep" transform="translate(${xd.toFixed(1)} ${Y})"><path d="M0 -6V6"/><text y="${up ? -10 : 18}" text-anchor="middle">Départ <tspan class="num">${esc(departHm())}</tspan></text></g>`;
+    }
   }
   const short = { Sunrise: 'Lever' };
+  // longueur de l'arc de 0 à v (en pixels, comme offset-distance et le tracé du trait)
+  const len = v => { let l = 0, [px, py] = pt(0); const n = Math.max(2, Math.ceil(v * 400)); for (let i = 1; i <= n; i++) { const [x, y] = pt(v * i / n); l += Math.hypot(x - px, y - py); px = x; py = y; } return l; };
+  const totBase = len(1), totDone = day ? len(Math.max(.004, u(now))) : 0;
   const ticks = pi.times.map(t => {
     const v = u(t.d.getTime()), [x, y] = pt(v), minor = t.key === 'Sunrise';
     const cls = (t.key === pi.next.key ? 'next' : t.d.getTime() <= now ? 'past' : '') + (minor ? ' minor' : '');
-    return `<g class="tk ${cls}" transform="translate(${x.toFixed(1)} ${y.toFixed(1)})" style="--d:${Math.round(320 + v * 1300)}ms">
+    // repère passé (en journée) : il s'allume quand le point le dépasse ; sinon quand le trait de l'arc l'atteint
+    const byPoint = day && cls.startsWith('past') && totDone > 0, [at, dur, curve] = byPoint ? ARC_T.travel : ARC_T.base;
+    const frac = Math.min(1, len(v) / (byPoint ? totDone : totBase));
+    return `<g class="tk ${cls}" transform="translate(${x.toFixed(1)} ${y.toFixed(1)})" style="--d:${Math.round(at + dur * bezierTime(frac, curve))}ms">
       <circle class="pop" r="${minor ? 2.5 : 3.5}"/>${minor ? '' : `<text y="${y > Y - 8 ? 18 : -9}" text-anchor="middle">${esc(short[t.key] || t.name)}</text>`}</g>`;
   }).join('');
   return `<div class="arc" aria-hidden="true"><svg width="${W}" height="${H}" viewBox="0 0 ${W} ${H}">
       ${glow}<path class="hz" pathLength="1" d="M0 ${Y}H${W}"/><path class="base" pathLength="1" d="${seg(0, 1)}"/>
-      <path class="done" pathLength="1" d="${prog}"/>${ticks}</svg>
+      <path class="done" pathLength="1" d="${prog}"/>${ticks}${depMark}</svg>
     <div class="sun ${day ? '' : 'night'}" style="offset-path:path('${prog}')"></div></div>`;
 }
 // Compteur mécanique : seuls les chiffres qui changent roulent (une seule animation CSS courte, rien à chaque image)
+// Jury J2 : les unités (« h », « min » et leurs espaces insécables) en Figtree plus petit, les chiffres en JetBrains Mono
+const cdUnits = txt => txt.replace(/[^\d:]+/g, m => `<span class="u">${m}</span>`);
 function setCd(el, txt) {
   if (el.__t === txt) return;
   const old = el.__t || '';
   el.__t = txt;
-  if (RM.matches || old.length !== txt.length) { el.textContent = txt; return; }
-  el.innerHTML = [...txt].map((c, i) => `<span class="d${c !== old[i] && /\d/.test(c) ? ' roll' : ''}">${c}</span>`).join('');
+  if (RM.matches || old.length !== txt.length) { el.innerHTML = cdUnits(txt); return; }
+  el.innerHTML = [...txt].map((c, i) => `<span class="d${/[\d:]/.test(c) ? '' : ' u'}${c !== old[i] && /\d/.test(c) ? ' roll' : ''}">${c}</span>`).join('');
+}
+// Perf P3 : Fajr qui tombe après le départ (et à moins de 9 h) : il tombe après le départ
+function tourLine(pi) {
+  if (pi.next.key !== 'Fajr') return '';
+  const f = pi.nextAt.getTime(), d = departBefore(f);
+  return d != null && f > d && f - d <= 9 * 3600000 ? '<div class="ns">Fajr après ton départ</div>' : '';
 }
 function renderNow() {
   const k = nowPick(), box = $('now');
   let html = '';
   cdTarget = 0;
-  box.classList.toggle('hot', k.kind === 'prayer' && k.pi.nextAt - Date.now() < 10 * 60000);
+  // Perf P3 : la respiration du soleil s’arrête à l’heure (nombre de tours fixé), jamais pendant une pause prière
+  const hot = k.kind === 'prayer' && k.pi.nextAt - Date.now() < 10 * 60000 && !(state.prayers && state.prayers.paused);
+  box.classList.toggle('hot', hot);
+  if (hot) { if (hotFor !== k.pi.nextAt.getTime()) { hotFor = k.pi.nextAt.getTime(); hotStart = Date.now(); } box.style.setProperty('--brn', Math.max(1, Math.ceil((hotFor - hotStart) / 2600))); }
+  else hotFor = 0;
   if (k.kind === 'live') {
     const x = k.x;
     html = `<div class="r1"><span class="livew"><span class="dot"></span>En direct</span><span>${esc(x.gameLabel || x.gameShort || '')}${x.tournament ? ' · ' + esc(x.tournament) : ''}</span></div>
       <div class="r2"><div style="min-width:0"><div class="nt">Gentle Mates contre ${esc(x.opp || x.oppShort)}</div>${x.stage ? `<div class="ns">${esc(x.stage)}</div>` : ''}</div>
-        <div class="right">${x.score ? `<span class="cdn" style="min-width:0">${esc(x.score)}</span>` : ''}<button class="go" data-watch="${esc(x.id)}">Regarder</button></div></div>`;
+        <div class="right">${x.score ? (scoreShown(x) ? `<span class="cdn" style="min-width:0">${esc(x.score)}</span>` : `<button class="nbtn" data-score="${esc(x.id)}" title="Score masqué pour ne pas te gâcher le match">Afficher le score</button>`) : ''}<button class="go" data-watch="${esc(x.id)}">Regarder</button></div></div>`;
   } else if (k.kind === 'soon') {
     const x = k.x, at = new Date(x.ts * 1000);
     cdTarget = at.getTime();
     html = `<div class="r1"><span>Prochain match · ${esc(x.gameLabel || x.gameShort || '')}</span><span class="num">${hm(at)}</span></div>
       <div class="r2"><div style="min-width:0"><div class="nt">Gentle Mates contre ${esc(x.opp || x.oppShort)}</div><div class="ns">${esc(x.tournament || '')}</div></div>
-        <div class="right"><span class="cdn" id="nowCd">${fmtCd(cdTarget - Date.now())}</span><button class="go" data-watch="${esc(x.id)}">Regarder</button></div></div>`;
+        <div class="right"><span class="cdn" id="nowCd">${cdUnits(fmtCd(cdTarget - Date.now()))}</span><button class="go line" data-watch="${esc(x.id)}">Regarder</button></div></div>`;
   } else if (k.kind === 'prayer') {
     const { next, nextAt, pct, tomorrow } = k.pi;
     cdTarget = nextAt.getTime();
-    // 1er affichage : l'arc se compose (≈ 3,5 s). Si la carte est redessinée pendant ce temps (horaires puis matchs qui
-    // arrivent), --el décale les animations du temps déjà écoulé : elles continuent au lieu de repartir ou de sauter.
-    if (!nowDrawn) { nowDrawn = true; arcIntroAt = RM.matches ? 0 : Date.now(); }
-    const el = arcIntroAt ? Date.now() - arcIntroAt : 1e9, intro = el < 3600;
+    // 1er affichage : l'arc se compose (1,3 s + l'onde) une fois par jour, sinon il apparaît en fondu (180 ms). Si la carte
+    // est redessinée pendant ce temps (horaires puis matchs qui arrivent), --el décale les animations du temps déjà écoulé :
+    // elles continuent au lieu de repartir ou de sauter.
+    if (!nowDrawn) { nowDrawn = true; arcKind = arcEntry(); arcIntroAt = arcKind ? Date.now() : 0; }
+    const el = arcIntroAt ? Date.now() - arcIntroAt : 1e9, intro = el < (arcKind === 'intro' ? 1950 : 220);
     const W = Math.max(280, Math.round(box.clientWidth - 48)) || 900;
-    html = `<div class="pw ${intro ? 'intro' : ''}" style="--el:${intro ? -el : 0}ms">
+    html = `<div class="pw ${intro ? arcKind : ''}" style="--el:${intro ? -el : 0}ms">
       <div class="r1"><span>Prochaine prière</span><span><span class="num">${hm(nextAt)}</span>${tomorrow ? ' · demain' : ''}</span></div>
       ${dayArc(k.pi, W)}
-      <div class="r2"><div class="nt">${esc(next.name)}</div><span class="cdn" id="nowCd" aria-label="Temps restant">${fmtCd(cdTarget - Date.now())}</span></div></div>`;
+      <div class="r2"><div style="min-width:0"><div class="nt">${esc(next.name)}</div>${tourLine(k.pi)}</div><span class="cdn" id="nowCd" aria-label="Temps restant : ${cdSpoken(cdTarget - Date.now())}">${cdUnits(fmtCd(cdTarget - Date.now()))}</span></div></div>`;
   } else if (k.kind === 'city') {
     html = `<div class="r1"><span>Maintenant</span></div>
       <div class="r2"><div style="min-width:0"><div class="nt">Rien d’urgent</div><div class="ns">Choisis ta ville pour voir ici la prochaine prière.</div></div>
@@ -863,6 +1030,9 @@ function renderNow() {
   } else {
     html = `<div class="r1"><span>Maintenant</span></div><div class="r2"><div class="ns">Chargement des horaires et des matchs…</div></div><div class="sk" style="width:40%"></div>`;
   }
+  // Zaki C : du Maghrib du jeudi au Maghrib du vendredi, une ligne discrète vers Al-Kahf (+ l’heure de Jumu’a)
+  const vd = state && state.vendredi;
+  if (vd && k.kind !== 'wait') html += `<div class="vdi" id="vendredi"><a href="${esc(vd.kahf)}" data-kahf title="Ouvre la sourate Al-Kahf sur quran.com, dans un nouvel onglet">Vendredi · Sourate Al-Kahf</a>${vd.jumua ? `<span>Jumu’a ${vd.demain ? 'demain ' : ''}<span class="num">${esc(vd.jumua)}</span></span>` : (vd.demain ? '<span>Jumu’a demain</span>' : '')}</div>`; /* Perf P1 : jeudi soir sans heure de la mosquée */
   setHtml(box, html);
   cdLoop();
 }
@@ -874,9 +1044,17 @@ function cdLoop() {
   if (!el || !cdTarget || document.hidden) return;
   const left = cdTarget - Date.now();
   setCd(el, fmtCd(left));
-  if (left <= 0) { cdTarget = 0; setTimeout(tick, 1200); return; }
-  const n = Date.now();
-  cdTimer = setTimeout(cdLoop, RM.matches ? 60000 - n % 60000 + 30 : 1000 - n % 1000 + 10);
+  const say = 'Temps restant : ' + cdSpoken(left);
+  if (el.getAttribute('aria-label') !== say) el.setAttribute('aria-label', say);
+  if (left <= 0) {
+    cdTarget = 0;
+    // à l’heure : une seule onde autour du soleil, puis il reste immobile
+    const sun = document.querySelector('#now .sun'); if (sun && !RM.matches) sun.classList.add('arrive');
+    setTimeout(tick, 1200); return;
+  }
+  // Perf P3 : les secondes ne défilent que les 10 dernières minutes ; avant, une mise à jour par minute
+  const n = Date.now(), secs = !RM.matches && left < 600000;
+  cdTimer = setTimeout(cdLoop, secs ? 1000 - n % 1000 + 10 : Math.min(60000 - n % 60000 + 30, left > 600000 ? left - 600000 + 10 : 60000));
 }
 
 // ---------- Bulle Focus ----------
@@ -920,6 +1098,137 @@ $('focus').addEventListener('click', e => {
   } else if (e.target.closest('[data-focus-stop]')) post({ type: 'focusStop' });
 });
 
+// ---------- Tâche du jour, couvre-feu, score caché (données « nuit » de Features/Couvrefeu.cs) ----------
+let nuitD = null, nuitAt = 0, dtEdit = false, dtPending = 0, dtErr = '', dtJust = 0, goTask = location.hash === '#tache';
+const scoreSeen = new Set();
+try { for (const id of JSON.parse(sessionStorage.getItem('lb.scoreSeen') || '[]')) scoreSeen.add(id); } catch {}
+function scoreShown(x) { return !!(nuitD && nuitD.showScore) || scoreSeen.has(x.id); }
+function onScoreClick(e) {
+  const b = e.target.closest('[data-score]'); if (!b) return;
+  e.preventDefault(); e.stopPropagation();
+  scoreSeen.add(b.dataset.score);
+  try { sessionStorage.setItem('lb.scoreSeen', JSON.stringify([...scoreSeen].slice(-50))); } catch {}
+  renderMatches(); renderNow();
+}
+$('matches').addEventListener('click', onScoreClick, true);
+$('now').addEventListener('click', onScoreClick, true);
+
+function dtSave(type, extra) {
+  dtPending = Date.now(); dtErr = '';
+  post(Object.assign({ type }, extra || {}));
+  setTimeout(() => {
+    if (!dtPending || Date.now() - dtPending < 3900) return;
+    dtPending = 0; dtErr = 'Pas enregistré. Réessaie dans un instant.';
+    // coche pas enregistrée : on remet l’état d’avant, sans animation
+    if (type === 'dayDone' && nuitD && nuitD.task) { nuitD.task.done = !extra.done; dtJust = 0; $('dtLive').textContent = ''; }
+    renderDtask();
+  }, 4000);
+}
+function renderDtask() {
+  const box = $('dtask');
+  if (!nuitD) { box.hidden = true; return; }
+  const t = nuitD.task || {};
+  if (document.activeElement && document.activeElement.id === 'dtIn' && dtEdit) return; // ne pas effacer la saisie en cours
+  box.hidden = false;
+  const editing = dtEdit || !t.text;
+  box.classList.toggle('done', !editing && !!t.done);
+  let html;
+  if (editing) {
+    html = `<span class="dl">Ma tâche du jour</span>
+      <form id="dtForm" autocomplete="off"><input id="dtIn" maxlength="140" placeholder="Une seule chose qui compte aujourd’hui" aria-label="Ma tâche du jour" value="${esc(dtEdit ? t.text : '')}">
+      <button class="btn line" type="submit" id="dtKeep">Garder</button>${dtEdit ? '<button class="btn" type="button" data-dt-cancel>Annuler</button>' : ''}</form>` +
+      (!dtEdit && t.previous ? `<div class="prev">Hier : <i>${esc(t.previous)}</i><button class="lnk" data-dt-resume>Reprendre</button><button class="lnk" data-dt-forget>Oublier</button></div>` : '');
+  } else {
+    html = `<button class="ck" data-day-done aria-pressed="${t.done ? 'true' : 'false'}" title="${t.done ? 'Remettre à faire' : 'Marquer comme faite'}" aria-label="${t.done ? 'Remettre à faire' : 'Marquer comme faite'}"><svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true"><path d="M3.5 8.5l3 3 6-7" pathLength="1" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
+      <span class="dl">${t.done ? 'Faite aujourd’hui' : 'Ma tâche du jour'}</span>
+      <span class="dt" title="${esc(t.text)}"><span class="dtx">${esc(t.text)}</span></span>
+      <button class="lnk" data-dt-edit>Changer</button>`;
+  }
+  if (dtErr) html += `<div class="err" role="alert">${esc(dtErr)}</div>`;
+  // Perf P3 : le moment de la coche dure 1,1 s (salut de 600 ms, Jury J2) ; un nouveau rendu le continue (--el + même départ) au lieu de le relancer
+  const el = dtJust ? Date.now() - dtJust : 1e9, just = !editing && !!t.done && el < 1100;
+  box.classList.toggle('just', just);
+  box.style.setProperty('--el', just ? -el + 'ms' : '0ms');
+  setHtml(box, html);
+  if (just) {
+    const t0 = document.timeline.currentTime;
+    for (const a of box.getAnimations({ subtree: true })) a.startTime = t0;
+    clearTimeout(renderDtask.end); renderDtask.end = setTimeout(renderDtask, 1100 - el + 20);
+  }
+}
+$('dtask').addEventListener('submit', e => {
+  e.preventDefault();
+  const v = $('dtIn').value.replace(/\s+/g, ' ').trim();
+  if (!v && !dtEdit) { $('dtIn').focus(); return; }
+  dtEdit = false; dtSave('dayTask', { text: v });
+  $('dtIn').blur();
+});
+$('dtask').addEventListener('keydown', e => { if (e.key === 'Escape' && dtEdit) { dtEdit = false; renderDtask(); } });
+$('dtask').addEventListener('click', e => {
+  if (e.target.closest('[data-day-done]')) {
+    const done = !(nuitD.task && nuitD.task.done);
+    dtJust = done && !RM.matches ? Date.now() : 0; // décocher : rien ne bouge
+    $('dtLive').textContent = done ? 'Tâche du jour faite.' : '';
+    nuitD.task.done = done; renderDtask(); // tout de suite, sans attendre la réponse
+    dtSave('dayDone', { done });
+  } else if (e.target.closest('[data-dt-edit]')) { dtEdit = true; renderDtask(); const i = $('dtIn'); i.focus(); i.select(); }
+  else if (e.target.closest('[data-dt-cancel]')) { dtEdit = false; renderDtask(); }
+  else if (e.target.closest('[data-dt-resume]')) dtSave('dayResume');
+  else if (e.target.closest('[data-dt-forget]')) dtSave('dayForget');
+});
+
+function sleepLeftText() {
+  const m = Math.max(1, Math.ceil((nuitAt + nuitD.sleep.leftMs - Date.now()) / 60000));
+  return m;
+}
+// Perf P3 : entre 0 h et 4 h, « Il est tard » propose d’activer (ou de remettre) le couvre-feu
+function renderHelloLnk() {
+  const l = $('helloLnk'), c = nuitD && nuitD.curfew, late = new Date().getHours() < 4;
+  const act = late && c ? (!c.on ? 'on' : c.skipped ? 'unskip' : '') : '';
+  l.hidden = !act;
+  l.textContent = act === 'on' ? 'Activer le couvre-feu' : act === 'unskip' ? 'Remettre le couvre-feu' : '';
+  l.dataset.act = act;
+}
+$('helloLnk').addEventListener('click', e => {
+  const a = e.currentTarget.dataset.act;
+  if (a === 'on') post({ type: 'nuitCurfew', on: true });
+  else if (a === 'unskip') post({ type: 'nuitSkip', skip: false });
+});
+// Fin de Bulle Focus → « Cocher ta tâche du jour ? » : l’accueil s’ouvre sur la carte, la coche prête au clavier
+function showTask() {
+  const b = $('dtask'); if (b.hidden) return;
+  goTask = false;
+  b.scrollIntoView({ block: 'center', behavior: RM.matches ? 'auto' : 'smooth' });
+  const ck = b.querySelector('[data-day-done]') || b.querySelector('input');
+  if (ck) ck.focus({ preventScroll: true });
+}
+function renderNuit() {
+  renderDtask();
+  renderHelloLnk();
+  if (goTask && nuitD) requestAnimationFrame(showTask);
+  const box = $('nuit');
+  if (!nuitD) { box.hidden = true; return; }
+  box.hidden = false;
+  const c = nuitD.curfew || {}, sl = nuitD.sleep || {};
+  let html;
+  const top = $('helloLnk').dataset.act; // Jury J2 : la nuit, « Activer » / « Remettre » n'est proposé qu'à côté du titre
+  if (!c.on) html = `<span>Couvre-feu désactivé</span>${top === 'on' ? '' : `<button class="lnk" data-curfew="1">Activer à ${esc(c.bedText)}</button>`}<button class="lnk" data-open="soiree">Régler</button>`;
+  else if (c.active) html = `<span class="nd"></span><span class="nt2">Couvre-feu jusqu’à ${esc(c.endText)}</span><span>· départ à ${esc(c.departText)}</span><button class="lnk" data-curfew-skip="1">Lever ce soir</button>`;
+  else if (c.skipped) html = `<span>Couvre-feu levé ce soir</span>${top === 'unskip' ? '' : '<button class="lnk" data-curfew-skip="0">Le remettre</button>'}<button class="lnk" data-curfew="0">Désactiver</button>`;
+  else html = `<span class="nd"></span><span class="nt2">Couvre-feu à ${esc(c.bedText)}</span><span>· départ à ${esc(c.departText)}</span><button class="lnk" data-curfew-skip="1">Pas ce soir</button><button class="lnk" data-curfew="0">Désactiver</button>`;
+  html += '<span class="sep"></span>';
+  html += sl.on
+    ? `<span>Son coupé dans <span class="num">${sleepLeftText()}</span> min</span><button class="lnk" data-sleep="0">Annuler</button>`
+    : `<span>Minuteur de sommeil</span><div class="seg" role="group" aria-label="Couper le son des onglets dans">${(sl.choices || [15, 30, 60]).map(n => `<button data-sleep="${n}" title="Couper le son dans ${n} min">${n}</button>`).join('')}</div>`;
+  setHtml(box, html);
+}
+$('nuit').addEventListener('click', e => {
+  const c = e.target.closest('[data-curfew]'), k = e.target.closest('[data-curfew-skip]'), s = e.target.closest('[data-sleep]');
+  if (c) post({ type: 'nuitCurfew', on: c.dataset.curfew === '1' });
+  else if (k) post({ type: 'nuitSkip', skip: k.dataset.curfewSkip === '1' });
+  else if (s) post({ type: 'nuitSleep', minutes: +s.dataset.sleep });
+});
+
 // ---------- Raccourcis ----------
 function renderTiles() {
   const tiles = $('tiles'); tiles.innerHTML = '';
@@ -938,6 +1247,13 @@ function renderTiles() {
 }
 
 function render(d) {
+  if (d.type === 'nuit') {
+    nuitD = d; nuitAt = Date.now(); dtPending = 0; dtErr = '';
+    renderNuit();
+    if (state) { renderMatches(); renderNow(); }
+    return;
+  }
+  if (d.type === 'goTask') { goTask = true; if (nuitD) showTask(); return; }
   if (d.type === 'error') { $('lverr').textContent = d.text; return; }
   if (d.type === 'added') return;
   if (d.type === 'omni') {
@@ -960,26 +1276,27 @@ function render(d) {
   if (d.tiles) renderTiles();
   renderStats();
   tick();
-  if (first && !location.hash) $('q').focus();
+  if (first && !location.hash) $('q').focus({ preventScroll: true });
 }
 
 // horloge recalée sur chaque changement de minute, et à jour dès qu'on revient sur l'onglet
 (function minute() { tick(); setTimeout(minute, 60000 - Date.now() % 60000 + 30); })();
-document.addEventListener('visibilitychange', () => { if (document.hidden) { clearTimeout(cdTimer); cdTimer = 0; } else tick(); });
+document.addEventListener('visibilitychange', () => { document.body.classList.toggle('hid', document.hidden); if (document.hidden) { clearTimeout(cdTimer); cdTimer = 0; } else tick(); });
 if (RM.addEventListener) RM.addEventListener('change', () => { if (state) renderNow(); });
 if (window.chrome && chrome.webview) {
   chrome.webview.addEventListener('message', e => render(e.data));
   post({ type: 'ready' });
 }
-if (!location.hash) $('q').focus();
+if (!location.hash) $('q').focus({ preventScroll: true });
 // L'arc est dessiné à la largeur réelle de la carte : on le redessine quand la fenêtre change de taille.
 let arcResize = 0;
 addEventListener('resize', () => { clearTimeout(arcResize); arcResize = setTimeout(() => { if (state) renderNow(); }, 150); });
-// Entrée de l'accueil : les blocs montent l'un après l'autre (60 ms d'écart), une seule fois ; classe retirée ensuite
+// Entrée de l'accueil : les blocs montent l'un après l'autre (60 ms d'écart), une seule fois ; classe retirée ensuite.
+// Jury J2 : la carte « Maintenant » ne monte pas : nom de la prière et compte à rebours sont là dès la première image
 // pour qu'un bloc qui réapparaît (hidden → visible) ne rejoue pas l'animation.
 (() => {
   if (RM.matches) return;
-  document.querySelectorAll('header.top, #now, #focus, .search, .grid > *').forEach((e, i) => { e.style.setProperty('--i', i); e.classList.add('rise'); });
+  document.querySelectorAll('header.top, #focus, .search, .grid > *').forEach((e, i) => { e.style.setProperty('--i', i); e.classList.add('rise'); });
   document.body.classList.add('intro');
   setTimeout(() => document.body.classList.remove('intro'), 2200);
 })();

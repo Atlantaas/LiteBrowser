@@ -66,7 +66,7 @@ static class Program
             CrashLog.Write("ThreadException", e.Exception);
             // Mise à jour posée pendant que le navigateur tourne : il ne retrouve plus ses fichiers (menus qui ne s'ouvrent plus)
             if (e.Exception is FileNotFoundException && File.Exists(Environment.ProcessPath + ".old"))
-                MessageBox.Show("Une mise à jour de LiteBrowser vient d'être installée.\nFerme et rouvre LiteBrowser pour que ce bouton remarche.",
+                MessageBox.Show("Une mise à jour de LiteBrowser vient d’être installée.\nFerme et rouvre LiteBrowser pour que ce bouton remarche.",
                     "LiteBrowser", MessageBoxButtons.OK, MessageBoxIcon.Information);
         };
         AppDomain.CurrentDomain.UnhandledException += (_, e) => CrashLog.Write("UnhandledException", e.ExceptionObject as Exception);
@@ -299,7 +299,12 @@ static class DefaultBrowser
     {
         try
         {
-            using var k = Registry.CurrentUser.OpenSubKey(@"Software\Microsoft\Windows\Shell\Associations\UrlAssociations\https\UserChoice");
+            const string Https = @"Software\Microsoft\Windows\Shell\Associations\UrlAssociations\https\";
+            // Zaki C : Windows 11 récent écrit le choix dans UserChoiceLatest (l'ancien UserChoice peut rester périmé) : il passe en premier
+            using (var l = Registry.CurrentUser.OpenSubKey(Https + "UserChoiceLatest"))
+            using (var lp = Registry.CurrentUser.OpenSubKey(Https + @"UserChoiceLatest\ProgId"))
+                if ((l?.GetValue("ProgId") ?? lp?.GetValue("ProgId")) is string latest && latest.Length > 0) return latest;
+            using var k = Registry.CurrentUser.OpenSubKey(Https + "UserChoice");
             return k?.GetValue("ProgId") as string;
         }
         catch { return null; }
@@ -411,6 +416,8 @@ sealed class Theme
     /// Refonte v5 « Chronographe » : filet 1 px entre les zones, états positif (sauge/émeraude) et avertissement (ocre),
     /// texte posé sur l'accent, fond d'accent très doux (onglet privé, sélection).
     public Color Hairline, Positive, Warn, OnAccent, AccentSoft;
+    /// v5.0.3 : la bande des onglets, un cran plus sombre que la barre d'outils (l'onglet actif « descend » dans la barre comme une porte).
+    public Color Deep;
     public string Id;
 
     public static readonly Theme Light = new()
@@ -418,14 +425,14 @@ sealed class Theme
         Id = "light", // « Clair » : albâtre, accent rose foncé lisible sur fond clair (fiche Yasmine)
         Strip = C(0xE9E4D9), Bar = C(0xF3EFE6), Hover = C(0xE2DCCF), Text = C(0x1A1C1E),
         Sub = C(0x5E5A52), Field = C(0xFBF9F4), FieldBorder = C(0xD6CFC1), Accent = C(0x9A3A97),
-        Hairline = C(0xD6CFC1), Positive = C(0x2F6B50), Warn = C(0x8A5A14), OnAccent = C(0xFFFFFF), AccentSoft = C(0xEADCE6)
+        Hairline = C(0xD6CFC1), Positive = C(0x2F6B50), Warn = C(0x8A5A14), OnAccent = C(0xFFFFFF), AccentSoft = C(0xEADCE6), Deep = C(0xDED7C9)
     };
     public static readonly Theme Dark = new()
     {
         Id = "dark", // « Sombre » : couleurs d'avant, nouvelle grammaire (filets, rayons, polices)
         Strip = C(0x1F2023), Bar = C(0x2D2E31), Hover = C(0x3E3F43), Text = C(0xE8EAED),
         Sub = C(0x9AA0A6), Field = C(0x1F2023), FieldBorder = C(0x45474B), Accent = C(0x8AB4F8),
-        Hairline = C(0x45474B), Positive = C(0x81C995), Warn = C(0xFDD663), OnAccent = C(0x202124), AccentSoft = C(0x33404F)
+        Hairline = C(0x45474B), Positive = C(0x81C995), Warn = C(0xFDD663), OnAccent = C(0x202124), AccentSoft = C(0x33404F), Deep = C(0x18191B)
     };
     /// Thème « Gentle Mates » (par défaut) : rose M8 #D669D2 sur obsidienne mate, filets 1 px (grammaire Chronographe).
     /// Le rose ne sert qu'à ce qui est vivant : onglet actif, focus, chargement, direct.
@@ -434,7 +441,7 @@ sealed class Theme
         Id = "m8",
         Strip = C(0x101214), Bar = C(0x16191C), Hover = C(0x1E2226), Text = C(0xE6E2DA),
         Sub = C(0x9A968E), Field = C(0x0C0E10), FieldBorder = C(0x262B30), Accent = C(0xD669D2),
-        Hairline = C(0x262B30), Positive = C(0x6FB08F), Warn = C(0xD4A359), OnAccent = C(0x101214), AccentSoft = C(0x312435)
+        Hairline = C(0x262B30), Positive = C(0x6FB08F), Warn = C(0xD4A359), OnAccent = C(0x101214), AccentSoft = C(0x312435), Deep = C(0x0B0C0E)
     };
     /// Thème « Sanctuary » : la même obsidienne, accent sauge (comme l'appli Sanctuary).
     public static readonly Theme Sanctuary = new()
@@ -442,7 +449,7 @@ sealed class Theme
         Id = "sanctuary",
         Strip = C(0x101214), Bar = C(0x16191C), Hover = C(0x1E2226), Text = C(0xE6E2DA),
         Sub = C(0x9A968E), Field = C(0x0C0E10), FieldBorder = C(0x262B30), Accent = C(0x5F9E84),
-        Hairline = C(0x262B30), Positive = C(0x6FB08F), Warn = C(0xD4A359), OnAccent = C(0x101214), AccentSoft = C(0x202C2B)
+        Hairline = C(0x262B30), Positive = C(0x6FB08F), Warn = C(0xD4A359), OnAccent = C(0x101214), AccentSoft = C(0x202C2B), Deep = C(0x0B0C0E)
     };
     public static readonly string[] Ids = { "m8", "sanctuary", "dark", "light" };
     public static Theme ById(string id) => id switch { "light" => Light, "dark" => Dark, "sanctuary" => Sanctuary, _ => M8 };
@@ -464,9 +471,11 @@ static class G
     public const TextFormatFlags Center = TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter |
                                           TextFormatFlags.NoPadding | TextFormatFlags.SingleLine;
 
-    public static GraphicsPath Round(RectangleF r, float rad)
+    public static GraphicsPath Round(RectangleF r, float rad) => Round(new GraphicsPath(), r, rad);
+    /// Jury J1 : même forme dans un tracé gardé (vidé puis refait), pour les dessins à chaque image sans allocation.
+    public static GraphicsPath Round(GraphicsPath p, RectangleF r, float rad)
     {
-        var p = new GraphicsPath();
+        p.Reset();
         float d = Math.Min(rad * 2, Math.Min(r.Width, r.Height));
         if (d <= 0) { p.AddRectangle(r); return p; }
         p.AddArc(r.X, r.Y, d, d, 180, 90);
@@ -529,8 +538,11 @@ class IconButton : Control
         SetStyle(ControlStyles.Selectable, false);
     }
 
-    protected override void OnMouseEnter(EventArgs e) { hover = true; Invalidate(); base.OnMouseEnter(e); }
-    protected override void OnMouseLeave(EventArgs e) { hover = down = false; Invalidate(); base.OnMouseLeave(e); }
+    // survol en fondu (120 ms), coupé si Windows demande moins d'animations
+    float hoverK;
+    void FadeHover(bool on) { float from = hoverK; Anim.Run(120, k => { hoverK = Anim.Lerp(from, on ? 1 : 0, k); Invalidate(); }, null, Anim.Linear, key: (this, "hov")); }
+    protected override void OnMouseEnter(EventArgs e) { hover = true; FadeHover(true); base.OnMouseEnter(e); }
+    protected override void OnMouseLeave(EventArgs e) { hover = down = false; FadeHover(false); base.OnMouseLeave(e); }
     protected override void OnMouseDown(MouseEventArgs e) { down = true; Invalidate(); base.OnMouseDown(e); }
     protected override void OnMouseUp(MouseEventArgs e) { down = false; Invalidate(); base.OnMouseUp(e); }
     protected override void OnEnabledChanged(EventArgs e) { Invalidate(); base.OnEnabledChanged(e); }
@@ -542,19 +554,25 @@ class IconButton : Control
         var g = e.Graphics;
         g.SmoothingMode = SmoothingMode.AntiAlias;
         g.Clear(BackColor);
-        if (Enabled && (hover || down || open))
+        // Chronographe : carré arrondi (rayon 8) au lieu d'un cercle, icône grise au repos, claire au survol
+        float hk = Enabled ? (down || open ? 1 : hoverK) : 0;
+        if (hk > 0.01f)
         {
-            using var b = new SolidBrush(down || open ? G.Mix(Theme.Hover, Theme.Text, .08f) : Theme.Hover);
-            g.FillEllipse(b, 1, 1, Width - 3, Height - 3);
+            var fill = down || open ? G.Mix(Theme.Hover, Theme.Text, .08f) : Theme.Hover;
+            using var b = new SolidBrush(G.Mix(BackColor, fill, hk));
+            using var rp = G.Round(new RectangleF(.5f, .5f, Width - 1.5f, Height - 1.5f), LogicalToDeviceUnits(8));
+            g.FillPath(b, rp);
         }
-        var col = !Enabled || Dim ? G.Mix(BackColor, Theme.Sub, .45f) : Highlight ? Theme.Accent : Theme.Text;
-        TextRenderer.DrawText(g, glyph, Font, ClientRectangle, col, G.Center);
+        var col = !Enabled || Dim ? G.Mix(BackColor, Theme.Sub, .45f) : Highlight ? Theme.Accent : G.Mix(Theme.Sub, Theme.Text, Math.Max(hk, open ? 1 : 0));
+        var gr = ClientRectangle;
+        if (down) gr.Offset(0, 1); // l'icône s'enfonce d'un pixel quand on appuie
+        TextRenderer.DrawText(g, glyph, Font, gr, col, G.Center);
         if (!string.IsNullOrEmpty(badge))
         {
-            using var f = Polices.Ui(6.5f, semi: true);
+            using var f = Polices.Mono(7.5f);
             var sz = TextRenderer.MeasureText(badge, f, Size.Empty, TextFormatFlags.NoPadding);
-            int h = sz.Height, w = Math.Max(h, sz.Width + LogicalToDeviceUnits(4));
-            var r = new RectangleF(Width - w, Height - h, w, h);
+            int h = Math.Max(sz.Height, LogicalToDeviceUnits(14)), w = Math.Max(h, sz.Width + LogicalToDeviceUnits(6));
+            var r = new RectangleF(Width - w, 0, w, h);
             using var p = G.Round(r, h / 2f);
             using (var b = new SolidBrush(Theme.Accent)) g.FillPath(b, p);
             var fg = Theme.Accent.GetBrightness() > .6f ? Color.FromArgb(10, 10, 12) : Color.White;
@@ -569,6 +587,49 @@ class PillButton : Control
     bool hover;
     public Theme Theme = Theme.Light;
     public bool Subtle; // version discrète : fond de champ, texte normal
+    /// Chiffres (heures, minutes, compte à rebours) en JetBrains Mono, le reste en Figtree (v5.0.3).
+    public bool MonoDigits;
+    Font mono;
+    Font Mono => mono ??= Polices.Mono(Font.SizeInPoints - .5f);
+    // changement d'écran (125 / 150 %) ou de police : la police des chiffres est refaite
+    protected override void OnFontChanged(EventArgs e) { base.OnFontChanged(e); mono?.Dispose(); mono = null; minWidth = -1; Invalidate(); }
+    protected override void OnDpiChangedAfterParent(EventArgs e) { base.OnDpiChangedAfterParent(e); mono?.Dispose(); mono = null; minWidth = -1; shape?.Dispose(); shape = null; Invalidate(); }
+    // Perf P3 : trait des 15 dernières minutes avant la prière (−1 = aucun, sinon part faite de 0 à 1) et remplissage
+    // du recueil (0 = vide, 1 = pleine, versé de haut en bas). Forme arrondie et pinceaux gardés : rien n'est créé à chaque image.
+    public float Progress = -1, Pour, PourAlpha = 1; // PourAlpha : fondu de la pastille quand Windows réduit les animations
+    GraphicsPath shape;
+    SolidBrush paintBrush;
+    Pen edgePen;
+    GraphicsPath Shape => shape ??= G.Round(new RectangleF(1, 1, Width - 2, Height - 2), LogicalToDeviceUnits(6));
+    protected override void OnResize(EventArgs e) { base.OnResize(e); shape?.Dispose(); shape = null; }
+    protected override void Dispose(bool disposing)
+    {
+        if (disposing) { shape?.Dispose(); paintBrush?.Dispose(); edgePen?.Dispose(); mono?.Dispose(); }
+        base.Dispose(disposing);
+    }
+    static readonly System.Text.RegularExpressions.Regex Digits = new(@"\d[\d:]*");
+    IEnumerable<(string Text, bool IsMono)> Parts() => Parts(Text);
+    static IEnumerable<(string Text, bool IsMono)> Parts(string text)
+    {
+        text ??= "";
+        int at = 0;
+        foreach (System.Text.RegularExpressions.Match m in Digits.Matches(text))
+        {
+            if (m.Index > at) yield return (text[at..m.Index], false);
+            yield return (m.Value, true);
+            at = m.Index + m.Length;
+        }
+        if (at < text.Length) yield return (text[at..], false);
+    }
+    const TextFormatFlags PartFlags = TextFormatFlags.NoPadding | TextFormatFlags.NoPrefix | TextFormatFlags.SingleLine | TextFormatFlags.VerticalCenter;
+    int PartsWidth() => PartsWidth(Text);
+    int PartsWidth(string text) => Parts(text).Sum(p => TextRenderer.MeasureText(p.Text, p.IsMono ? Mono : Font, Size.Empty, PartFlags).Width);
+    // Jury J1 : largeur minimale mesurée sur les textes les plus longs de ses états (la barre d'adresse ne saute plus)
+    public object WidthDay;
+    IReadOnlyList<string> widthSamples;
+    int minWidth = -1;
+    public IReadOnlyList<string> WidthSamples { set { widthSamples = value; minWidth = -1; } }
+    int MinWidth => minWidth >= 0 ? minWidth : minWidth = widthSamples == null || widthSamples.Count == 0 ? 0 : widthSamples.Max(s => MonoDigits ? PartsWidth(s) + LogicalToDeviceUnits(10) : TextRenderer.MeasureText(s, Font).Width);
 
     public PillButton(string text, Font font)
     {
@@ -581,7 +642,7 @@ class PillButton : Control
         SetStyle(ControlStyles.Selectable, false);
     }
 
-    public int PreferredWidth => TextRenderer.MeasureText(Text, Font).Width + LogicalToDeviceUnits(28);
+    public int PreferredWidth => Math.Max(MinWidth, MonoDigits ? PartsWidth() + LogicalToDeviceUnits(10) : TextRenderer.MeasureText(Text, Font).Width) + LogicalToDeviceUnits(28);
     protected override void OnMouseEnter(EventArgs e) { hover = true; Invalidate(); base.OnMouseEnter(e); }
     protected override void OnMouseLeave(EventArgs e) { hover = false; Invalidate(); base.OnMouseLeave(e); }
     protected override void OnClick(EventArgs e) { if (e is MouseEventArgs m && m.Button != MouseButtons.Left) return; base.OnClick(e); }
@@ -591,13 +652,61 @@ class PillButton : Control
         var g = e.Graphics;
         g.SmoothingMode = SmoothingMode.AntiAlias;
         g.Clear(BackColor);
-        var r = new RectangleF(1, 1, Width - 2, Height - 2);
-        using var p = G.Round(r, LogicalToDeviceUnits(6));
-        var fill = Subtle ? (hover ? Theme.Hover : Theme.Field) : hover ? G.Mix(Theme.Accent, Theme.Text, .15f) : Theme.Accent;
-        using (var b = new SolidBrush(fill)) g.FillPath(b, p);
-        if (Subtle) { using var pen = new Pen(Theme.FieldBorder); g.DrawPath(pen, p); }
-        var fg = Subtle ? Theme.Text : Theme.OnAccent; // texte posé sur l'accent : sombre sur le rose et la sauge (contraste 6:1)
-        TextRenderer.DrawText(g, Text, Font, ClientRectangle, fg, G.Center);
+        var p = Shape;
+        var b = paintBrush ??= new SolidBrush(Theme.Accent);
+        var accent = hover ? G.Mix(Theme.Accent, Theme.Text, .15f) : Theme.Accent;
+        b.Color = Subtle ? (hover ? Theme.Hover : Theme.Field) : accent;
+        g.FillPath(b, p);
+        if (Subtle) { var pen = edgePen ??= new Pen(Theme.FieldBorder); pen.Color = Theme.FieldBorder; g.DrawPath(pen, p); }
+        if (Subtle && Pour > 0)
+        {
+            // Perf P3 · recueil : l'accent se verse de haut en bas dans la forme gardée
+            b.Color = Color.FromArgb((int)(255 * Math.Clamp(PourAlpha, 0, 1)), accent);
+            g.SetClip(new Rectangle(0, 0, Width, (int)Math.Ceiling(Height * Math.Min(1, Pour))));
+            g.FillPath(b, p);
+            g.ResetClip();
+        }
+        bool full = !Subtle || (Pour >= .5f && PourAlpha >= .5f); // le texte passe sur l'accent à mi-remplissage, sans fondu (le texte GDI ne se fond pas)
+        if (Progress >= 0 && !full)
+        {
+            // Perf P3 · 15 dernières minutes : rail d'accent à 20 %, partie faite pleine (deux rectangles, aucun tracé)
+            int x0 = LogicalToDeviceUnits(10), rail = Width - 2 * x0, y = Height - LogicalToDeviceUnits(5), h = LogicalToDeviceUnits(2);
+            b.Color = Color.FromArgb(51, Theme.Accent);
+            g.FillRectangle(b, x0, y, rail, h);
+            int done = (int)Math.Round(rail * Math.Min(1, Progress));
+            if (done > 0) { b.Color = Theme.Accent; g.FillRectangle(b, x0, y, done, h); }
+        }
+        if (Subtle && Pour > 0 && Pour < 1 && PourAlpha >= .5f)
+        {
+            // Jury J1 · la pastille se remplit ou se vide : le texte est dessiné deux fois, sombre (OnAccent) dans la partie rose,
+            // encre / gris ailleurs (découpe au pixel, aucune allocation : rectangles en valeur, clip GDI+ gardé par TextRenderer)
+            int ph = (int)Math.Ceiling(Height * Pour);
+            g.SetClip(new Rectangle(0, 0, Width, ph));
+            DrawLabel(g, true);
+            g.SetClip(new Rectangle(0, ph, Width, Height - ph));
+            DrawLabel(g, false);
+            g.ResetClip();
+        }
+        else DrawLabel(g, full);
+    }
+
+    void DrawLabel(Graphics g, bool onAccent)
+    {
+        var fg = onAccent ? Theme.OnAccent : Theme.Text; // texte posé sur l'accent : sombre sur le rose et la sauge (contraste 6:1)
+        if (MonoDigits)
+        {
+            // lettres en Figtree (gris discret), chiffres en Mono (encre) : on lit l'heure d'un coup d'œil
+            int x = (Width - PartsWidth()) / 2;
+            foreach (var (t, isMono) in Parts())
+            {
+                var f = isMono ? Mono : Font;
+                int w = TextRenderer.MeasureText(t, f, Size.Empty, PartFlags).Width;
+                var col = isMono || onAccent ? fg : Theme.Sub;
+                TextRenderer.DrawText(g, t, f, new Rectangle(x, 0, w + 2, Height), col, PartFlags | TextFormatFlags.PreserveGraphicsClipping);
+                x += w;
+            }
+        }
+        else TextRenderer.DrawText(g, Text, Font, ClientRectangle, fg, G.Center | TextFormatFlags.PreserveGraphicsClipping);
     }
 }
 
@@ -648,6 +757,7 @@ static class Fade
 {
     static void Run(Func<bool> gone, Action<double> set, int ms)
     {
+        if (!Anim.On) { if (!gone()) set(1); return; } // « réduire les animations » de Windows : état final tout de suite
         var clock = System.Diagnostics.Stopwatch.StartNew();
         var timer = new System.Windows.Forms.Timer { Interval = 15 };
         timer.Tick += (_, _) =>
@@ -824,12 +934,13 @@ static class AdjustDialog
             boxes[k] = n;
             y += 38;
         }
-        var reset = new Button { Text = "Tout remettre à 0", Left = 16, Top = 282, Width = 130, Height = 30, FlatStyle = FlatStyle.System };
+        var reset = new BoutonTheme(t, false) { Text = "Tout remettre à 0", Left = 16, Top = 282, Width = 130, Height = 30 }; // Zaki K2 : boutons du thème (Features/Saisie.cs)
         reset.Click += (_, _) => { foreach (var b in boxes.Values) b.Value = 0; };
-        var ok = new Button { Text = "Valider", DialogResult = DialogResult.OK, Left = 168, Top = 282, Width = 84, Height = 30, FlatStyle = FlatStyle.System };
-        var cancel = new Button { Text = "Annuler", DialogResult = DialogResult.Cancel, Left = 260, Top = 282, Width = 84, Height = 30, FlatStyle = FlatStyle.System };
+        var ok = new BoutonTheme(t, true) { Text = "Valider", DialogResult = DialogResult.OK, Left = 168, Top = 282, Width = 84, Height = 30 }; // Zaki K2
+        var cancel = new BoutonTheme(t, false) { Text = "Annuler", DialogResult = DialogResult.Cancel, Left = 260, Top = 282, Width = 84, Height = 30 }; // Zaki K2
         f.Controls.AddRange(new Control[] { reset, ok, cancel });
         f.AcceptButton = ok; f.CancelButton = cancel;
+        Saisie.Habiller(f, t); // Zaki K2 : barre de titre aux couleurs du thème
         Fade.In(f);
         if (f.ShowDialog(owner) != DialogResult.OK) return null;
         return boxes.ToDictionary(kv => kv.Key, kv => (int)kv.Value.Value);
@@ -855,12 +966,13 @@ static class Prompt
         };
         var lbl = new Label { Text = text, Left = 16, Top = 14, Width = 428, Height = 40 };
         var box = new TextBox { Left = 16, Top = 60, Width = 428, BackColor = t.Field, ForeColor = t.Text, Text = value ?? "" };
-        var ok = new Button { Text = okText, DialogResult = DialogResult.OK, Left = 268, Top = 104, Width = 84, Height = 30, FlatStyle = FlatStyle.System };
-        var cancel = new Button { Text = "Annuler", DialogResult = DialogResult.Cancel, Left = 360, Top = 104, Width = 84, Height = 30, FlatStyle = FlatStyle.System };
+        var ok = new BoutonTheme(t, true) { Text = okText, DialogResult = DialogResult.OK, Left = 268, Top = 104, Width = 84, Height = 30 }; // Zaki K2 : boutons du thème (Features/Saisie.cs)
+        var cancel = new BoutonTheme(t, false) { Text = "Annuler", DialogResult = DialogResult.Cancel, Left = 360, Top = 104, Width = 84, Height = 30 }; // Zaki K2
         f.Controls.AddRange(new Control[] { lbl, box, ok, cancel });
         f.AcceptButton = ok;
         f.CancelButton = cancel;
         f.Layout += (_, _) => PetitsSoucis.FitPrompt(f, lbl, box, ok, cancel); // explication sur plusieurs lignes : rien de coupé
+        Saisie.Habiller(f, t); // Zaki K2 : barre de titre aux couleurs du thème
         Fade.In(f);
         return f;
     }
@@ -907,7 +1019,15 @@ partial class TabStrip : Control
     public readonly List<BrowserTab> Tabs;
     int selected = -1;
     /// Onglet affiché : la barre défile toute seule pour qu'il reste visible.
-    public int Selected { get => selected; set { selected = value; EnsureVisible(value); } }
+    public int Selected
+    {
+        get => selected;
+        set
+        {
+            if (value != selected && selected >= 0 && IsHandleCreated) StartNeedle(); // l'aiguille glisse de l'ancien onglet au nouveau
+            selected = value; EnsureVisible(value);
+        }
+    }
     public int SpinAngle;
     public Theme Theme = Theme.Light;
     public event Action<int> TabSelect, TabClose, TabMute;
@@ -968,7 +1088,7 @@ partial class TabStrip : Control
 
     int Sc(int v) => LogicalToDeviceUnits(v);
     // Les onglets épinglés sont toujours regroupés à gauche, en version compacte (icône seule), et ne défilent pas
-    int PinW => Sc(44);
+    int PinW => Sc(40);
     /// Largeur minimale lisible d'un onglet (icône + une dizaine de lettres) : en dessous, la barre défile.
     int MinTabW => Sc(120);
     int BtnS => Sc(28);
@@ -976,7 +1096,9 @@ partial class TabStrip : Control
     int PinnedCount() { int n = 0; while (n < Tabs.Count && Tabs[n].Pinned) n++; return n; }
     /// Zone où défilent les onglets non épinglés : après les épinglés, avant le + et le bouton liste.
     int ViewLeft => Sc(8) + PinnedCount() * PinW;
-    int ButtonsLeft => Width - Sc(8) - BtnS * 2 - Sc(2);
+    /// Bouton liste : « 12 ⌄ » (nombre d'onglets) dès qu'il y en a deux, sinon le chevron seul.
+    int ListW => Tabs.Count >= 2 ? Sc(46) : BtnS;
+    int ButtonsLeft => Width - Sc(8) - BtnS - ListW - Sc(2);
     int ViewRight => Math.Max(ViewLeft, ButtonsLeft - Sc(6));
     int ViewW => ViewRight - ViewLeft;
     int TabWidth()
@@ -1010,8 +1132,8 @@ partial class TabStrip : Control
     Rectangle TabRect(int i)
     {
         int p = PinnedCount();
-        if (i < p) return new Rectangle(Sc(8) + i * PinW, Sc(7), PinW, Height - Sc(7));
-        return new Rectangle((int)TabLeft(i), Sc(7), (int)(CurWidth() * Tabs[i].Grow), Height - Sc(7));
+        if (i < p) return new Rectangle(Sc(8) + i * PinW, Sc(6), PinW, Height - Sc(6));
+        return new Rectangle((int)TabLeft(i), Sc(6), (int)(CurWidth() * Tabs[i].Grow), Height - Sc(6));
     }
 
     // ---------- Défilement ----------
@@ -1100,6 +1222,8 @@ partial class TabStrip : Control
 
     bool HasClose(int i) => !Tabs[i].Pinned && (i == Selected || i == hover);
     Rectangle CloseRect(Rectangle r) { int s = Sc(20); return new Rectangle(r.Right - s - Sc(8), r.Top + (r.Height - s) / 2, s, s); }
+    /// Pastille dessinée dans la cellule de l'onglet (Chronographe : onglets flottants, rayon 8).
+    RectangleF PillOf(Rectangle r) => new(r.X + Sc(2), r.Y + Sc(1), r.Width - Sc(4), r.Height - Sc(6));
     /// Le haut-parleur se place juste avant la croix (ou au bord si la croix est masquée).
     Rectangle AudioRect(int i, Rectangle r)
     {
@@ -1114,7 +1238,7 @@ partial class TabStrip : Control
         int x = (int)Math.Min(TabLeft(Tabs.Count) + Sc(6), ButtonsLeft);
         return new Rectangle(x, Sc(7) + (Height - Sc(7) - s) / 2, s, s);
     }
-    Rectangle ListRect() { var p = PlusRect(); return new Rectangle(p.Right + Sc(2), p.Top, p.Width, p.Height); }
+    Rectangle ListRect() { var p = PlusRect(); return new Rectangle(p.Right + Sc(2), p.Top, ListW, p.Height); }
     bool InView(Point p) => p.X >= ViewLeft && p.X < ViewRight;
     int Hit(Point p)
     {
@@ -1131,14 +1255,15 @@ partial class TabStrip : Control
     protected override void OnPaint(PaintEventArgs e)
     {
         var g = e.Graphics;
-        g.Clear(Theme.Strip);
-        using (var hl = new Pen(Theme.Hairline)) g.DrawLine(hl, 0, Height - 1, Width, Height - 1); // filet 1 px (Chronographe)
+        g.Clear(Theme.Deep);
         g.SmoothingMode = SmoothingMode.AntiAlias;
         int isz = Sc(16);
         if (scrollTarget > MaxScroll() + .5f) { ClampTarget(); anim.Start(); } // onglets fermés ou épinglés : la barre revient en place
         int pc = PinnedCount();
         var view = new Rectangle(ViewLeft, 0, ViewW, Height);
         const TextFormatFlags cf = G.Center | TextFormatFlags.PreserveGraphicsClipping; // le texte respecte la zone qui défile
+        using (var bl = new Pen(Theme.Hairline)) g.DrawLine(bl, 0, Height - 1, Width, Height - 1); // bord de la bande ; la porte le coupe
+        DrawDoor(g, view);
 
         for (int i = 0; i < Tabs.Count; i++)
         {
@@ -1154,41 +1279,48 @@ partial class TabStrip : Control
                 g.SetClip(clip);
             }
 
-            if (sel || hov)
+            var pill = PillOf(r);
+            if (hov && !sel)
             {
-                using var p = G.TopRound(new RectangleF(r.X, r.Y, r.Width, r.Height + 2), Sc(7));
-                var fill = sel ? Theme.Bar : G.Mix(Theme.Strip, Theme.Bar, .55f);
-                if (t.Private) fill = sel ? G.Mix(Theme.Bar, Theme.AccentSoft, .6f) : G.Mix(fill, Theme.AccentSoft, .5f);
-                using var b = new SolidBrush(fill);
-                g.FillPath(b, p);
-                if (sel)
-                {
-                    // filet 1 px autour de l'onglet actif, ouvert vers la page (grammaire Chronographe), puis trait d'accent
-                    using (var hp = G.TopRound(new RectangleF(r.X + .5f, r.Y + .5f, r.Width - 1, r.Height + 2), Sc(7)))
-                    using (var pen = new Pen(Theme.Hairline)) g.DrawPath(pen, hp);
-                    using var ab = new SolidBrush(t.Private ? Theme.Sub : Theme.Accent);
-                    using var ap = G.Round(new RectangleF(r.X + Sc(10), r.Y + 1, r.Width - Sc(20), Sc(2)), Sc(1));
-                    g.FillPath(ab, ap);
-                }
+                // survol d'un onglet de la bande : pastille discrète (l'onglet actif, lui, est la porte dessinée plus haut)
+                var fill = G.Mix(Theme.Deep, Theme.Bar, .55f);
+                if (t.Private) fill = G.Mix(fill, Theme.AccentSoft, .5f);
+                using var b = new SolidBrush(G.Mix(Theme.Deep, fill, hoverK));
+                using var pp = G.Round(pill, Sc(8));
+                g.FillPath(b, pp);
             }
-            else if (i + 1 < Tabs.Count && i + 1 != Selected && i + 1 != hover)
+            else if (i + 1 < Tabs.Count && i + 1 != Selected && i + 1 != hover && !(t.Pinned && !Tabs[i + 1].Pinned))
             {
                 using var pen = new Pen(Theme.Hairline);
-                g.DrawLine(pen, r.Right, r.Top + Sc(10), r.Right, r.Bottom - Sc(10));
+                int cy0 = r.Top + r.Height / 2;
+                g.DrawLine(pen, r.Right, cy0 - Sc(7), r.Right, cy0 + Sc(7));
+            }
+            if (t.Pinned && i + 1 < Tabs.Count && !Tabs[i + 1].Pinned)
+            {
+                using var pen = new Pen(Theme.Hairline); // fin des épinglés
+                int cy0 = r.Top + r.Height / 2;
+                g.DrawLine(pen, r.Right, cy0 - Sc(7), r.Right, cy0 + Sc(7));
             }
 
             int x = t.Pinned ? r.X + (r.Width - isz) / 2 : r.X + Sc(12), cy = r.Top + r.Height / 2;
             var ir = new Rectangle(x, cy - isz / 2, isz, isz);
             if (t.Loading)
             {
-                using var pen = new Pen(Theme.Accent, Math.Max(2, Sc(2))) { StartCap = LineCap.Round, EndCap = LineCap.Round };
-                g.DrawArc(pen, Rectangle.Inflate(ir, -1, -1), SpinAngle, 270);
+                // petit cadran : un cercle de filet et une aiguille d'accent qui fait le tour
+                var dial = Rectangle.Inflate(ir, -1, -1);
+                using (var dp = new Pen(RecueilGlyphe(G.Mix(Theme.Deep, Theme.Sub, .5f), sel))) g.DrawEllipse(dp, dial);
+                float cxd = dial.X + dial.Width / 2f, cyd = dial.Y + dial.Height / 2f, len = dial.Width / 2f - Sc(1);
+                double ang = (SpinAngle - 90) * Math.PI / 180;
+                using var np = new Pen(RecueilGlyphe(Theme.Accent, sel), Math.Max(1.5f, Sc(2) * .75f)) { StartCap = LineCap.Round, EndCap = LineCap.Round };
+                g.DrawLine(np, cxd, cyd, cxd + (float)Math.Cos(ang) * len, cyd + (float)Math.Sin(ang) * len);
+                using var cb = new SolidBrush(RecueilGlyphe(Theme.Accent, sel));
+                g.FillEllipse(cb, cxd - Sc(1), cyd - Sc(1), Sc(2), Sc(2));
             }
-            else if (t.Private) TextRenderer.DrawText(g, Glyphs.Private, icons, ir, Theme.Text, cf);
-            else if (t.IsHome) TextRenderer.DrawText(g, Glyphs.Home, icons, ir, Theme.Sub, cf);
-            else if (t.LocalGlyph != null) TextRenderer.DrawText(g, t.LocalGlyph, icons, ir, sel ? Theme.Text : Theme.Sub, cf);
-            else if (t.Icon != null) { g.InterpolationMode = InterpolationMode.HighQualityBicubic; g.DrawImage(t.Icon, ir); }
-            else TextRenderer.DrawText(g, Glyphs.Globe, icons, ir, Theme.Sub, cf);
+            else if (t.Private) TextRenderer.DrawText(g, Glyphs.Private, icons, ir, RecueilGlyphe(Theme.Text, sel), cf); // Jury J1 : toutes les icônes à 50 % pendant le recueil
+            else if (t.IsHome) TextRenderer.DrawText(g, Glyphs.Home, icons, ir, RecueilGlyphe(Theme.Sub, sel), cf);
+            else if (t.LocalGlyph != null) TextRenderer.DrawText(g, t.LocalGlyph, icons, ir, RecueilGlyphe(sel ? Theme.Text : Theme.Sub, sel), cf); // Perf P3
+            else if (t.Icon != null) { g.InterpolationMode = InterpolationMode.HighQualityBicubic; RecueilIcone(g, t.Icon, ir); } // Perf P3 : icône à 50 % pendant le recueil
+            else TextRenderer.DrawText(g, Glyphs.Globe, icons, ir, RecueilGlyphe(Theme.Sub, sel), cf);
             if (t.Lazy && !sel)
             {
                 // onglet restauré pas encore chargé : petit point discret
@@ -1212,50 +1344,250 @@ partial class TabStrip : Control
             if (audio)
             {
                 var ar = AudioRect(i, r);
-                if (hov && hoverAudio) { using var hb = new SolidBrush(Theme.Hover); g.FillEllipse(hb, ar); }
-                TextRenderer.DrawText(g, t.Muted ? Glyphs.Mute : Glyphs.Volume, icons, ar, t.Muted ? Theme.Sub : Theme.Text, cf);
+                if (hov && hoverAudio) { using var hb = new SolidBrush(Theme.Hover); using var hp = G.Round(ar, Sc(6)); g.FillPath(hb, hp); }
+                DrawAudio(g, ar, t.Muted);
                 textRight = ar.Left - Sc(4);
             }
             int tx = ir.Right + Sc(8);
             var textRect = new Rectangle(tx, r.Top, Math.Max(0, textRight - tx), r.Height);
-            TextRenderer.DrawText(g, t.Title, Font, textRect, sel ? Theme.Text : t.Lazy ? G.Mix(Theme.Sub, Theme.Strip, .4f) : Theme.Sub, // onglet libéré : titre estompé
+            TextRenderer.DrawText(g, t.Title, sel ? SemiFont : Font, textRect, RecueilTexte(sel || hov ? Theme.Text : Theme.Sub), // Perf P3 : Sub pendant le recueil ; onglet libéré : marqué par son point, titre lisible
                 TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix |
                 TextFormatFlags.SingleLine | TextFormatFlags.NoPadding | TextFormatFlags.PreserveGraphicsClipping);
 
             if (sel || hov)
             {
-                if (hov && hoverClose) { using var hb = new SolidBrush(Theme.Hover); g.FillEllipse(hb, cr); }
-                TextRenderer.DrawText(g, Glyphs.Close, icons, cr, Theme.Text, cf);
+                if (hov && hoverClose) { using var hb = new SolidBrush(Theme.Hover); using var hp = G.Round(cr, Sc(6)); g.FillPath(hb, hp); }
+                TextRenderer.DrawText(g, Glyphs.Close, icons, cr, RecueilTexte(Theme.Text), cf); // Jury J1 : la croix s'atténue avec la tête
             }
         }
 
         g.ResetClip();
+        DrawNeedle(g, view, pc);
         PaintExtra?.Invoke(g); // repères dessinés par la fenêtre (vue partagée)
         // Bords qui débordent : fondu discret + petite flèche
         if (LeftArrowShown) DrawArrow(g, LeftArrow(), true, hoverLeft);
         if (RightArrowShown) DrawArrow(g, RightArrow(), false, hoverRight);
 
         var pr = PlusRect();
-        if (hoverPlus) { using var hb = new SolidBrush(G.Mix(Theme.Strip, Theme.Bar, .6f)); g.FillEllipse(hb, pr); }
-        TextRenderer.DrawText(g, Glyphs.Add, icons, pr, Theme.Text, G.Center);
+        if (hoverPlus) { using var hb = new SolidBrush(Theme.Hover); using var hp = G.Round(pr, Sc(8)); g.FillPath(hb, hp); }
+        TextRenderer.DrawText(g, Glyphs.Add, icons, pr, hoverPlus ? Theme.Text : Theme.Sub, G.Center);
         var lr = ListRect();
-        if (hoverList) { using var hb = new SolidBrush(G.Mix(Theme.Strip, Theme.Bar, .6f)); g.FillEllipse(hb, lr); }
-        TextRenderer.DrawText(g, "", icons, lr, hoverList ? Theme.Text : Theme.Sub, G.Center); // chevron vers le bas : liste des onglets
+        if (hoverList) { using var hb = new SolidBrush(Theme.Hover); using var hp = G.Round(lr, Sc(8)); g.FillPath(hb, hp); }
+        var lc = hoverList ? Theme.Text : Theme.Sub;
+        if (Tabs.Count >= 2)
+        {
+            // puce à filet : le nombre ne flotte plus à côté du +
+            using (var lp = G.Round(new RectangleF(lr.X + .5f, lr.Y + Sc(3) + .5f, lr.Width - 1, lr.Height - Sc(6) - 1), Sc(6)))
+            using (var lpen = new Pen(Theme.Hairline)) g.DrawPath(lpen, lp);
+            // « 12 ⌄ » : le nombre d'onglets ouverts, en chiffres Mono, puis le chevron
+            var num = Tabs.Count > 99 ? "99+" : Tabs.Count.ToString();
+            var nr = new Rectangle(lr.X + Sc(4), lr.Y, lr.Width - Sc(20), lr.Height);
+            TextRenderer.DrawText(g, num, MonoFont, nr, lc, G.Center);
+            TextRenderer.DrawText(g, "", icons, new Rectangle(lr.Right - Sc(18), lr.Y, Sc(14), lr.Height), lc, G.Center);
+        }
+        else TextRenderer.DrawText(g, "", icons, lr, lc, G.Center); // chevron vers le bas : liste des onglets
     }
+
+    // ---------- Aiguille (Chronographe) ----------
+    // Un trait d'accent de 2 px sous l'onglet actif. Il glisse d'un onglet à l'autre (220 ms, léger dépassement)
+    // et, au démarrage, part du bord gauche pour « se mettre à l'heure ».
+    float needleFromX = -1, needleFromW, needleK = 1;
+
+    /// Courbe de l'aiguille : Anim.Needle (Perf P3, dépassement plafonné à 3 px).
+    long lastNeedleMove; // Perf P3 : changements en rafale (Ctrl+Tab maintenu)
+
+    (float X, float W) NeedleTarget(int pc)
+    {
+        if (selected < 0 || selected >= Tabs.Count) return (-1, 0);
+        var tr = TabRect(selected);
+        float dw = tr.Width - Sc(4);
+        float w = Tabs[selected].Pinned ? Sc(16) : Math.Max(Sc(12), dw - Sc(28));
+        return (tr.X + Sc(2) + (dw - w) / 2, w);
+    }
+
+    (float X, float W) NeedleNow()
+    {
+        var (tx, tw) = NeedleTarget(PinnedCount());
+        if (needleK >= 1 || needleFromX < 0 || tx < 0) return (tx, tw);
+        if (elastMs >= 0) return ElastiqueNow(tx, tw); // Jury J1 : retour de la prière, l'aiguille s'allonge (Features/Recueil.cs)
+        return (Anim.Lerp(needleFromX, tx, needleK), Math.Max(0, Anim.Lerp(needleFromW, tw, needleK)));
+    }
+
+    // ---------- La porte (v5.0.3) ----------
+    // L'onglet actif est taillé dans la barre d'outils : même couleur, coins du haut arrondis, petits pieds concaves en bas.
+    // Il glisse d'un onglet à l'autre avec l'aiguille (même courbe, léger dépassement).
+    float doorFromX = -1, doorFromW;
+    (float X, float W) DoorTarget()
+    {
+        if (selected < 0 || selected >= Tabs.Count) return (-1, 0);
+        var r = TabRect(selected);
+        return (r.X + Sc(2), r.Width - Sc(4));
+    }
+    (float X, float W) DoorNow()
+    {
+        var (tx, tw) = DoorTarget();
+        if (needleK >= 1 || doorFromX < 0 || tx < 0) return (tx, tw);
+        return (Anim.Lerp(doorFromX, tx, needleK), Math.Max(0, Anim.Lerp(doorFromW, tw, needleK)));
+    }
+    public RectangleF DoorBounds { get { var (x, w) = DoorNow(); return new RectangleF(x, Sc(6), w, Height - Sc(6)); } }
+
+    void DrawDoor(Graphics g, Rectangle view)
+    {
+        if (selected < 0 || selected >= Tabs.Count) return;
+        var (x, w) = DoorNow();
+        if (x < 0 || w < Sc(4)) return;
+        var t = Tabs[selected];
+        if (!t.Pinned) g.SetClip(Rectangle.FromLTRB(view.Left - Sc(8), 0, view.Right + Sc(8), Height));
+        float top = Sc(6), bot = Height, rr = Math.Min(Sc(10), w / 2f), f = Sc(8);
+        var (fillPath, edge) = DoorPaths(); // Jury J1 : tracés gardés, refaits sur place (aucune allocation à chaque image)
+        foreach (var gp in doorBoth)
+        {
+            gp.Reset();
+            gp.AddArc(x - 2 * f, bot - 2 * f, 2 * f, 2 * f, 90, -90);
+            gp.AddLine(x, bot - f, x, top + rr);
+            gp.AddArc(x, top, 2 * rr, 2 * rr, 180, 90);
+            gp.AddArc(x + w - 2 * rr, top, 2 * rr, 2 * rr, 270, 90);
+            gp.AddLine(x + w, top + rr, x + w, bot - f);
+            gp.AddArc(x + w, bot - 2 * f, 2 * f, 2 * f, 180, -90);
+        }
+        fillPath.CloseFigure();
+        var fill = t.Private ? G.Mix(Theme.Bar, Theme.AccentSoft, .6f) : Theme.Bar;
+        g.FillPath(J1Brush(fill), fillPath);
+        g.DrawPath(J1Pen(Theme.Hairline), edge); // filet sur le haut et les côtés, jamais en bas : la porte s'ouvre sur la barre
+        g.ResetClip();
+    }
+
+    /// Reflet qui parcourt l'aiguille quand la page de l'onglet actif a fini de charger (360 ms).
+    float sheenK = -1;
+    public void Sheen()
+    {
+        if (!Anim.On) return;
+        Anim.Run(360, k => { sheenK = k; InvalidateNeedle(); }, () => { sheenK = -1; InvalidateNeedle(); }, Anim.InOutCubic, key: (this, "sheen"));
+    }
+    /// Le chargement de l'onglet actif avance : seule la bande de l'aiguille est redessinée.
+    public void InvalidateNeedle() => Invalidate(new Rectangle(0, 0, Width, Sc(14)));
+
+    void StartNeedle()
+    {
+        var (dx, dw) = DoorNow();
+        doorFromX = dx; doorFromW = dw;
+        var (x, w) = NeedleNow();
+        if (x < 0) return;
+        needleFromX = x; needleFromW = w;
+        // Perf P3 : Ctrl+Tab répété (moins de 150 ms depuis le dernier changement) = saut sec ; sinon 160–260 ms selon la distance,
+        // dépassement plafonné à 3 px (Anim.Needle)
+        long nowMs = Environment.TickCount64;
+        bool rafale = nowMs - lastNeedleMove < 150;
+        lastNeedleMove = nowMs;
+        var (tx, tw) = NeedleTarget(PinnedCount());
+        elastMs = -1; // Jury J1 : un changement d'onglet reprend l'aiguille élastique là où elle est
+        float dist = tx + tw / 2 - (x + w / 2);
+        if (rafale) { Anim.Run(0, null, key: (this, "needle")); needleK = 1; Invalidate(); return; }
+        Anim.Run(Courbes.DureeAiguille(dist), k => { needleK = k; Invalidate(); }, () => { needleK = 1; Invalidate(); }, k => Anim.Needle(k, dist), key: (this, "needle"));
+    }
+
+    /// Démarrage : l'aiguille part du bord gauche, sans largeur, et se pose sous l'onglet actif.
+    public void Wind() => Wind(Sc(8), 0, true);
+    /// Perf P3 · reprise après la prière : l'aiguille repart d'un point de la bande (au-dessus de la pastille) et se pose
+    /// sur la porte de l'onglet actif ; la porte, elle, reste où elle est.
+    public void Wind(float fromX, float fromW) => Wind(fromX, fromW, false);
+    void Wind(float fromX, float fromW, bool door)
+    {
+        if (door) { doorFromX = Sc(8); doorFromW = 0; }
+        else { var (dx, dw) = DoorNow(); doorFromX = dx; doorFromW = dw; }
+        needleFromX = fromX; needleFromW = fromW;
+        elastMs = -1; // Jury J1
+        Anim.Run(300, k => { needleK = k; Invalidate(); }, () => { needleK = 1; Invalidate(); }, Anim.OutCubic, delay: door ? 120 : 0, key: (this, "needle")); // Perf P3 : 300 ms, OutCubic, sans dépassement
+    }
+    public bool NeedleSettled => needleK >= 1;
+    public RectangleF NeedleBounds { get { var (x, w) = NeedleNow(); return new RectangleF(x, Sc(6), w, Math.Max(3, Sc(3))); } }
+
+    void DrawNeedle(Graphics g, Rectangle view, int pc)
+    {
+        if (RecueilPeint(g, view)) return; // Perf P3 : l'aiguille est partie vers la prière (Features/Recueil.cs)
+        if (selected < 0 || selected >= Tabs.Count) return;
+        var (x, w) = NeedleNow();
+        if (x < 0 || w <= 0) return;
+        var t = Tabs[selected];
+        if (!t.Pinned) g.SetClip(Rectangle.FromLTRB(view.Left, 0, view.Right, Height)); // ni sur les épinglés, ni sous le bouton +
+        // l'aiguille tient le haut de la porte : 3 px, bouts ronds
+        int h = Math.Max(3, Sc(3));
+        var r = new RectangleF(x, Sc(6), w, h);
+        var col = t.Private ? Theme.Sub : Theme.Accent;
+        if (needleK < 1 && Anim.On)
+        {
+            // en route : halo doux autour de l'aiguille
+            g.FillPath(J1Brush(Color.FromArgb(64, col)), G.Round(HaloPath, RectangleF.Inflate(r, Sc(3), Sc(2)), h)); // Jury J1 : tracé et pinceau gardés
+        }
+        var p = G.Round(NeedlePath, r, h / 2f);
+        bool loading = t.ProgressAlpha > 0 && t.Progress > 0 && t.Progress < 1;
+        if (loading)
+        {
+            // la page charge : l'aiguille se remplit comme une trotteuse (rail à 30 %, partie faite pleine)
+            using (var tb = new SolidBrush(Color.FromArgb(77, col))) g.FillPath(tb, p);
+            var done = new RectangleF(r.X, r.Y, Math.Max(h, r.Width * t.Progress), h);
+            using var dp = G.Round(done, h / 2f);
+            using var db = new SolidBrush(col);
+            g.FillPath(db, dp);
+        }
+        else g.FillPath(J1Brush(col), p);
+        if (sheenK >= 0)
+        {
+            // page chargée : un reflet clair parcourt l'aiguille
+            float sw = Sc(24), sx = r.X - sw + (r.Width + sw) * sheenK;
+            var old = g.Clip;
+            g.SetClip(p, CombineMode.Intersect);
+            using var lg = new LinearGradientBrush(new RectangleF(sx, r.Y, sw, h), Color.FromArgb(0, 255, 255, 255), Color.FromArgb(0, 255, 255, 255), 0f);
+            lg.InterpolationColors = new ColorBlend { Colors = new[] { Color.FromArgb(0, 255, 255, 255), Color.FromArgb(150, 255, 255, 255), Color.FromArgb(0, 255, 255, 255) }, Positions = new[] { 0f, .5f, 1f } };
+            g.FillRectangle(lg, sx, r.Y, sw, h);
+            g.Clip = old;
+        }
+        g.ResetClip();
+    }
+
+    /// Onglet qui joue du son : trois petites barres fixes (pas d'animation) ; son coupé : barres grises barrées.
+    void DrawAudio(Graphics g, Rectangle ar, bool muted)
+    {
+        int bw = Math.Max(2, Sc(2)), gap = Sc(2);
+        int[] hs = { Sc(6), Sc(10), Sc(7) };
+        int total = bw * 3 + gap * 2, x0 = ar.X + (ar.Width - total) / 2, cy = ar.Y + ar.Height / 2;
+        using var b = new SolidBrush(muted ? Theme.Sub : Theme.Accent);
+        for (int k = 0; k < 3; k++)
+        {
+            var br = new RectangleF(x0 + k * (bw + gap), cy - hs[k] / 2f, bw, hs[k]);
+            using var bp = G.Round(br, 1);
+            g.FillPath(b, bp);
+        }
+        if (muted)
+        {
+            using var pen = new Pen(Theme.Sub, Math.Max(1, Sc(1)));
+            g.DrawLine(pen, x0 - Sc(2), cy + Sc(6), x0 + total + Sc(2), cy - Sc(6));
+        }
+    }
+
+    Font semiFont, monoFont;
+    Font SemiFont => semiFont ??= Polices.Ui(Font.SizeInPoints, semi: true);
+    Font MonoFont => monoFont ??= Polices.Mono(8.5f);
+    protected override void OnFontChanged(EventArgs e) { base.OnFontChanged(e); semiFont?.Dispose(); semiFont = null; monoFont?.Dispose(); monoFont = null; }
+    protected override void OnDpiChangedAfterParent(EventArgs e) { base.OnDpiChangedAfterParent(e); semiFont = null; monoFont = null; Invalidate(); }
+
+    // survol d'un onglet : la pastille apparaît en fondu (120 ms)
+    float hoverK = 1;
+    void FadeHoverIn() => Anim.Run(120, k => { hoverK = k; Invalidate(); }, null, Anim.Linear, key: (this, "tabhov"));
 
     void DrawArrow(Graphics g, Rectangle a, bool left, bool hot)
     {
         // sous la flèche : fond plein ; puis fondu vers les onglets
         int fade = Sc(28);
-        using (var sb = new SolidBrush(Theme.Strip)) g.FillRectangle(sb, a.Left, 0, a.Width, Height);
+        using (var sb = new SolidBrush(Theme.Deep)) g.FillRectangle(sb, a.Left, 0, a.Width, Height);
         var fr = left ? new Rectangle(a.Right, 0, fade, Height) : new Rectangle(a.Left - fade, 0, fade, Height);
-        var solid = Theme.Strip; var clear = Color.FromArgb(0, Theme.Strip);
+        var solid = Theme.Deep; var clear = Color.FromArgb(0, Theme.Deep);
         using (var lg = left ? new LinearGradientBrush(new Point(fr.Left - 1, 0), new Point(fr.Right + 1, 0), solid, clear)
                              : new LinearGradientBrush(new Point(fr.Left - 1, 0), new Point(fr.Right + 1, 0), clear, solid))
             g.FillRectangle(lg, fr);
         int s = Sc(22);
         var c = new Rectangle(a.Left + (a.Width - s) / 2, a.Top + (a.Height - s) / 2, s, s);
-        if (hot) { using var hb = new SolidBrush(G.Mix(Theme.Strip, Theme.Bar, .7f)); g.FillEllipse(hb, c); }
+        if (hot) { using var hb = new SolidBrush(G.Mix(Theme.Deep, Theme.Bar, .7f)); g.FillEllipse(hb, c); }
         TextRenderer.DrawText(g, left ? "" : "", icons, c, hot ? Theme.Accent : Theme.Text, G.Center);
     }
 
@@ -1308,6 +1640,7 @@ partial class TabStrip : Control
         {
             bool tipChange = h != hover || hp != hoverPlus || ha != hoverAudio || hl != hoverList;
             if (h != hover) HoverTab?.Invoke(h);
+            if (h != hover && h >= 0 && h != Selected) FadeHoverIn();
             hover = h; hoverClose = hc; hoverPlus = hp; hoverAudio = ha; hoverList = hl; hoverLeft = hal; hoverRight = har;
             Invalidate();
             if (tipChange) // le titre complet est dans la carte d'aperçu : pas de bulle en double
@@ -1381,6 +1714,8 @@ class FavBar : Control
     public event Action<string, bool> Open;          // adresse, nouvel onglet ?
     public event Action<int, Point> ItemMenu;
     public event Action<int, Point> Overflow;        // premier favori masqué, position
+    /// Dessin en plus par la fenêtre : filet du bas de la tête et trotteuse de chargement.
+    public event Action<Graphics> PaintExtra;
 
     readonly Font icons;
     readonly ToolTip tip = new();
@@ -1420,19 +1755,20 @@ class FavBar : Control
     {
         Relayout();
         var g = e.Graphics;
-        g.Clear(Theme.Bar);
+        g.Clear(Theme.Bar); // v5.0.3 : la barre des favoris prolonge la barre d'outils (même niveau que l'onglet actif)
         g.SmoothingMode = SmoothingMode.AntiAlias;
-        using (var p = new Pen(Theme.Hairline)) g.DrawLine(p, 0, Height - 1, Width, Height - 1);
+        PaintExtra?.Invoke(g);
         if (Items.Count == 0)
         {
-            TextRenderer.DrawText(g, "Ajoute tes sites préférés ici avec l'étoile ☆ de la barre d'adresse (Ctrl+D)", Font,
-                new Rectangle(Sc(12), 0, Width - Sc(24), Height), Theme.Sub, TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix);
+            TextRenderer.DrawText(g, "Ajoute tes sites préférés ici : étoile de la barre d’adresse ou Ctrl+D", Font,
+                new Rectangle(Sc(12), 0, Width - Sc(24), Height - 1), Theme.Sub, TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix);
             return;
         }
         int isz = Sc(16);
         foreach (var (r, i) in slots)
         {
             if (i == hover) { using var p = G.Round(r, Sc(6)); using var b = new SolidBrush(Theme.Hover); g.FillPath(b, p); }
+            var label = i == hover ? Theme.Text : Theme.Sub;
             var ir = new Rectangle(r.X + Sc(8), r.Y + (r.Height - isz) / 2, isz, isz);
             var img = IconFor?.Invoke(Items[i].Url);
             if (img != null) { g.InterpolationMode = InterpolationMode.HighQualityBicubic; g.DrawImage(img, ir); }
@@ -1445,7 +1781,7 @@ class FavBar : Control
                 TextRenderer.DrawText(g, letter, f, ir, Theme.Text, G.Center);
             }
             var tr = new Rectangle(ir.Right + Sc(6), r.Y, r.Right - Sc(10) - ir.Right - Sc(6), r.Height);
-            TextRenderer.DrawText(g, Items[i].Title, Font, tr, Theme.Text,
+            TextRenderer.DrawText(g, Items[i].Title, Font, tr, label,
                 TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix | TextFormatFlags.SingleLine);
         }
         if (!moreRect.IsEmpty)
@@ -1488,10 +1824,11 @@ class FavBar : Control
 class AddressBox : Panel
 {
     public readonly TextBox Box = new() { BorderStyle = BorderStyle.None };
-    public readonly IconButton Star, Shield;
+    public readonly IconButton Star, Shield, Qr; // Zaki A : Qr = « Continuer sur le téléphone » (Features/Qr.cs)
     readonly Font badgeFont;
     string badge = Glyphs.Search;
     Theme theme = Theme.Light;
+    public Theme Theme => theme;
 
     /// Icône à gauche (loupe, cadenas…), dessinée directement dans le champ pour ne jamais mordre sur l'arrondi.
     public string BadgeGlyph { get => badge; set { if (badge != value) { badge = value; Invalidate(); } } }
@@ -1508,11 +1845,17 @@ class AddressBox : Panel
         badgeFont = iconSmall;
         Star = new IconButton(Glyphs.Star, iconFont);
         Shield = new IconButton(Glyphs.Shield, iconSmall);
+        Qr = new IconButton("\uED14", iconSmall) { Visible = false, AccessibleName = "Continuer sur le téléphone" }; // Zaki A
         Controls.Add(Box);
         Controls.Add(Star);
         Controls.Add(Shield);
-        Box.GotFocus += (_, _) => Recolor();
-        Box.LostFocus += (_, _) => Recolor();
+        Controls.Add(Qr); // Zaki A
+        View = new UrlView(this) { Visible = false };
+        Controls.Add(View);
+        View.BringToFront();
+        Box.GotFocus += (_, _) => { FadeFocus(true); Recolor(); };
+        Box.LostFocus += (_, _) => { FadeFocus(false); Recolor(); };
+        Box.TextChanged += (_, _) => SyncView();
         Click += (_, _) => Box.Focus();
         Star.Resize += (_, _) => RoundRegion(Star);
     }
@@ -1539,9 +1882,44 @@ class AddressBox : Panel
         int bh = Box.PreferredHeight;
         int left = BadgeRect.Right + Sc(8);
         int right = Shield.Visible ? Shield.Left - Sc(4) : Star.Visible ? Star.Left - Sc(4) : Width - h / 2;
+        if (Qr.Visible) { Qr.SetBounds(right + Sc(4) - Sc(2) - s, (h - s) / 2, s, s); right = Qr.Left - Sc(4); } // Zaki A : icône QR à gauche du bouclier
         if (extra is { Visible: true }) { int eh = h - Sc(12); extra.SetBounds(right - extra.Width, (h - eh) / 2, extra.Width, eh); right = extra.Left - Sc(6); }
         Box.SetBounds(left, (h - bh) / 2, Math.Max(10, right - left), bh);
+        View?.SetBounds(left - Sc(2), Sc(4), Math.Max(10, right - left + Sc(2)), h - Sc(8)); // null pendant la construction
     }
+
+    // ---------- Adresse lisible (v5.0.3) ----------
+    // Hors saisie, le champ montre l'hôte en semi-gras et le chemin en gris, avec une puce d'état
+    // (« LiteBrowser », « Non sécurisé »…). La vraie zone de saisie reste dessous, avec le même texte : elle revient au clic.
+    public readonly UrlView View;
+    public string Host = "", Rest = "", Chip;
+    public bool ChipWarn;
+    string shownFor;
+
+    /// Ce que montre le champ quand on ne tape pas. host vide : le texte brut du champ (ou l'aide) reste affiché.
+    public void ShowUrl(string boxText, string host, string rest, string chip, bool warn)
+    {
+        shownFor = boxText; Host = host ?? ""; Rest = rest ?? ""; Chip = chip; ChipWarn = warn;
+        AccessibleName = boxText;
+        View.AccessibleName = string.IsNullOrEmpty(boxText) ? "Adresse" : "Adresse : " + boxText;
+        SyncView();
+        View.Invalidate();
+    }
+
+    void SyncView()
+    {
+        if (View == null) return;
+        bool show = !Box.Focused && (Host.Length > 0 || Chip != null) && Box.Text == shownFor;
+        if (View.Visible != show) View.Visible = show;
+    }
+
+    float focusK;
+    void FadeFocus(bool on)
+    {
+        float from = focusK;
+        Anim.Run(on ? 140 : 100, k => { focusK = Anim.Lerp(from, on ? 1 : 0, k); Invalidate(); }, null, on ? Anim.OutCubic : (Func<float, float>)(k => k * k * k), key: (this, "focus"));
+    }
+    public float FocusAmount => focusK;
 
     protected override void OnPaint(PaintEventArgs e)
     {
@@ -1549,12 +1927,20 @@ class AddressBox : Panel
         g.SmoothingMode = SmoothingMode.AntiAlias;
         g.Clear(BackColor);
         bool f = Box.Focused;
-        float inset = f ? Sc(1) : 0.5f;
-        var r = new RectangleF(inset, inset, Width - 1 - inset * 2, Height - 1 - inset * 2);
-        using var p = G.Round(r, Sc(8));
-        using (var b = new SolidBrush(f ? theme.Bar : theme.Field)) g.FillPath(b, p);
-        // champ actif : anneau d'accent net (focus bien visible), sinon filet 1 px
-        using (var pen = new Pen(f ? theme.Accent : theme.FieldBorder, f ? Math.Max(1.5f, Sc(2) * .75f) : 1)) g.DrawPath(pen, p);
+        float k = f ? Math.Max(focusK, Anim.On ? focusK : 1) : focusK;
+        // halo de 3 px autour du champ actif (en fondu), puis le champ, rayon 10
+        float hi = Sc(2);
+        var r = new RectangleF(hi + .5f, hi + .5f, Width - 1 - hi * 2, Height - 1 - hi * 2);
+        if (k > 0.01f)
+        {
+            using var hp = G.Round(new RectangleF(1.5f, 1.5f, Width - 4, Height - 4), Sc(12));
+            using var hpen = new Pen(Color.FromArgb((int)(255 * Math.Clamp(k, 0, 1)), theme.AccentSoft), Sc(3));
+            g.DrawPath(hpen, hp);
+        }
+        using var p = G.Round(r, Sc(10));
+        using (var b = new SolidBrush(theme.Field)) g.FillPath(b, p);
+        // champ actif : bord d'accent net (focus bien visible), sinon filet 1 px
+        using (var pen = new Pen(G.Mix(theme.FieldBorder, theme.Accent, Math.Clamp(k, 0, 1)), f ? Math.Max(1.5f, Sc(2) * .75f) : 1)) g.DrawPath(pen, p);
         TextRenderer.DrawText(g, badge, badgeFont, BadgeRect, theme.Sub, G.Center);
     }
 
@@ -1566,20 +1952,87 @@ class AddressBox : Panel
         BackColor = parentBack;
         Star.Theme = t;
         Shield.Theme = t;
+        Qr.Theme = t; // Zaki A
         Recolor();
     }
 
     void Recolor()
     {
-        var fill = Box.Focused ? theme.Bar : theme.Field;
+        var fill = theme.Field; // champ en creux, plus sombre que la barre
         Box.BackColor = fill;
         Box.ForeColor = theme.Text;
         Star.BackColor = fill;
         Shield.BackColor = fill;
+        Qr.BackColor = fill; // Zaki A
+        View.BackColor = fill;
+        SyncView();
         Invalidate();
+        View.Invalidate();
         Star.Invalidate();
         Shield.Invalidate();
+        Qr.Invalidate(); // Zaki A
         extra?.Invalidate();
+    }
+}
+
+/// L'adresse en clair dans le champ : puce d'état, hôte en semi-gras, chemin en gris ; un clic rend la main à la saisie.
+sealed class UrlView : Control
+{
+    readonly AddressBox owner;
+    Font semi, chipFont;
+    public UrlView(AddressBox owner)
+    {
+        this.owner = owner;
+        AccessibleRole = AccessibleRole.Text; // le lecteur d'écran lit l'adresse complète, pas un bloc vide
+        AccessibleName = "Adresse";
+        Cursor = Cursors.IBeam;
+        SetStyle(ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer | ControlStyles.UserPaint | ControlStyles.ResizeRedraw, true);
+        SetStyle(ControlStyles.Selectable, false);
+    }
+    int Sc(int v) => LogicalToDeviceUnits(v);
+    // changement d'écran (125 / 150 %) : hôte en semi-gras et puce refaits à la bonne taille
+    protected override void OnDpiChangedAfterParent(EventArgs e) { base.OnDpiChangedAfterParent(e); semi?.Dispose(); semi = null; chipFont?.Dispose(); chipFont = null; Invalidate(); }
+    protected override void OnFontChanged(EventArgs e) { base.OnFontChanged(e); semi?.Dispose(); semi = null; Invalidate(); }
+    protected override void OnMouseDown(MouseEventArgs e)
+    {
+        base.OnMouseDown(e);
+        Capture = false;
+        Visible = false;
+        owner.Box.Focus();
+        owner.Box.SelectAll();
+        // clic droit : le menu du champ (Copier, Coller et aller…) s'ouvre comme avant
+        if (e.Button == MouseButtons.Right && owner.Box.ContextMenuStrip is ContextMenuStrip cm)
+            cm.Show(owner.Box, owner.Box.PointToClient(PointToScreen(e.Location)));
+    }
+    protected override void OnPaint(PaintEventArgs e)
+    {
+        var g = e.Graphics;
+        g.Clear(BackColor);
+        g.SmoothingMode = SmoothingMode.AntiAlias;
+        var theme = owner.Theme;
+        var font = owner.Box.Font;
+        semi ??= Polices.Ui(font.SizeInPoints, semi: true);
+        chipFont ??= Polices.Ui(8.5f, semi: true);
+        const TextFormatFlags tf = TextFormatFlags.VerticalCenter | TextFormatFlags.NoPrefix | TextFormatFlags.SingleLine | TextFormatFlags.NoPadding;
+        int x = Sc(2);
+        if (owner.Chip != null)
+        {
+            var sz = TextRenderer.MeasureText(owner.Chip, chipFont, Size.Empty, TextFormatFlags.NoPadding);
+            int ch = Math.Min(Height, Sc(22)), cw = sz.Width + Sc(14);
+            var cr = new RectangleF(x, (Height - ch) / 2f, cw, ch);
+            var fg = owner.ChipWarn ? theme.Warn : theme.Accent;
+            var bg = owner.ChipWarn ? G.Mix(theme.Bar, theme.Warn, .15f) : theme.AccentSoft;
+            using (var cp = G.Round(cr, Sc(6))) using (var cb = new SolidBrush(bg)) g.FillPath(cb, cp);
+            TextRenderer.DrawText(g, owner.Chip, chipFont, Rectangle.Round(cr), fg, G.Center);
+            x += cw + Sc(8);
+        }
+        int room = Width - x - Sc(4);
+        if (room <= 0) return;
+        // l'hôte n'est jamais coupé : les points de suspension tombent sur le chemin
+        int hw = Math.Min(room, TextRenderer.MeasureText(g, owner.Host, semi, Size.Empty, TextFormatFlags.NoPrefix | TextFormatFlags.NoPadding).Width);
+        TextRenderer.DrawText(g, owner.Host, semi, new Rectangle(x, 0, hw + 1, Height), theme.Text, tf | TextFormatFlags.EndEllipsis);
+        if (owner.Rest.Length > 0 && room - hw > Sc(12))
+            TextRenderer.DrawText(g, owner.Rest, font, new Rectangle(x + hw, 0, room - hw, Height), theme.Sub, tf | TextFormatFlags.EndEllipsis);
     }
 }
 
@@ -1612,9 +2065,43 @@ class MenuRenderer : ToolStripProfessionalRenderer
     readonly Font icons;
     public MenuRenderer(Theme t, Font icons) : base(new MenuColors(t)) { this.t = t; this.icons = icons; RoundedEdges = false; }
 
+    static readonly HashSet<IntPtr> rounded = new();
+    static Font mono;
+
+    protected override void OnRenderToolStripBackground(ToolStripRenderEventArgs e)
+    {
+        // coins arrondis et ombre de Windows 11, une fois par menu (sous-menus compris)
+        if (e.ToolStrip is ToolStripDropDown d && d.IsHandleCreated && rounded.Add(d.Handle))
+        {
+            Dwm.Round(d.Handle);
+            d.HandleDestroyed += (_, _) => rounded.Remove(d.Handle);
+        }
+        base.OnRenderToolStripBackground(e);
+    }
+
+    protected override void OnRenderMenuItemBackground(ToolStripItemRenderEventArgs e)
+    {
+        if (!(e.Item.Selected && e.Item.Enabled) || e.Item.Owner is not ToolStripDropDown) { base.OnRenderMenuItemBackground(e); return; }
+        // survol : pastille arrondie insérée de 4 px et aiguille d'accent à gauche (même geste que l'onglet actif)
+        var g = e.Graphics;
+        g.SmoothingMode = SmoothingMode.AntiAlias;
+        int s4 = e.Item.Owner.LogicalToDeviceUnits(4);
+        var r = new RectangleF(s4, 1, e.Item.Width - s4 * 2, e.Item.Height - 2);
+        using (var p = G.Round(r, s4 * 1.5f)) using (var b = new SolidBrush(t.Hover)) g.FillPath(b, p);
+        int nh = Math.Min(e.Item.Height - 8, e.Item.Owner.LogicalToDeviceUnits(14)), nw = Math.Max(2, e.Item.Owner.LogicalToDeviceUnits(2));
+        using (var np = G.Round(new RectangleF(s4, (e.Item.Height - nh) / 2f, nw, nh), nw / 2f)) using (var nb = new SolidBrush(t.Accent)) g.FillPath(nb, np);
+    }
+
     protected override void OnRenderItemText(ToolStripItemTextRenderEventArgs e)
     {
         e.TextColor = e.Item.Enabled ? t.Text : G.Mix(t.Bar, t.Sub, .6f);
+        // raccourci clavier à droite : chiffres et touches en JetBrains Mono, gris
+        if (e.Item is ToolStripMenuItem mi && !string.IsNullOrEmpty(mi.ShortcutKeyDisplayString) && e.Text == mi.ShortcutKeyDisplayString)
+        {
+            mono ??= Polices.Mono(8.5f);
+            e.TextFont = mono;
+            e.TextColor = t.Sub;
+        }
         base.OnRenderItemText(e);
     }
     protected override void OnRenderArrow(ToolStripArrowRenderEventArgs e)
@@ -1639,7 +2126,7 @@ static class TextLens
     {
         var engine = Windows.Media.Ocr.OcrEngine.TryCreateFromUserProfileLanguages()
                      ?? Windows.Media.Ocr.OcrEngine.TryCreateFromLanguage(new Windows.Globalization.Language("fr-FR"));
-        if (engine == null) throw new InvalidOperationException("Aucune langue de reconnaissance de texte n'est installée dans Windows (Paramètres > Langue).");
+        if (engine == null) throw new InvalidOperationException("Aucune langue de reconnaissance de texte n’est installée dans Windows (Paramètres > Langue).");
         // petit texte (sous-titres, chat, crédits) : agrandi avant lecture, bien plus fiable
         double k = Math.Clamp(1400.0 / Math.Max(img.Width, img.Height), 1, 3);
         int max = (int)Windows.Media.Ocr.OcrEngine.MaxImageDimension;
@@ -1829,11 +2316,30 @@ sealed class DetachedWindow : Form
         reload = new IconButton(Glyphs.Refresh, iconFont) { Theme = theme };
         attach = new PillButton("Remettre dans LiteBrowser", new Font(textFont.FontFamily, 9f)) { Subtle = true, Theme = theme };
         address.Font = textFont; address.BackColor = theme.Field; address.ForeColor = theme.Text;
-        bar.BackColor = theme.Bar;
+        bar.BackColor = theme.Strip; // même tête que la fenêtre principale (Chronographe)
         bar.Height = LogicalToDeviceUnits(44);
         bar.Controls.AddRange(new Control[] { back, fwd, reload, address, attach });
         bar.Resize += (_, _) => LayoutBar();
-        bar.Paint += (_, e) => { using var pen = new Pen(theme.FieldBorder); e.Graphics.DrawLine(pen, 0, bar.Height - 1, bar.Width, bar.Height - 1); };
+        bar.Paint += (_, e) => { using var pen = new Pen(theme.Hairline); e.Graphics.DrawLine(pen, 0, bar.Height - 1, bar.Width, bar.Height - 1); };
+        foreach (var b in new Control[] { back, fwd, reload, attach }) b.BackColor = theme.Strip;
+        HandleCreated += (_, _) => Dwm.Head(this, theme, true);
+        Activated += (_, _) => Dwm.Head(this, theme, true);
+        Deactivate += (_, _) => Dwm.Head(this, theme, false);
+        // arrachée de la barre : fondu et glissé de 12 px vers sa place (jamais la taille : la page ne se redimensionne pas)
+        Opacity = Anim.On ? 0 : 1;
+        Shown += (_, _) =>
+        {
+            if (!Anim.On) { Opacity = 1; return; }
+            // tirée à la souris : la fenêtre suit le curseur, seul le fondu joue (jamais deux minuteurs sur la position)
+            bool follow = (MouseButtons & MouseButtons.Left) != 0;
+            var end = Location; int dy = follow ? 0 : LogicalToDeviceUnits(12);
+            Anim.Run(180, k =>
+            {
+                if (IsDisposed) return;
+                Opacity = Math.Clamp(k, 0, 1);
+                if (dy != 0) Location = new Point(end.X, end.Y + (int)Math.Round(dy * (1 - k)));
+            }, () => { if (!IsDisposed) { Opacity = 1; if (dy != 0) Location = end; } }, Anim.OutCubic, key: (this, "tear"));
+        };
         back.Click += (_, _) => Core?.GoBack();
         fwd.Click += (_, _) => Core?.GoForward();
         reload.Click += (_, _) => Core?.Reload();
@@ -1996,8 +2502,9 @@ sealed class TabCard : Form
 sealed class OmniRow
 {
     public string Kind, Title, Sub, Url, Fill, Cmd;
+    public string Keys, Icon; // Jury J1 : raccourci (touche à droite) et icône propre à l'action
     public BrowserTab Tab;
-    public string Glyph => Kind switch
+    public string Glyph => Icon ?? Kind switch
     {
         "fav" => Glyphs.StarFill,
         "history" => Glyphs.History,
@@ -2088,6 +2595,7 @@ sealed class OmniPopup : Form
             TextRenderer.DrawText(g, row.Glyph, glyphFont, gr, on || row.Kind == "fav" ? theme.Accent : theme.Sub, G.Center);
             int x = r.X + Sc(42), right = r.Right - Sc(12);
             var flags = TextFormatFlags.VerticalCenter | TextFormatFlags.Left | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix | TextFormatFlags.SingleLine;
+            if (!string.IsNullOrEmpty(row.Keys)) right = DrawKeycap(g, row.Keys, r, right); // Jury J1 : raccourci dans sa touche
             var title = row.Title ?? "";
             int tw = Math.Min(TextRenderer.MeasureText(g, title, titleFont, Size.Empty, TextFormatFlags.NoPrefix | TextFormatFlags.SingleLine).Width + Sc(2), (right - x) * 2 / 3);
             TextRenderer.DrawText(g, title, titleFont, new Rectangle(x, r.Y, Math.Max(tw, 10), r.Height), theme.Text, flags);
@@ -2105,6 +2613,27 @@ sealed class OmniPopup : Form
     }
 
     protected override void OnMouseLeave(EventArgs e) { base.OnMouseLeave(e); hover = -1; Invalidate(); }
+
+    // Jury J1 · touche du raccourci : JetBrains Mono, filet 1 px, rayon 4 px, alignée à droite ; rend le bord gauche libre
+    Font keyFont;
+    Pen keyPen;
+    int DrawKeycap(Graphics g, string keys, Rectangle row, int right)
+    {
+        keyFont ??= Polices.Mono(subFont.SizeInPoints - .5f);
+        keyPen ??= new Pen(theme.FieldBorder);
+        keyPen.Color = theme.FieldBorder;
+        const TextFormatFlags kf = TextFormatFlags.NoPadding | TextFormatFlags.NoPrefix | TextFormatFlags.SingleLine | TextFormatFlags.VerticalCenter | TextFormatFlags.HorizontalCenter;
+        int w = TextRenderer.MeasureText(g, keys, keyFont, Size.Empty, kf).Width + Sc(12), h = Sc(20);
+        var k = new Rectangle(right - w, row.Y + (row.Height - h) / 2, w, h);
+        using (var p = G.Round(new RectangleF(k.X + .5f, k.Y + .5f, k.Width - 1, k.Height - 1), Sc(4))) g.DrawPath(keyPen, p);
+        TextRenderer.DrawText(g, keys, keyFont, k, theme.Sub, kf);
+        return k.X - Sc(8);
+    }
+    protected override void Dispose(bool disposing)
+    {
+        if (disposing) { keyFont?.Dispose(); keyPen?.Dispose(); }
+        base.Dispose(disposing);
+    }
 
     protected override void OnMouseDown(MouseEventArgs e)
     {
@@ -2183,7 +2712,7 @@ partial class BrowserForm : Form
     readonly System.Windows.Forms.Timer tabCardTimer = new() { Interval = 450 };
     string omniTyped = "", omniBox = "", omniSuggestFor;
     List<string> omniSuggest = new();
-    bool omniNoInline, searchSuggest = true, defaultLater, defaultCheckPending;
+    bool omniNoInline, searchSuggest, defaultLater, defaultCheckPending;
     System.Threading.CancellationTokenSource omniCts;
     HttpClient omniHttp;
     long blockedTotal, blockedSaved;
@@ -2236,7 +2765,7 @@ partial class BrowserForm : Form
     {
         for (int i = 0; ; i++)
         {
-            var p = LiveProfile() ?? throw new InvalidOperationException("aucun onglet normal ouvert pour installer l'extension. Ouvre un onglet (pas privé) puis réessaie.");
+            var p = LiveProfile() ?? throw new InvalidOperationException("aucun onglet normal ouvert pour installer l’extension. Ouvre un onglet (pas privé) puis réessaie.");
             try { return await f(p); }
             catch (Exception ex) when (i < 3 && IsProfileGone(ex)) { await Task.Delay(200); }
         }
@@ -2329,7 +2858,7 @@ partial class BrowserForm : Form
         iconSmall = new Font(fam, 8f);
 
         // --- Onglets ---
-        strip = new TabStrip(tabs, iconSmall) { Dock = DockStyle.Top, Height = S(42), Font = Polices.Ui(9f) };
+        strip = new TabStrip(tabs, iconSmall) { Dock = DockStyle.Top, Height = S(40), Font = Polices.Ui(9f) };
         strip.TabSelect += i => SelectTab(i);
         strip.TabClose += CloseTab;
         strip.NewTabRequested += () => _ = NewTab();
@@ -2355,11 +2884,11 @@ partial class BrowserForm : Form
         favBar.Overflow += (first, pt) => ShowFavOverflow(first, pt);
 
         // --- Barre d'outils ---
-        toolbar.Height = S(46);
+        toolbar.Height = S(48);
         backBtn = Btn(Glyphs.Back, "Page précédente (Alt+←)", () => Core?.GoBack());
         fwdBtn = Btn(Glyphs.Forward, "Page suivante (Alt+→)", () => Core?.GoForward());
         reloadBtn = Btn(Glyphs.Refresh, "Actualiser (F5)", () => { if (Cur?.Loading == true) Core?.Stop(); else Core?.Reload(); });
-        homeBtn = Btn(Glyphs.Home, "Page d'accueil", () => Core?.Navigate(HomeUrl));
+        homeBtn = Btn(Glyphs.Home, "Page d’accueil", () => Core?.Navigate(HomeUrl));
         menuBtn = Btn(Glyphs.More, "Menu : onglet privé, favoris, historique, réglages…", ShowMenu);
         extBtn = Btn("", "Extensions (NordPass, TrendTrack…)", ShowExtensionsMenu);
 
@@ -2367,6 +2896,7 @@ partial class BrowserForm : Form
         addr.Star.Click += (_, _) => ToggleFavorite();
         tip.SetToolTip(addr.Star, "Ajouter / retirer des favoris (Ctrl+D)");
         addr.Shield.Click += (_, _) => ShowShieldMenu();
+        addr.Qr.Click += (_, _) => ToggleQrCard(); // Zaki A : Features/Qr.cs
         omni = new OmniPopup(iconSmall, Polices.Ui(10f), Polices.Ui(9f));
         omni.Picked += (i, newTab) => { if (i < omni.Rows.Count) OmniGo(omni.Rows[i], newTab); };
         addr.Box.TextChanged += (_, _) =>
@@ -2444,8 +2974,8 @@ partial class BrowserForm : Form
         tip.SetToolTip(updatePill, "Une nouvelle version a été installée. Clique pour relancer LiteBrowser.");
         updatePill.Click += (_, _) => { Program.RestartRequested = true; Close(); };
 
-        prayerChip = new PillButton("", Polices.Ui(9f)) { Subtle = true, Visible = false };
-        prayerChip.Click += (_, _) => ShowPrayerMenu();
+        prayerChip = new PillButton("", Polices.Ui(9f)) { Subtle = true, Visible = false, MonoDigits = true };
+        prayerChip.Click += (_, _) => { if (!RecueilClic()) ShowPrayerMenu(); }; // Perf P3 : pendant le recueil, un clic lance ou arrête la pause
 
         m8Path = Path.Combine(dataDir, "m8.json");
         channelsPath = Path.Combine(dataDir, "chaines.json");
@@ -2479,20 +3009,12 @@ partial class BrowserForm : Form
 
         toolbar.Controls.AddRange(new Control[] { backBtn, fwdBtn, reloadBtn, homeBtn, addr, updatePill, prayerChip, extBtn, menuBtn });
         FocusInit(); // Features/Focus.cs : pastille de la Bulle Focus
+        NuitInit(); // Features/Couvrefeu.cs : couvre-feu, minuteur de sommeil
+        RangementInit(); // Zaki B : tri des onglets du soir (Features/Rangement.cs)
         toolbar.Resize += (_, _) => LayoutToolbar();
-        toolbar.Paint += (_, e) =>
-        {
-            using var p = new Pen(theme.Hairline);
-            e.Graphics.DrawLine(p, 0, toolbar.Height - 1, toolbar.Width, toolbar.Height - 1);
-            // barre de chargement façon Brave : fine ligne rose qui avance, puis s'efface
-            var t = Cur;
-            if (t == null || t.ProgressAlpha <= 0 || t.Progress <= 0) return;
-            int h = Math.Max(2, S(2)), w = (int)(toolbar.Width * Math.Min(1, t.Progress));
-            int a = (int)(255 * Math.Clamp(t.ProgressAlpha, 0, 1));
-            var g = e.Graphics;
-            using (var glow = new SolidBrush(Color.FromArgb(a / 4, theme.Accent))) g.FillRectangle(glow, 0, toolbar.Height - h - S(1), w, h + S(1));
-            using (var b = new SolidBrush(Color.FromArgb(a, theme.Accent))) g.FillRectangle(b, 0, toolbar.Height - h, w, h);
-        };
+        // filet du bas de la tête + trotteuse de chargement (Features/Tete.cs)
+        toolbar.Paint += (_, e) => PaintTrotteuse(e.Graphics, toolbar);
+        favBar.PaintExtra += g => PaintTrotteuse(g, favBar);
 
         Controls.Add(content);
         Controls.Add(favBar);
@@ -2504,7 +3026,7 @@ partial class BrowserForm : Form
         spin.Tick += (_, _) =>
         {
             bool anyLoading = tabs.Exists(t => t.Loading);
-            if (anyLoading) { strip.SpinAngle = (strip.SpinAngle + 30) % 360; strip.Invalidate(); }
+            if (anyLoading) { strip.SpinAngle = (strip.SpinAngle + 12) % 360; /* cadran : un tour en 1,2 s */ strip.Invalidate(); }
             bool bar = StepProgress(Cur);
             if (!anyLoading && !bar) spin.Stop(); // aucun minuteur ne tourne quand rien ne charge
         };
@@ -2513,6 +3035,7 @@ partial class BrowserForm : Form
         UpdatePlaceholder();
         UpdateUi();
         PagesInit(); // Features/PetitsSoucis_pages.cs
+        Shown += (_, _) => strip.Wind(); // « mise à l'heure » : l'aiguille part du bord et se pose sous l'onglet actif
 
         Load += async (_, _) =>
         {
@@ -2579,7 +3102,7 @@ partial class BrowserForm : Form
             await Updater.InstallAsync(found.Value.Url);
             updateReady = true;
             updatePill.Text = $"v{found.Value.Version} prête · Redémarrer";
-            tip.SetToolTip(updatePill, "Clique pour l'installer maintenant. Sinon, elle s'installe toute seule la prochaine fois que tu fermes LiteBrowser.");
+            tip.SetToolTip(updatePill, "Clique pour l’installer maintenant. Sinon, elle s’installe toute seule la prochaine fois que tu fermes LiteBrowser.");
             updatePill.Visible = true;
             LayoutToolbar();
         }
@@ -2628,9 +3151,9 @@ partial class BrowserForm : Form
     protected override void OnDpiChanged(DpiChangedEventArgs e)
     {
         base.OnDpiChanged(e);
-        strip.Height = S(42);
+        strip.Height = S(40);
         favBar.Height = S(32);
-        toolbar.Height = S(46);
+        toolbar.Height = S(48);
         LayoutToolbar();
     }
 
@@ -2813,7 +3336,7 @@ partial class BrowserForm : Form
             }
             else await t.View.EnsureCoreWebView2Async(env);
         }
-        catch (Exception ex) { CrashLog.Write("Démarrage d'un onglet", ex); if (popup != null) popup.Handled = true; deferral?.Complete(); return; }
+        catch (Exception ex) { CrashLog.Write("Démarrage d’un onglet", ex); if (popup != null) popup.Handled = true; deferral?.Complete(); return; }
         if (!tabs.Contains(t)) { if (popup != null) popup.Handled = true; deferral?.Complete(); return; } // fermé entre-temps
         var core = t.View.CoreWebView2;
         HookPageKeys(t.View); // raccourcis des onglets aussi quand la page a le focus (PetitsSoucis_onglets.cs)
@@ -2826,7 +3349,7 @@ partial class BrowserForm : Form
         {
             try
             {
-                var item = env.CreateContextMenuItem("Copier le texte à l'écran (Lens)  Ctrl+Maj+L", null, CoreWebView2ContextMenuItemKind.Command);
+                var item = env.CreateContextMenuItem("Copier le texte à l’écran (Lens)  Ctrl+Maj+L", null, CoreWebView2ContextMenuItemKind.Command);
                 item.CustomItemSelected += (_, _) => BeginInvoke(new Action(StartLens));
                 e.MenuItems.Add(env.CreateContextMenuItem("", null, CoreWebView2ContextMenuItemKind.Separator));
                 e.MenuItems.Add(item);
@@ -2940,6 +3463,7 @@ partial class BrowserForm : Form
             }
             // Bulle Focus : un site « fuite » passe d'abord par la page d'intention (Features/Focus.cs)
             if (FocusGate(t, core, e)) return;
+            if (CurfewGate(t, core, e)) return; // couvre-feu (Features/Couvrefeu.cs)
             // nouvelle page : compteur du bouclier remis à zéro, exception éventuelle du site appliquée
             Trace($"navigation commence « {t.Title} » → {e.Uri}{(e.IsRedirected ? " (redirection)" : "")}");
             if (!e.IsRedirected) t.Blocked = 0;
@@ -2979,10 +3503,11 @@ partial class BrowserForm : Form
         {
             if (IsStorePage(core.Source)) _ = core.ExecuteScriptAsync(StoreButtonJs);
             t.IsHome = IsHome(core.Source);
-            t.LocalGlyph = IsSettings(core.Source) ? Glyphs.Settings : null;
+            t.LocalGlyph = LocalGlyphFor(core.Source); // Jury J1 : réglages, Focus, Nur Live, lecture (Features/Commandes.cs)
             strip.Invalidate();
             if (t == Cur) UpdateUi();
         };
+        core.SourceChanged += (_, e) => CurfewSourceChanged(t, core, e); // Perf P2 : couvre-feu aussi sur la navigation interne (Features/Couvrefeu.cs)
         core.HistoryChanged += (_, _) => { if (t == Cur) UpdateUi(); };
         core.DocumentTitleChanged += (_, _) =>
         {
@@ -3037,6 +3562,7 @@ partial class BrowserForm : Form
                 if (NurLive.PlayerKind(n.Uri) != "") t.PlayerFrames[f] = n.Uri; else t.PlayerFrames.Remove(f);
             };
             f.Destroyed += (_, _) => t.PlayerFrames.Remove(f);
+            PrayerTrackFrame(t, f); // Perf P1 : vidéos des cadres gardées par la pause prière (Features/Commandes.cs)
         };
         // Plantage du moteur web : avant, tous les onglets devenaient blancs sans explication
         core.ProcessFailed += (_, e) => BeginInvoke(new Action(() => OnProcessFailed(t, e.ProcessFailedKind, e.Reason, e.ExitCode)));
@@ -3109,6 +3635,7 @@ partial class BrowserForm : Form
     void SelectTab(int i, bool soft = false)
     {
         if (i < 0 || i >= tabs.Count) return;
+        RangementVu(Cur, i); // Zaki B : dernier regard sur l'onglet quitté et le nouveau (Features/Rangement.cs)
         sel = i;
         addrEdited = false; // changement d'onglet : on affiche l'adresse du nouvel onglet
         SuiviKick();
@@ -3301,7 +3828,7 @@ partial class BrowserForm : Form
             if (engineRestarting || SmokeReport != null || ShotsDir != null) return;
             engineRestarting = true;
             SaveSession();
-            Notify("LiteBrowser redémarre", "Le moteur web de Windows s'est arrêté. Tes onglets vont être rouverts.");
+            Notify("LiteBrowser redémarre", "Le moteur web de Windows s’est arrêté. Tes onglets vont être rouverts.");
             Program.RestartRequested = true;
             closingDone = true; // pas d'effacement des données pendant ce redémarrage
             Close();
@@ -3388,6 +3915,7 @@ partial class BrowserForm : Form
 
     void UpdateShield()
     {
+        UpdateQrButton(); // Zaki A : icône QR (Features/Qr.cs)
         var t = Cur;
         var src = Core?.Source ?? "";
         bool web = t != null && !t.IsHome && (src.StartsWith("http://") || src.StartsWith("https://")) && !IsLocalPage(src);
@@ -3517,6 +4045,7 @@ partial class BrowserForm : Form
         suggestSet.Clear();
         foreach (var f in favorites) AddSuggestion(f.Url);
         closedTabs.Clear();
+        RangementClear(); // Zaki B : la liste des onglets rangés part avec l'historique
         var c = MainCore();
         try { if (c != null) await c.Profile.ClearBrowsingDataAsync(); } catch { }
     }
@@ -3541,7 +4070,6 @@ partial class BrowserForm : Form
             adblock,
             blockedCount,
             blockedTotal,
-            timeSaved = Omni.TimeSaved(blockedTotal),
             searchSuggest,
             sanctuaryShare,
             isDefault = DefaultBrowser.IsDefault(),
@@ -3620,7 +4148,7 @@ partial class BrowserForm : Form
             case "tabSleep": tabSleepSec = Math.Clamp(I(30), 0, 3600); break;
             case "tabDiscard": tabDiscardMin = Math.Clamp(I(15), 0, 240); break;
             case "historySave": historySave = B(); break;
-            case "searchSuggest": searchSuggest = B(); break;
+            case "searchSuggest": searchSuggest = B(); settings[SuggestionsAvis.Key] = "1"; break; // DA K1 : choisi ici = plus de bandeau
             case "sanctuaryShare": sanctuaryShare = B(); SuiviKick(); break;
             case "clearOnExit": clearOnExit = B(); break;
             case "downloadAsk": downloadAsk = B(); break;
@@ -3724,7 +4252,7 @@ partial class BrowserForm : Form
         SaveSettings();
         // barre vide : le réglage change quand même, mais on explique pourquoi rien n'apparaît encore
         if (showFavBar && favorites.Count == 0)
-            ToolMessage("Barre de favoris", "Elle est vide pour l'instant : ajoute un site avec l'étoile de la barre d'adresse (Ctrl+D), elle apparaîtra ici.");
+            ToolMessage("Barre de favoris", "Elle est vide pour l’instant : ajoute un site avec l’étoile de la barre d’adresse (Ctrl+D), elle apparaîtra ici.");
     }
 
     /// Icône d'un favori : celle du site si on l'a déjà, sinon téléchargée une fois puis gardée sur le disque.
@@ -3768,6 +4296,7 @@ partial class BrowserForm : Form
         font = Polices.Ui(9.5f);
         var m = new ContextMenuStrip { Renderer = r, Font = font, ShowItemToolTips = true };
         Fade.In(m);
+        SlideIn(m); // Features/Tete.cs : arrive en glissant de quelques pixels
         MenuHooks(m); // Features/PetitsSoucis_menus.cs : clavier au menu, bouton allumé
         lastMenu = m;
         return m;
@@ -3851,10 +4380,10 @@ partial class BrowserForm : Form
         var free = MI("Libérer la mémoire de cet onglet", () => DiscardTab(t, force: true));
         free.Enabled = t != Cur && !SplitShows(t) && !t.Lazy && !t.Private && t.View.CoreWebView2 != null;
         m.Items.Add(free);
-        if (!t.Private) m.Items.Add(MI(t.Pinned ? "Détacher l'onglet" : "Épingler l'onglet", () => TogglePin(t)));
+        if (!t.Private) m.Items.Add(MI(t.Pinned ? "Détacher l’onglet" : "Épingler l’onglet", () => TogglePin(t)));
         if (!t.Private && src != null && src.StartsWith("http") && !IsLocalPage(src))
             m.Items.Add(MI("Rouvrir en onglet privé", () => _ = NewTab(src, priv: true)));
-        m.Items.Add(MI(t.Muted ? "Réactiver le son de l'onglet" : "Couper le son de l'onglet", () => ToggleMute(tabs.IndexOf(t)), "Ctrl+M"));
+        m.Items.Add(MI(t.Muted ? "Réactiver le son de l’onglet" : "Couper le son de l’onglet", () => ToggleMute(tabs.IndexOf(t)), "Ctrl+M"));
         m.Items.Add(new ToolStripSeparator());
         m.Items.Add(MI("Fermer", () => CloseTab(tabs.IndexOf(t)), "Ctrl+W"));
         // les onglets épinglés restent (comme Chrome et Brave) : PetitsSoucis_onglets.cs
@@ -3888,6 +4417,7 @@ partial class BrowserForm : Form
         // L'adresse suit toujours l'onglet affiché, sauf si tu es en train de taper quelque chose
         if (!addrEdited) SetAddress(home ? "" : LocalAlias(src) ?? (addr.Box.Focused ? src : PrettyAddress(src)));
         bool local = IsLocalPage(src);
+        if (!addrEdited) ShowAddress(src, home, local);
         addr.BadgeGlyph = home ? Glyphs.Search : local ? (IsSettings(src) ? Glyphs.Settings : Glyphs.Lock)
             : src.StartsWith("https://") ? Glyphs.Lock : Glyphs.Warning;
         tip.SetToolTip(addr, home ? "" : local ? "Page intégrée à LiteBrowser" : src.StartsWith("https://") ? "Connexion sécurisée" : "Connexion non sécurisée");
@@ -3921,11 +4451,12 @@ partial class BrowserForm : Form
         t.Progress += (t.ProgressTarget - t.Progress) * (SystemInformation.UIEffectsEnabled ? 0.22f : 1f);
         if (!t.Loading && t.Progress > 0.985f)
         {
+            if (t.Progress < 1 && t == Cur) strip.Sheen(); // fin du chargement : reflet sur l'aiguille
             t.Progress = 1;
             t.ProgressAlpha -= 0.12f; // fondu de sortie (~300 ms)
             if (t.ProgressAlpha <= 0) { t.ProgressAlpha = 0; t.Progress = 0; }
         }
-        toolbar.Invalidate(new Rectangle(0, toolbar.Height - S(4), toolbar.Width, S(4)));
+        InvalidateTrotteuse();
         return t.ProgressAlpha > 0;
     }
 
@@ -3949,7 +4480,7 @@ partial class BrowserForm : Form
     {
         if (i < 0 || i >= tabs.Count) return;
         var t = tabs[i];
-        if (tabs.Count == 1) { Notify("LiteBrowser", "C'est le seul onglet de la fenêtre : ouvre-en un autre avant de le sortir."); return; }
+        if (tabs.Count == 1) { Notify("LiteBrowser", "C’est le seul onglet de la fenêtre : ouvre-en un autre avant de le sortir."); return; }
         if (t.Lazy && env != null) _ = StartTab(t, t.PendingUrl); // onglet pas encore chargé : on le charge dans sa fenêtre
         HideOmni(); TabHover(-1);
         StopSuspend(t); StopDiscard(t);
@@ -4130,7 +4661,7 @@ partial class BrowserForm : Form
         if (l.IsDisposed) return;
         l.Text1.Text = text ?? "";
         l.Status.Text = err != null ? "Lecture impossible : " + err
-            : string.IsNullOrWhiteSpace(text) ? "Aucun texte trouvé ici. Essaie une zone plus grande, ou Google Lens."
+            : string.IsNullOrWhiteSpace(text) ? "Aucun texte trouvé ici. Essaie une zone plus grande."
             : $"{text.Split('\n').Length} ligne{(text.Contains('\n') ? "s" : "")} lue{(text.Contains('\n') ? "s" : "")} · tu peux corriger le texte avant de le copier";
         Button B(string label, Action run, bool main = false)
         {
@@ -4156,14 +4687,6 @@ partial class BrowserForm : Form
             B("Rechercher", () => { var q = T(); l.Close(); _ = NewTab(Engine.Url + Uri.EscapeDataString(q)); });
             B("Traduire", () => { var q = T(); l.Close(); _ = NewTab("https://www.deepl.com/translator#auto/fr/" + Uri.EscapeDataString(q)); });
         }
-        B("Google Lens", () =>
-        {
-            // l'image va dans le presse-papiers ; c'est toi qui la colles chez Google (rien n'est envoyé sans toi)
-            try { using var crop = l.Crop(); Clipboard.SetImage(crop); } catch { }
-            l.Close();
-            _ = NewTab("https://lens.google.com/");
-            Notify("Google Lens", "L'image est copiée : colle-la avec Ctrl+V dans la page Google Lens.");
-        });
         B("Fermer", () => l.Close());
         l.PlaceCard();
         if (!string.IsNullOrWhiteSpace(text)) { l.Text1.Focus(); l.Text1.SelectAll(); }
@@ -4187,8 +4710,8 @@ partial class BrowserForm : Form
         var t = tabs[i];
         var core = t.View.CoreWebView2;
         var url = core?.Source ?? t.PendingUrl ?? "";
-        string place = t.IsHome || IsHome(url) ? "Page d'accueil" : IsLocalPage(url) ? "Page de LiteBrowser" : Omni.Host(url);
-        string state = t.Private ? "Onglet privé · rien n'est gardé"
+        string place = t.IsHome || IsHome(url) ? "Page d’accueil" : IsLocalPage(url) ? "Page de LiteBrowser" : Omni.Host(url);
+        string state = t.Private ? "Onglet privé · rien n’est gardé"
             : t.Lazy ? (t.Discarded ? "Mémoire libérée · se recharge au clic" : "Pas encore chargé · se charge au clic")
             : core?.IsSuspended == true ? "En veille · se réveille au clic"
             : t.Audio || t.Muted ? (t.Muted ? "Son coupé" : "Joue du son")
@@ -4200,8 +4723,23 @@ partial class BrowserForm : Form
         var pt = strip.PointToScreen(new Point(r.Left, r.Bottom + S(4)));
         var wa = TabCardArea(pt); // l'écran de l'onglet, pas celui de la fenêtre (à cheval sur deux écrans)
         if (!Offscreen) pt.X = Math.Clamp(pt.X, wa.Left + S(4), Math.Max(wa.Left + S(4), wa.Right - tabCard.Width - S(4))); // test hors écran : jamais sur ton écran
-        tabCard.Location = pt;
-        if (!tabCard.Visible) { tabCard.Opacity = 0; tabCard.Show(this); Fade.Start(tabCard, 120); }
+        if (!tabCard.Visible)
+        {
+            tabCard.Location = pt;
+            tabCard.Opacity = 0; tabCard.Show(this); Fade.Start(tabCard, 120);
+            Dwm.Round(tabCard.Handle);
+            // il descend de 4 px sous l'onglet
+            var end = pt; int dy = S(4);
+            Anim.Run(120, k => { if (!tabCard.IsDisposed && tabCard.Visible) tabCard.Location = new Point(end.X, end.Y - (int)Math.Round(dy * (1 - k))); },
+                () => { if (!tabCard.IsDisposed && tabCard.Visible) tabCard.Location = end; }, Anim.OutCubic, key: (tabCard, "move"));
+        }
+        else
+        {
+            // d'un onglet à l'autre : l'aperçu glisse en x, sans refaire de fondu
+            var from = tabCard.Location; var end = pt;
+            Anim.Run(100, k => { if (!tabCard.IsDisposed && tabCard.Visible) tabCard.Location = new Point((int)Anim.Lerp(from.X, end.X, k), (int)Anim.Lerp(from.Y, end.Y, k)); },
+                () => { if (!tabCard.IsDisposed && tabCard.Visible) tabCard.Location = end; }, Anim.OutCubic, key: (tabCard, "move"));
+        }
         tabCardFor = i;
     }
 
@@ -4436,11 +4974,12 @@ partial class BrowserForm : Form
     void ApplyTheme()
     {
         theme = Theme.ById(themeName);
-        BackColor = theme.Strip;
+        BackColor = theme.Deep;
         strip.Theme = theme;
         favBar.Theme = theme;
         favBar.Invalidate();
         strip.Invalidate();
+        // tête à deux niveaux : bande des onglets sombre (Deep), puis barre d'outils et favoris de la couleur de l'onglet actif
         toolbar.BackColor = theme.Bar;
         content.BackColor = theme.Bar;
         foreach (var b in new[] { backBtn, fwdBtn, reloadBtn, homeBtn, menuBtn, extBtn })
@@ -4459,6 +4998,7 @@ partial class BrowserForm : Form
         addr.ApplyTheme(theme, theme.Bar);
         toolbar.Invalidate();
         SetTitleBarDark(dark);
+        ApplyHead();
 
         foreach (var t in tabs)
         {
@@ -4493,6 +5033,7 @@ partial class BrowserForm : Form
     {
         base.OnHandleCreated(e);
         SetTitleBarDark(dark);
+        ApplyHead();
     }
 
     void SetFullscreen(bool on)
@@ -4598,12 +5139,14 @@ partial class BrowserForm : Form
             m8 = HomeM8(),
             channels = channels.Select(ChannelData).ToArray(),
             prayers = HomePrayers(),
-            stats = new { on = adblock, blocked = blockedTotal, saved = Omni.TimeSaved(blockedTotal) },
+            stats = new { on = adblock, blocked = blockedTotal }, // Zaki C : plus de « temps gagné » inventé
             focus = FocusHomeData(), // Bulle Focus (Features/Focus.cs)
+            vendredi = VendrediHome(), // Zaki C : Al-Kahf et Jumu'a (Features/Vendredi.cs)
             prayerSource = prayerDay == null ? null : prayerDay.Source?.StartsWith("Sanctuary") == true ? prayerDay.Source
                 : prayerSource == "mosque" ? "Mosquée" + (string.IsNullOrEmpty(prayerMosqueName) ? "" : " · " + prayerMosqueName)
                 : (prayerSource == "sanctuary" ? "Sanctuary fermé, calcul en attendant · " : "Calcul · ") + (Prayers.Methods.FirstOrDefault(x => x.Id == prayerMethod).Name ?? "méthode " + prayerMethod),
             defaultAsk = !defaultLater && !DefaultBrowser.IsDefault(),
+            suggestAsk = SuggestNoticeAsk, // DA K1 : bandeau des suggestions (Features/SuggestionsAvis.cs)
             currentBrowser = DefaultBrowser.CurrentName(),
         });
         try { core.PostWebMessageAsJson(json); } catch { }
@@ -4635,8 +5178,10 @@ partial class BrowserForm : Form
             var root = doc.RootElement;
             string Str(string name) => root.TryGetProperty(name, out var v) && v.ValueKind == JsonValueKind.String ? v.GetString() : null;
             bool isHome = IsHome(core.Source);
+            if (HandleNuitMessage(core, t, Str("type"), root)) return; // couvre-feu, tâche du jour, score caché (Features/Couvrefeu.cs)
             if (HandleFocusMessage(core, t, Str("type"), root)) return; // Bulle Focus (Features/Focus.cs)
             if (HandleReaderMessage(core, t, Str("type"), root)) return; // mode lecture (Features/Lecture.cs)
+            if (HandleRangementMessage(core, t, Str("type"), root)) return; // Zaki B : onglets rangés (Features/Rangement.cs)
             switch (Str("type"))
             {
                 case "nlInit": SendNlInit(core); break;
@@ -4692,6 +5237,7 @@ partial class BrowserForm : Form
                 case "omni": _ = HomeOmni(core, Str("q")); break;
                 case "setDefault": SetDefaultBrowser(); break;
                 case "defaultLater": defaultLater = true; SaveSettings(); RefreshLocalPages(); break;
+                case "suggestNotice": SuggestNoticeChoose(Str("choice") == "on"); break; // DA K1
                 case "engine": SetEngine(Str("id")); break;
                 case "city": ShowPrayerMenu(Cursor.Position); break;
                 case "refreshMatches": _ = RefreshMatches(force: true); break;
@@ -4790,7 +5336,7 @@ partial class BrowserForm : Form
                 if (n == 0) return;
                 NlLog($"interface mise à jour : {n} fichier(s) recopié(s)");
                 if (tabs.Exists(x => IsNurLivePage(x.View.CoreWebView2?.Source)))
-                    Notify("Nur Live mis à jour", "Recharge Nur Live (F5) pour avoir la nouvelle version. Tes lives en cours ne sont pas coupés d'ici là.");
+                    Notify("Nur Live mis à jour", "Recharge Nur Live (F5) pour avoir la nouvelle version. Tes lives en cours ne sont pas coupés d’ici là.");
             };
             nlWatcher = new FileSystemWatcher(Path.Combine(src, "ui")) { IncludeSubdirectories = true, NotifyFilter = NotifyFilters.LastWrite | NotifyFilters.FileName | NotifyFilters.Size };
             void Changed(object _, FileSystemEventArgs e)
@@ -4950,6 +5496,8 @@ partial class BrowserForm : Form
     {
         live = kv.Value.Live, exists = true, name = kv.Value.Name, avatar = kv.Value.Avatar,
         title = kv.Value.Title, game = kv.Value.Game, viewers = kv.Value.Viewers,
+        // chaîne ISO comme core/status.js de Nur Live (Date.parse d'un nombre donne NaN : pas de durée affichée)
+        since = kv.Value.Since > 0 ? DateTimeOffset.FromUnixTimeMilliseconds(kv.Value.Since).ToString("o", System.Globalization.CultureInfo.InvariantCulture) : null, // début du live : durée dans les tuiles, temps forts au bon moment
     });
 
     Dictionary<string, object> NlData()
@@ -4998,6 +5546,13 @@ partial class BrowserForm : Form
             switch (method)
             {
                 case "refresh": await RefreshStatus(); break;
+                case "vodAt":
+                {
+                    long at = args.ValueKind == JsonValueKind.Array && args.GetArrayLength() > 1 && args[1].ValueKind == JsonValueKind.Number ? args[1].GetInt64() : DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
+                    var (url, exact) = await LiveStatus.VodAtAsync(Arg(0), at);
+                    result = new { url, exact };
+                    break;
+                }
                 case "matches":
                     await RefreshMatches(force: !(args.ValueKind == JsonValueKind.Array && args.GetArrayLength() > 0 && args[0].ValueKind == JsonValueKind.False));
                     break;
@@ -5009,7 +5564,7 @@ partial class BrowserForm : Form
                         toast = new
                         {
                             title = picked.CoStream ? "Co-stream M8" : "Diffusion officielle",
-                            body = picked.CoStream ? "En live : " + string.Join(", ", picked.Ids.Select(x => x.Split(':')[1])) : "Aucune chaîne M8 en live pour l'instant.",
+                            body = picked.CoStream ? "En live : " + string.Join(", ", picked.Ids.Select(x => x.Split(':')[1])) : "Aucune chaîne M8 en live pour l’instant.",
                         },
                     };
                     break;
@@ -5030,7 +5585,7 @@ partial class BrowserForm : Form
                     result = await SetRealTwitch(core, args.ValueKind == JsonValueKind.Array && args.GetArrayLength() > 0 ? args[0] : default);
                     break;
                 case "pickEvent": result = null; break;
-                case "testAlert": Notify("LiteBrowser : test d'alerte", "Les alertes Windows fonctionnent. Tu seras prévenu avant chaque match M8."); break;
+                case "testAlert": Notify("LiteBrowser : test d’alerte", "Les alertes Windows fonctionnent. Tu seras prévenu avant chaque match M8."); break;
                 case "open": if (Arg(0) is string u && u.StartsWith("http")) _ = NewTab(u); break;
                 case "pin": TopMost = !TopMost; result = TopMost; break;
                 case "fullscreen":
@@ -5218,12 +5773,13 @@ partial class BrowserForm : Form
                     if (c == null || !c.Notify) continue;
                     var st = next[id];
                     var body = string.Join(" · ", new[] { st.Game, st.Title }.Where(x => !string.IsNullOrWhiteSpace(x)));
+                    if (QuietNow) { HoldLive(id, string.IsNullOrEmpty(st.Name) ? c.Label : st.Name); continue; } // Features/AlertesCalmes.cs
                     Notify($"{(string.IsNullOrEmpty(st.Name) ? c.Label : st.Name)} est en live", body.Length > 0 ? body : "Clique pour regarder.",
                         () => OpenMulti(new List<string> { id }, chat: true));
                 }
         }
         catch (Exception ex) { Debug.WriteLine(ex); }
-        finally { statusBusy = false; RefreshLocalPages(); }
+        finally { statusBusy = false; FlushHeldLives(); RefreshLocalPages(); }
     }
 
     void MatchAlerts(long nowMs)
@@ -5235,9 +5791,10 @@ partial class BrowserForm : Form
             firedAlerts.Add(a.Key);
             var info = M8.Info(a.Match.Game);
             var mins = (int)Math.Max(1, Math.Round((a.Match.Ts * 1000 - nowMs) / 60000.0));
-            var title = a.Kind == "start" ? $"M8 vs {a.Match.OpponentShort} : c'est parti !" : $"M8 vs {a.Match.OpponentShort} dans {mins} min";
+            var title = a.Kind == "start" ? $"M8 vs {a.Match.OpponentShort} : c’est parti !" : $"M8 vs {a.Match.OpponentShort} dans {mins} min";
             var body = $"{info.Label} · {a.Match.Tournament}{(string.IsNullOrEmpty(a.Match.Stage) ? "" : " · " + a.Match.Stage)} — clique pour regarder";
             var id = a.Match.Id;
+            if (QuietNow) { HoldMatch(title, body, id); continue; } // Features/AlertesCalmes.cs : rien ne sonne pendant Focus, la prière ou la nuit
             Notify(title, body, () => _ = WatchMatch(id));
         }
         if (due.Count > 0)
@@ -5596,11 +6153,13 @@ partial class BrowserForm : Form
             Check("« :yt lofi » → recherche sur YouTube", omni.Rows.Count == 1 && omni.Rows[0].Sub == "Rechercher sur YouTube" && omni.Rows[0].Url.Contains("youtube.com/results?search_query=lofi"), Rows());
             Check("résolution de « :yt lofi »", ResolveTyped(":yt lofi")?.Contains("search_query=lofi") == true);
 
+            bool sgWas = searchSuggest; searchSuggest = true; // suggestions coupées par défaut depuis la 5.1 : on les allume pour ce test
             Type("gentle mates");
             Check("« gentle mates » → page de l'historique proposée", omni.Rows.Exists(x => x.Url == "https://www.gentlemates.com/fr"), Rows());
             for (int i = 0; i < 40 && !omni.Rows.Exists(x => x.Kind == "suggest"); i++) await Task.Delay(100);
             Check("suggestions du moteur reçues", omni.Rows.Exists(x => x.Kind == "suggest"), Rows());
             await ShotAsync(name + "_barre_suggestions");
+            searchSuggest = sgWas;
             OmniMove(1);
             Check("flèche bas : la barre affiche la proposition choisie", omni.Selected == 1 && addr.Box.Text.Length > 0, $"ligne {omni.Selected} · « {addr.Box.Text} »");
 
@@ -5633,14 +6192,15 @@ partial class BrowserForm : Form
             await NewTab();
             await Task.Delay(2500);
             var home = Core;
-            var st = await Js(home, "JSON.stringify({stats:!document.getElementById('stats').hidden,b:document.getElementById('stB').textContent,t:document.getElementById('stT').textContent,def:!document.getElementById('defb').hidden})");
-            Check("accueil : compteur du bloqueur affiché", st.Contains("\\\"stats\\\":true") && st.Contains("2 min"), st);
+            var st = await Js(home, "JSON.stringify({stats:!document.getElementById('stats').hidden,b:document.getElementById('stB').textContent,def:!document.getElementById('defb').hidden})");
+            Check("accueil : compteur du bloqueur affiché", st.Contains("\\\"stats\\\":true") && st.Contains("2"), st); // 5.1 : plus de « temps gagné »
             await Js(home, "var q=document.getElementById('q');q.focus();q.value='twitch';q.dispatchEvent(new Event('input'))");
             await Task.Delay(1800);
             var os = await Js(home, "JSON.stringify({open:!document.getElementById('osug').hidden,n:document.querySelectorAll('.os').length,first:(document.querySelector('.os b')||{}).textContent})");
             Check("accueil : propositions sous la recherche", os.Contains("\\\"open\\\":true") && !os.Contains("\\\"n\\\":0"), os);
             await ShotAsync(name + "_accueil");
             blockedTotal -= 2400;
+            await SuggestNoticeChecks(name, Check, Js); // DA K1 : bandeau des suggestions (Features/SuggestionsAvis.cs)
 
             OpenSettings();
             await Task.Delay(2500);
@@ -6139,7 +6699,7 @@ partial class BrowserForm : Form
             await Task.Delay(2500);
             await Shot("tout_arrete");
             Check("scène vide après Tout arrêter", await JsN("document.querySelectorAll('.tile').length") == "0");
-            var relaunch = await JsN("(() => { const b = document.querySelector('.stage-empty .btn'); if (!b) return ''; const t = b.textContent; b.click(); return t; })()");
+            var relaunch = await JsN("(() => { const b = document.querySelector('.stage-empty [data-act=resume]'); if (!b) return ''; const t = b.textContent; b.click(); return t; })()");
             Check("bouton de relance sur la scène vide", relaunch.Length > 4, relaunch);
             await Task.Delay(35_000);
             await Shot("relance_depuis_scene_vide");
@@ -6344,8 +6904,21 @@ partial class BrowserForm : Form
                 if (parts[1] == "commandes") { await CommandesTest(parts[0]); continue; } // Features/Commandes.cs
                 if (parts[1] == "suivi") { await SuiviTest(parts[0]); continue; } // Features/Suivi.cs
                 if (parts[1] == "focus") { await FocusTest(parts[0]); continue; } // Features/Focus.cs
+                if (parts[1] == "nuit") { await NuitTest(parts[0]); continue; } // Features/Couvrefeu.cs
                 if (parts[1] == "lecture") { await ReaderTest(parts[0]); continue; } // Features/Lecture.cs
                 if (parts[1] == "motion") { await MotionTest(parts[0]); continue; } // Features/Motion.cs
+                if (parts[1] == "barre") { await BarreTest(parts[0]); continue; } // Features/BarreTest.cs
+                if (parts[1] == "nlpont") { await NlPontTest(parts[0]); continue; } // Features/BarreTest.cs (sans son)
+                if (parts[1] == "priere") { await PriereTest(parts[0]); continue; } // Features/BarreTest.cs
+                if (parts[1] == "da-k1") { await DaK1Test(parts[0]); continue; } // DA K1 : Features/DaK1Test.cs
+                if (parts[1] == "recueil") { await RecueilTest(parts[0]); continue; } // Perf P3 : Features/Recueil.cs
+                if (parts[1] == "accueilnuit") { await AccueilNuitTest(parts[0]); continue; } // Perf P3 : Features/Recueil.cs
+                if (parts[1] == "qr") { await QrTest(parts[0]); continue; } // Zaki A : Features/Qr.cs
+                if (parts[1] == "vendredi") { await VendrediTest(parts[0]); continue; } // Zaki C : Features/Vendredi.cs
+                if (parts[1] == "pausepriere") { await PausePriereTest(parts[0]); continue; } // Zaki C : Features/PausePriere.cs
+                if (parts[1] == "ranger") { await RangerTest(parts[0]); continue; } // Zaki B : Features/Rangement.cs
+                if (parts[1] == "saisie") { await SaisieTest(parts[0]); continue; } // Zaki K2 : Features/Saisie.cs
+                if (parts[1] == "focus2") { await Focus2Test(parts[0]); continue; } // Zaki B : Features/Focus.cs (porte chronométrée)
                 if (parts[1] == "youtube")
                 {
                     var yr = new List<string>();
@@ -6641,6 +7214,15 @@ partial class BrowserForm : Form
         {
             using var bmp = new Bitmap(Width, Height); // DrawToBitmap dessine toute la fenêtre, barre de titre comprise
             DrawToBitmap(bmp, new Rectangle(Point.Empty, Size));
+            if (addr.View.Visible && addr.View.Width > 0)
+            {
+                // DrawToBitmap peint les contrôles frères dans le désordre : l'adresse lisible (au-dessus de la saisie à l'écran) est redessinée par-dessus
+                var o = addr.View.PointToScreen(Point.Empty);
+                using var vb = new Bitmap(addr.View.Width, addr.View.Height);
+                addr.View.DrawToBitmap(vb, new Rectangle(Point.Empty, addr.View.Size));
+                using var vg = Graphics.FromImage(bmp);
+                vg.DrawImage(vb, o.X - Left, o.Y - Top);
+            }
             var c = Core;
             if (c != null && Cur.View.Visible)
             {
@@ -6743,7 +7325,7 @@ partial class BrowserForm : Form
         CoreWebView2DownloadInterruptReason.FileTooShort or CoreWebView2DownloadInterruptReason.FileHashMismatch
             or CoreWebView2DownloadInterruptReason.ServerContentLengthMismatch => "fichier reçu incomplet, réessaie",
         CoreWebView2DownloadInterruptReason.FileTransientError => "fichier occupé un instant (antivirus ?), réessaie",
-        CoreWebView2DownloadInterruptReason.FileFailed => "impossible d'écrire le fichier sur le disque",
+        CoreWebView2DownloadInterruptReason.FileFailed => "impossible d’écrire le fichier sur le disque",
         CoreWebView2DownloadInterruptReason.NetworkServerDown => "le site ne répond pas",
         CoreWebView2DownloadInterruptReason.NetworkInvalidRequest => "le site a refusé la demande",
         CoreWebView2DownloadInterruptReason.ServerCertificateProblem => "certificat du site invalide",
@@ -6752,7 +7334,7 @@ partial class BrowserForm : Form
         CoreWebView2DownloadInterruptReason.UserPaused => "mis en pause",
         CoreWebView2DownloadInterruptReason.UserCanceled => "annulé",
         CoreWebView2DownloadInterruptReason.UserShutdown => "LiteBrowser a été fermé pendant le téléchargement",
-        CoreWebView2DownloadInterruptReason.DownloadProcessCrashed => "le moteur de téléchargement s'est arrêté, réessaie",
+        CoreWebView2DownloadInterruptReason.DownloadProcessCrashed => "le moteur de téléchargement s’est arrêté, réessaie",
         _ => "erreur inattendue, réessaie",
     };
 
@@ -6789,13 +7371,42 @@ partial class BrowserForm : Form
             }
             if (prayerSource == "mosque" && !string.IsNullOrEmpty(prayerMosque))
             {
+                var offsets = PrayerAdjust.ParseOffsets(prayerOffsets);
+                var slug = Mawaqit.SlugOf(prayerMosque);
                 try
                 {
-                    prayerDay = PrayerAdjust.Apply(await Mawaqit.FetchAsync(prayerMosque, DateTime.Today), PrayerAdjust.ParseOffsets(prayerOffsets));
+                    var html = await Mawaqit.FetchPageAsync(prayerMosque);
+                    prayerDay = PrayerAdjust.Apply(Mawaqit.Parse(html, DateTime.Today), offsets);
                     prayerError = null;
+                    // calendrier de l'année gardé : la mosquée reste juste si Mawaqit redevient illisible
+                    if (ShotsDir == null && SmokeReport == null && Mawaqit.CalendarJson(html, slug) is string calJson)
+                        try { File.WriteAllText(Path.Combine(dataDir, "mosque-calendar.json"), calJson); } catch { }
                 }
                 catch (InvalidDataException ex) { prayerError = ex.Message; }
                 catch { prayerError = "Impossible de lire les horaires de la mosquée (connexion ?)."; }
+                // v5.0.3 : Mawaqit chiffre désormais ses pages (horaires illisibles). Dans l'ordre :
+                // 1) le calendrier Mawaqit de l'année que Sanctuary garde sur ce PC (vrais horaires de la mosquée, sans hub) ;
+                // 2) le nôtre (dernière lecture réussie) ; 3) les horaires du hub Sanctuary. Nouvel essai de Mawaqit toutes les 15 min.
+                if (prayerError != null)
+                {
+                    foreach (var (path, label) in MosqueCalendarFiles())
+                    {
+                        string json = null;
+                        try { if (File.Exists(path)) json = await File.ReadAllTextAsync(path); } catch { }
+                        if (Mawaqit.FromCalendar(json, DateTime.Today, slug, label) is PrayerDay viaCal)
+                        {
+                            prayerDay = PrayerAdjust.Apply(viaCal, offsets);
+                            prayerError = null;
+                            return;
+                        }
+                    }
+                    if (await PrayersFromSanctuary() is PrayerDay viaHub)
+                    {
+                        viaHub.Source += " · Mawaqit illisible";
+                        prayerDay = viaHub;
+                        prayerError = null;
+                    }
+                }
                 return;
             }
             if (relocate || double.IsNaN(prayerLat))
@@ -6820,6 +7431,15 @@ partial class BrowserForm : Form
             RefreshHomeTabs();
             if (prayerPending) { prayerPending = false; _ = RefreshPrayers(); }
         }
+    }
+
+    /// Calendriers de mosquée gardés sur le disque, du plus sûr au moins sûr (LITEBROWSER_PRIERE_CAL = fichier pour les tests).
+    IEnumerable<(string Path, string Label)> MosqueCalendarFiles()
+    {
+        if (Environment.GetEnvironmentVariable("LITEBROWSER_PRIERE_CAL") is string t && t.Length > 0) { yield return (t, "calendrier Mawaqit de Sanctuary"); yield break; }
+        if (ShotsDir != null || SmokeReport != null) yield break; // en test : jamais les fichiers de l’utilisateur
+        yield return (Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "sanctuary-os-desktop", "mosque-calendar.json"), "calendrier Mawaqit de Sanctuary");
+        yield return (Path.Combine(dataDir, "mosque-calendar.json"), "calendrier Mawaqit enregistré");
     }
 
     /// Horaires du hub Sanctuary de ce PC (LITEBROWSER_PRIERE_HUB = fichier ou adresse pour les tests ; en test sans elle : rien).
@@ -6855,11 +7475,14 @@ partial class BrowserForm : Form
         var (name, at) = Prayers.Next(prayerDay, DateTime.Now);
         var left = at - DateTime.Now;
         // à moins d'une heure : compte à rebours visible directement dans la barre
+        var ico = Recueil.Icone(prayerDay, name); // Jury J1 : lune la nuit (Fajr, Maghrib, ʿIshāʾ), soleil sobre le jour
+        if (prayerChip.WidthDay != prayerDay) { prayerChip.WidthDay = prayerDay; prayerChip.WidthSamples = Recueil.Echantillons(prayerDay); } // Jury J1 : largeur fixe
         prayerChip.Text = left.TotalMinutes < 60
-            ? $"☾  {name} {at:HH\\:mm} · {Math.Max(1, (int)Math.Ceiling(left.TotalMinutes))} min"
-            : $"☾  {name} {at:HH\\:mm}";
-        prayerChip.Subtle = left.TotalMinutes >= 15; // dernières minutes : pastille pleine, bien visible
+            ? $"{ico}{name} {at:HH\\:mm} · {Math.Max(1, (int)Math.Ceiling(left.TotalMinutes))} min"
+            : $"{ico}{name} {at:HH\\:mm}";
+        prayerChip.Subtle = true; // Perf P3 : discrète jusqu'à l'heure, le trait du bas annonce les 15 dernières minutes
         tip.SetToolTip(prayerChip, $"Prochaine prière : {name} à {at:HH\\:mm} (dans {(left.TotalHours >= 1 ? $"{(int)left.TotalHours} h {left.Minutes:00}" : $"{Math.Max(0, (int)left.TotalMinutes)} min")})\n{prayerDay.City}");
+        RecueilPastille(left); // Perf P3 : trait des 15 min, textes du recueil, heure exacte (Features/Recueil.cs)
         prayerChip.Tag = "on";
         prayerChip.Invalidate();
         LayoutToolbar();
@@ -6879,7 +7502,7 @@ partial class BrowserForm : Form
         // « Suivre Sanctuary » mais hub injoignable (lancé après LiteBrowser) : on le réessaie toutes les 2 min
         if (prayerSource == "sanctuary" && prayerDay?.Source?.StartsWith("Sanctuary") != true && !prayerBusy && DateTime.Now - lastPrayerTry > TimeSpan.FromMinutes(2)) { _ = RefreshPrayers(); return; }
         // v5.0.1 : même quand tout va bien, on relit le hub toutes les 15 min (appli fermée entre-temps, nouveau jour sans date côté hub)
-        if (prayerSource == "sanctuary" && !prayerBusy && DateTime.Now - lastPrayerTry > TimeSpan.FromMinutes(15)) { _ = RefreshPrayers(); return; }
+        if ((prayerSource == "sanctuary" || prayerDay?.Source?.StartsWith("Sanctuary") == true) && !prayerBusy && DateTime.Now - lastPrayerTry > TimeSpan.FromMinutes(15)) { _ = RefreshPrayers(); return; }
         if (prayerDay == null && !prayerBusy && DateTime.Now - lastPrayerTry > TimeSpan.FromMinutes(10)) { _ = RefreshPrayers(); return; }
         if (prayerDay != null)
         {
@@ -6896,7 +7519,7 @@ partial class BrowserForm : Form
                 if (prayerNotify && now >= at && now < at.AddMinutes(5) && lastNotified != id)
                 {
                     lastNotified = id;
-                    Notify($"C'est l'heure de {name}", $"{name} – {time:hh\\:mm} · {prayerDay.City}\nClique ici pour la pause prière : le son de tes onglets est coupé.", StartPrayerPause);
+                    Notify($"C’est l’heure de {name}", $"{name} – {time:hh\\:mm} · {prayerDay.City}\nClique ici pour la pause prière : le son de tes onglets est coupé.", StartPrayerPause);
                 }
                 // Rappel quelques minutes avant (réglable : 5, 10, 15, 20, 30 min)
                 var before = at.AddMinutes(-prayerReminder);
@@ -6909,6 +7532,7 @@ partial class BrowserForm : Form
             }
             UpdatePrayerChip();
         }
+        VendrediTick(); // Zaki C : ligne Al-Kahf et rappel de Jumu'a (Features/Vendredi.cs)
         // Matchs : rafraîchis toutes les heures (et 15 min d'attente après un échec)
         long nowMs = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
         if (m8 != null && m8.IsStale(nowMs) && !m8.Loading && DateTime.Now - lastMatchTry > TimeSpan.FromMinutes(15)) _ = RefreshMatches();
@@ -6951,7 +7575,7 @@ partial class BrowserForm : Form
 
         // Source des horaires : calcul selon la ville, ou la mosquée choisie
         bool mosque = prayerSource == "mosque" && !string.IsNullOrEmpty(prayerMosque), hubSrc = prayerSource == "sanctuary";
-        m.Items.Add(MI("Suivre Sanctuary (même heure que l'appli)" + (hubSrc && prayerDay?.Source?.StartsWith("Sanctuary") != true ? " · injoignable, calcul en attendant" : ""),
+        m.Items.Add(MI("Suivre Sanctuary (même heure que l’appli)" + (hubSrc && prayerDay?.Source?.StartsWith("Sanctuary") != true ? " · injoignable, calcul en attendant" : ""),
             () => { prayerSource = "sanctuary"; SaveSettings(); _ = RefreshPrayers(); }, null, hubSrc));
         m.Items.Add(MI($"Calcul selon ma ville{(string.IsNullOrEmpty(prayerCity) ? "" : " (" + prayerCity + ")")}",
             () => { prayerSource = "calc"; SaveSettings(); _ = RefreshPrayers(); }, null, !mosque && !hubSrc));
@@ -6972,7 +7596,7 @@ partial class BrowserForm : Form
                 meth.DropDownItems.Add(MI(label, () => { prayerMethod = id; SaveSettings(); _ = RefreshPrayers(); }, null, id == prayerMethod));
             m.Items.Add(meth);
         }
-        m.Items.Add(MI("Notification à l'heure de chaque prière", () => { prayerNotify = !prayerNotify; SaveSettings(); RefreshSettingsPages(); }, null, prayerNotify));
+        m.Items.Add(MI("Notification à l’heure de chaque prière", () => { prayerNotify = !prayerNotify; SaveSettings(); RefreshSettingsPages(); }, null, prayerNotify));
         var remind = MI("Rappel avant la prière");
         foreach (var min in new[] { 0, 5, 10, 15, 20, 30 })
             remind.DropDownItems.Add(MI(min == 0 ? "Pas de rappel" : $"{min} min avant", () => { prayerReminder = min; SaveSettings(); RefreshSettingsPages(); }, null, prayerReminder == min));
@@ -6994,7 +7618,7 @@ partial class BrowserForm : Form
         var url = Mawaqit.NormalizeUrl(text);
         if (url == null)
         {
-            MessageBox.Show(this, "Ce lien n'est pas une page de mosquée Mawaqit.\nOuvre ta mosquée sur mawaqit.net puis copie l'adresse.", "Prières",
+            MessageBox.Show(this, "Ce lien n’est pas une page de mosquée Mawaqit.\nOuvre ta mosquée sur mawaqit.net puis copie l’adresse.", "Prières",
                 MessageBoxButtons.OK, MessageBoxIcon.Warning);
             return;
         }
@@ -7197,7 +7821,7 @@ partial class BrowserForm : Form
     {
         if (e.Error != null)
         {
-            var retry = MessageBox.Show(this, $"{e.Name} n'a pas pu être installée :\n{e.Error}\n\nRéessayer ?",
+            var retry = MessageBox.Show(this, $"{e.Name} n’a pas pu être installée :\n{e.Error}\n\nRéessayer ?",
                 "Extensions", MessageBoxButtons.YesNo, MessageBoxIcon.Warning);
             if (retry == DialogResult.Yes) _ = ReinstallExtension(e);
             return;
@@ -7260,7 +7884,7 @@ partial class BrowserForm : Form
         if (profile == null) return;
         if (extBusy)
         {
-            MessageBox.Show(this, "Une installation d'extension est déjà en cours, réessaie dans un instant.", "Extensions",
+            MessageBox.Show(this, "Une installation d’extension est déjà en cours, réessaie dans un instant.", "Extensions",
                 MessageBoxButtons.OK, MessageBoxIcon.Information);
             return;
         }
@@ -7269,19 +7893,19 @@ partial class BrowserForm : Form
 
         if (id != null)
         {
-            var ok = MessageBox.Show(this, "Ajouter l'extension de cette page à LiteBrowser ?", "Extensions",
+            var ok = MessageBox.Show(this, "Ajouter l’extension de cette page à LiteBrowser ?", "Extensions",
                 MessageBoxButtons.YesNo, MessageBoxIcon.Question);
             if (ok != DialogResult.Yes) return;
         }
         else
         {
             var text = Prompt.Show(this, "Ajouter une extension",
-                "Colle le lien de l'extension sur le Chrome Web Store\n(ex. https://chromewebstore.google.com/detail/…)", theme);
+                "Colle le lien de l’extension sur le Chrome Web Store\n(ex. https://chromewebstore.google.com/detail/…)", theme);
             if (text == null) return;
             id = Extensions.ParseStoreId(text);
             if (id == null)
             {
-                MessageBox.Show(this, "Ce lien n'est pas reconnu. Copie l'adresse de la page de l'extension sur le Chrome Web Store.",
+                MessageBox.Show(this, "Ce lien n’est pas reconnu. Copie l’adresse de la page de l’extension sur le Chrome Web Store.",
                     "Extensions", MessageBoxButtons.OK, MessageBoxIcon.Warning);
                 return;
             }
@@ -7326,10 +7950,10 @@ partial class BrowserForm : Form
 
     static string ExtErrorText(Exception ex) => ex switch
     {
-        System.Net.Http.HttpRequestException { StatusCode: System.Net.HttpStatusCode.NotFound } => "elle n'est pas sur le store Chrome. Les liens du store Edge ne s'installent pas ici : cherche-la sur le store Chrome.",
-        System.Net.Http.HttpRequestException => "le store d'extensions ne répond pas. Vérifie ta connexion puis réessaie.",
+        System.Net.Http.HttpRequestException { StatusCode: System.Net.HttpStatusCode.NotFound } => "elle n’est pas sur le store Chrome. Les liens du store Edge ne s’installent pas ici : cherche-la sur le store Chrome.",
+        System.Net.Http.HttpRequestException => "le store d’extensions ne répond pas. Vérifie ta connexion puis réessaie.",
         TaskCanceledException => "le téléchargement a mis trop de temps. Réessaie.",
-        InvalidDataException => "le fichier reçu n'est pas une extension valide.",
+        InvalidDataException => "le fichier reçu n’est pas une extension valide.",
         _ => ex.Message,
     };
 
@@ -7346,8 +7970,8 @@ partial class BrowserForm : Form
         }
         finally { extBusy = false; }
         MessageBox.Show(this,
-            e.Error == null ? $"« {e.Name} » est installée. Clique sur le bouton Extensions (pièce de puzzle) pour l'ouvrir."
-                            : $"Impossible d'installer cette extension :\n{e.Error}",
+            e.Error == null ? $"« {e.Name} » est installée. Clique sur le bouton Extensions (pièce de puzzle) pour l’ouvrir."
+                            : $"Impossible d’installer cette extension :\n{e.Error}",
             "Extensions", MessageBoxButtons.OK, e.Error == null ? MessageBoxIcon.Information : MessageBoxIcon.Warning);
     }
 
@@ -7359,7 +7983,7 @@ partial class BrowserForm : Form
         {
             ShortcutKeyDisplayString = keys,
             Checked = check,
-            Padding = new Padding(0, S(3), 0, S(3))
+            Padding = new Padding(0, S(5), 0, S(5)) // éléments de 32 px (Chronographe)
         };
         if (a != null) it.Click += (_, _) => a();
         return it;
@@ -7387,10 +8011,10 @@ partial class BrowserForm : Form
         m.Items.Add(MI("Nouvel onglet", () => _ = NewTab(), "Ctrl+T"));
         m.Items.Add(MI("Nouvel onglet privé", () => _ = NewTab(priv: true), "Ctrl+Maj+N"));
         m.Items.Add(MI(nurLiveUi != null ? "Multistream (Nur Live)" : "Multistream", () => OpenMulti(new List<string>(), chat: true), "Ctrl+Maj+M"));
-        m.Items.Add(MI("Copier le texte à l'écran (Lens)", () => BeginInvoke(new Action(StartLens)), "Ctrl+Maj+L"));
+        m.Items.Add(MI("Copier le texte à l’écran (Lens)", () => BeginInvoke(new Action(StartLens)), "Ctrl+Maj+L"));
         m.Items.Add(MI("Rechercher dans les onglets", () => BeginInvoke(new Action(ShowTabSearch)), "Ctrl+Maj+A"));
         m.Items.Add(ToolsMenu());
-        var reopen = MI("Rouvrir l'onglet fermé", ReopenClosed, "Ctrl+Maj+T");
+        var reopen = MI("Rouvrir l’onglet fermé", ReopenClosed, "Ctrl+Maj+T");
         reopen.Enabled = closedTabs.Count > 0;
         m.Items.Add(reopen);
         m.Items.Add(new ToolStripSeparator());
@@ -7403,13 +8027,13 @@ partial class BrowserForm : Form
         addFav.Enabled = canFav;
         fav.DropDownItems.Add(addFav);
         fav.DropDownItems.Add(new ToolStripSeparator());
-        if (favorites.Count == 0) fav.DropDownItems.Add(new ToolStripMenuItem("(aucun favori pour l'instant)") { Enabled = false });
+        if (favorites.Count == 0) fav.DropDownItems.Add(new ToolStripMenuItem("(aucun favori pour l’instant)") { Enabled = false });
         foreach (var f in favorites) fav.DropDownItems.Add(LinkItem(f));
         m.Items.Add(fav);
 
         // Historique
         var hist = MI("Historique");
-        hist.DropDownItems.Add(MI("Tout l'historique…", () => OpenSettings("historique"), "Ctrl+H"));
+        hist.DropDownItems.Add(MI("Tout l’historique…", () => OpenSettings("historique"), "Ctrl+H"));
         hist.DropDownItems.Add(new ToolStripSeparator());
         for (int i = history.Count - 1, n = 0; i >= 0 && n < 20; i--, n++) hist.DropDownItems.Add(LinkItem(history[i]));
         if (history.Count == 0) hist.DropDownItems.Add(new ToolStripMenuItem(historySave ? "(vide)" : "(historique désactivé)") { Enabled = false });
@@ -7477,7 +8101,7 @@ partial class BrowserForm : Form
     async void ClearData()
     {
         var ok = MessageBox.Show(this,
-            "Effacer l'historique, les cookies et le cache ?\nTu seras déconnecté des sites (tes favoris sont conservés).",
+            "Effacer l’historique, les cookies et le cache ?\nTu seras déconnecté des sites (tes favoris sont conservés).",
             "Effacer les données", MessageBoxButtons.YesNo, MessageBoxIcon.Question);
         if (ok != DialogResult.Yes) return;
         await ClearBrowsingData();
@@ -7549,10 +8173,12 @@ partial class BrowserForm : Form
         downloadDir = settings.TryGetValue("downloads.dir", out var dd) && dd.Length > 0 ? dd : null;
         if (settings.TryGetValue("prayer.reminder", out var pr) && int.TryParse(pr, out var pri)) prayerReminder = Math.Clamp(pri, 0, 60);
         blockedTotal = blockedSaved = settings.TryGetValue("stats.blocked", out var sbl) && long.TryParse(sbl, out var sbv) ? Math.Max(0, sbv) : 0;
-        searchSuggest = !settings.TryGetValue("omni.suggest", out var osg) || osg == "1";
+        searchSuggest = settings.TryGetValue("omni.suggest", out var osg) && osg == "1"; // Zaki C : suggestions Google coupées par défaut
+        SuggestNoticeLoad(); // DA K1 : coupées aussi à la mise à jour, avec un bandeau unique
         sanctuaryShare = !settings.TryGetValue("sanctuary.share", out var ssh) || ssh == "1";
         defaultLater = settings.TryGetValue("default.later", out var dl) && dl == "1";
         FocusLoadSettings(); // Features/Focus.cs
+        NuitLoadSettings(); // Features/Couvrefeu.cs
         ReaderLoadSettings(); // Features/Lecture.cs
     }
 
@@ -7595,7 +8221,7 @@ partial class BrowserForm : Form
                 "sanctuary.share=" + (sanctuaryShare ? "1" : "0"),
                 "default.later=" + (defaultLater ? "1" : "0"),
                 // réglages d'autres versions (ex. chemin Nur Live) : conservés tels quels
-            }.Concat(settings.Where(kv => kv.Key.StartsWith("nurlive.") || kv.Key.StartsWith("focus.") || kv.Key.StartsWith("reader.")).Select(kv => kv.Key + "=" + kv.Value)));
+            }.Concat(settings.Where(kv => kv.Key.StartsWith("nurlive.") || kv.Key.StartsWith("focus.") || kv.Key.StartsWith("reader.") || kv.Key.StartsWith("curfew.") || kv.Key.StartsWith("day.") || kv.Key.StartsWith("matches.") || kv.Key.StartsWith("palette.") || kv.Key.StartsWith("vendredi.") /* Zaki C */ || kv.Key == SuggestionsAvis.Key /* DA K1 */).Select(kv => kv.Key + "=" + kv.Value))); // Zaki A : palette.usage (Features/Commandes.cs)
         }
         catch { }
     }
@@ -7630,6 +8256,7 @@ partial class BrowserForm : Form
 
     protected override bool ProcessCmdKey(ref Message msg, Keys k)
     {
+        if (k == Keys.Escape && QrEscape()) return true; // Perf P2 : Échap ferme la carte QR (Features/Qr.cs)
         if (ToolsKey(k)) return true; // Features/Tools.cs : Ctrl+F, Ctrl+P, captures, image dans l'image
         if (SiteZoomKey(k)) return true;
         if (TabKey(k)) return true; // Ctrl+Pg.préc/Pg.suiv (+ Maj : déplacer l'onglet), PetitsSoucis_onglets.cs

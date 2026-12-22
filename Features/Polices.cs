@@ -28,10 +28,12 @@ static class Polices
         "Lora-Medium.ttf", "Lora-SemiBold.ttf", "JetBrainsMono-Regular.ttf",
     };
 
-    static readonly PrivateFontCollection collection = new();
+    // Jury J1 : une collection par fichier. Dans une seule collection, GDI+ ne listait que les 3 premières familles Figtree :
+    // Lora et JetBrains Mono manquaient (titres en Segoe UI Semibold, chiffres en Consolas).
+    static readonly List<PrivateFontCollection> collections = new();
     static readonly List<IntPtr> pinned = new(); // mémoire gardée tant que l'appli tourne (exigé par GDI+)
     static bool loaded;
-    static readonly Dictionary<string, FontFamily> families = new(StringComparer.OrdinalIgnoreCase); // lues une fois (chaque lecture de Families clone tout)
+    static readonly Dictionary<string, List<FontFamily>> families = new(StringComparer.OrdinalIgnoreCase); // lues une fois (chaque lecture de Families clone tout) ; un nom peut venir de plusieurs fichiers (Figtree normal et gras)
 
     /// Charge les polices une seule fois (à appeler avant de créer la fenêtre).
     public static void Load()
@@ -51,20 +53,25 @@ static class Polices
                 Marshal.Copy(data, 0, p, data.Length);
                 pinned.Add(p);
                 AddFontMemResourceEx(p, (uint)data.Length, IntPtr.Zero, out _);
-                collection.AddMemoryFont(p, data.Length);
+                var c = new PrivateFontCollection();
+                c.AddMemoryFont(p, data.Length);
+                collections.Add(c);
+                foreach (var fam in c.Families) { if (!families.TryGetValue(fam.Name, out var l)) families[fam.Name] = l = new(); l.Add(fam); }
             }
             catch { /* police manquante : Segoe UI prendra le relais */ }
         }
-        foreach (var fam in collection.Families) families[fam.Name] = fam;
     }
 
     public static bool Has(string family) => families.ContainsKey(family);
 
-    static FontFamily Family(string name) => families.TryGetValue(name, out var f) ? f : null;
+    /// Famille de ce nom : le fichier gras (chargé après le normal, voir Files) pour Bold, le normal sinon.
+    /// (GDI+ dit « Bold disponible » même pour le fichier normal : il le simulerait, d'où le choix par l'ordre des fichiers.)
+    static FontFamily Family(string name, FontStyle style) =>
+        families.TryGetValue(name, out var l) ? (style.HasFlag(FontStyle.Bold) ? l[^1] : l[0]) : null;
 
     static Font Make(string family, float size, FontStyle style)
     {
-        var fam = Family(family);
+        var fam = Family(family, style);
         if (fam != null)
             try { if (fam.IsStyleAvailable(style)) return new Font(fam, size, style); return new Font(fam, size, FontStyle.Regular); } catch { }
         return new Font("Segoe UI", size, style);
@@ -93,6 +100,28 @@ static class Polices
         if (Has("Lora SemiBold")) return Make("Lora SemiBold", size, FontStyle.Regular);
         if (Has("Lora Medium")) return Make("Lora Medium", size, FontStyle.Regular);
         return new Font("Segoe UI Semibold", size);
+    }
+
+    // Jury J1 · TextRenderer (GDI) ne trouve pas « Lora SemiBold » chargée en mémoire (il retombe sur une police sans empattement) :
+    // les titres Lora sont dessinés par GDI+ (Graphics.DrawString), qui lit la famille privée elle-même.
+    static readonly StringFormat titreFormat = new(StringFormat.GenericTypographic) { Trimming = StringTrimming.Word };
+
+    /// Dessine un titre Lora (retour à la ligne aux mots) dans r.
+    public static void DessinerTitre(Graphics g, string s, Font f, Rectangle r, Color c)
+    {
+        var old = g.TextRenderingHint;
+        g.TextRenderingHint = TextRenderingHint.ClearTypeGridFit;
+        using (var b = new SolidBrush(c)) g.DrawString(s, f, b, r, titreFormat);
+        g.TextRenderingHint = old;
+    }
+
+    /// Hauteur d'un titre Lora dessiné par DessinerTitre sur une largeur w.
+    public static int HauteurTitre(string s, Font f, int w)
+    {
+        using var bmp = new Bitmap(1, 1);
+        using var g = Graphics.FromImage(bmp);
+        g.TextRenderingHint = TextRenderingHint.ClearTypeGridFit;
+        return (int)Math.Ceiling(g.MeasureString(s, f, w, titreFormat).Height);
     }
 
     /// Recopie les polices à côté des pages intégrées (dossier fonts/) pour leurs @font-face.

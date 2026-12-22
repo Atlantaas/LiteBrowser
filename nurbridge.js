@@ -141,6 +141,11 @@
       return { snapshot: snap(), added: found.map(Sources.sourceId), bad };
     },
     search: async (q) => { const r = await rpc("search", [String(q || "")]); return Array.isArray(r) ? r : []; },
+    // rediffusion Twitch d'un temps fort : { url, exact } (exact = false → liste des rediffusions)
+    vodAt: async (login, atMs) => {
+      const r = await rpc("vodAt", [String(login || ""), Number(atMs) || Date.now()]);
+      return r && r.url ? r : { url: "https://www.twitch.tv/" + encodeURIComponent(String(login || "")) + "/videos?filter=archives&sort=time", exact: false };
+    },
     refresh: async () => { await rpc("refresh"); return snap(); },
     matches: async (force) => { await rpc("matches", [force !== false]); return snap(); },
     watchMatch: async (id) => {

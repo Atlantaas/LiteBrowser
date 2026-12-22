@@ -262,7 +262,7 @@ sealed class TabSearchPopup : Form
         // pied : les touches
         int fy = Height - FooterH - Sc(4);
         using (var pen = new Pen(theme.FieldBorder)) g.DrawLine(pen, Pad, fy, Width - Pad, fy);
-        TextRenderer.DrawText(g, "↑ ↓ choisir  ·  Entrée : y aller  ·  Suppr : fermer l'onglet  ·  Échap", smallFont,
+        TextRenderer.DrawText(g, "↑ ↓ choisir  ·  Entrée : y aller  ·  Suppr : fermer l’onglet  ·  Échap", smallFont,
             new Rectangle(Pad + Sc(6), fy, Width - Pad * 2 - Sc(12), FooterH), theme.Sub, Line);
     }
 
@@ -330,7 +330,7 @@ partial class BrowserForm
             Tab = t,
             Title = string.IsNullOrWhiteSpace(t.Title) ? "Nouvel onglet" : t.Title,
             Url = IsLocalPage(url) ? "" : url,
-            Place = t.IsHome || IsHome(url) || url == "" ? "Page d'accueil" : IsLocalPage(url) ? "Page de LiteBrowser" : Omni.Host(url),
+            Place = t.IsHome || IsHome(url) || url == "" ? "Page d’accueil" : IsLocalPage(url) ? "Page de LiteBrowser" : Omni.Host(url),
             State = TabStateText(t),
             Icon = t.Private || t.IsHome || t.LocalGlyph != null ? null : t.Icon,
             Glyph = t.Private ? Glyphs.Private : t.IsHome ? Glyphs.Home : t.LocalGlyph ?? Glyphs.Globe,

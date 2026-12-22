@@ -799,6 +799,8 @@ namespace LiteCore
         public string Title { get; set; }
         public string Game { get; set; }
         public int Viewers { get; set; }
+        /// Début du live (ms depuis 1970, 0 = inconnu) : durée affichée dans les tuiles de Nur Live et temps forts placés au bon moment.
+        public long Since { get; set; }
     }
 
     public static class Channels
@@ -1064,6 +1066,68 @@ namespace LiteCore
             return null;
         }
 
+        /// Durée d'un live d'après /uptime de DecAPI (« 2 hours, 13 minutes, 5 seconds ») ; null si illisible.
+        public static TimeSpan? ParseUptimeDuration(string text)
+        {
+            var t = (text ?? "").Trim();
+            if (!Regex.IsMatch(t, @"^\d+\s+(second|minute|hour|day)", RegexOptions.IgnoreCase)) return null;
+            double sec = 0;
+            foreach (Match m in Regex.Matches(t, @"(\d+)\s+(day|hour|minute|second)", RegexOptions.IgnoreCase))
+            {
+                double n = double.Parse(m.Groups[1].Value, CultureInfo.InvariantCulture);
+                sec += m.Groups[2].Value.ToLowerInvariant() switch { "day" => n * 86400, "hour" => n * 3600, "minute" => n * 60, _ => n };
+            }
+            return TimeSpan.FromSeconds(sec);
+        }
+
+        /// La rediffusion Twitch qui contient l'instant atMs, 20 s avant (même règle que pickVod de Nur Live). null si aucune.
+        public static string PickVod(JsonElement edges, long atMs)
+        {
+            if (edges.ValueKind != JsonValueKind.Array) return null;
+            foreach (var e in edges.EnumerateArray())
+            {
+                if (!e.TryGetProperty("node", out var n) || n.ValueKind != JsonValueKind.Object) continue;
+                var id = n.TryGetProperty("id", out var i) ? i.GetString() : null;
+                var created = n.TryGetProperty("createdAt", out var c) ? c.GetString() : null;
+                if (string.IsNullOrEmpty(id) || !DateTimeOffset.TryParse(created, CultureInfo.InvariantCulture, DateTimeStyles.AssumeUniversal, out var startAt)) continue;
+                long start = startAt.ToUnixTimeMilliseconds();
+                if (atMs < start - 60000) continue;
+                long len = n.TryGetProperty("lengthSeconds", out var l) && l.ValueKind == JsonValueKind.Number ? l.GetInt64() : 0;
+                bool recording = n.TryGetProperty("status", out var st) && string.Equals(st.GetString(), "RECORDING", StringComparison.OrdinalIgnoreCase);
+                if (!recording && atMs > start + (len + 900) * 1000) continue;
+                long t = Math.Max(0, (atMs - start) / 1000 - 20);
+                return $"https://www.twitch.tv/videos/{id}?t={t / 3600}h{t % 3600 / 60:00}m{t % 60:00}s";
+            }
+            return null;
+        }
+
+        /// Rediffusion d'un temps fort : { url, exact } (exact = false : la liste des rediffusions de la chaîne).
+        public static async Task<(string Url, bool Exact)> VodAtAsync(string login, long atMs)
+        {
+            var key = Regex.Replace((login ?? "").ToLowerInvariant(), "[^a-z0-9_]", "");
+            var fallback = ($"https://www.twitch.tv/{key}/videos?filter=archives&sort=time", false);
+            if (key.Length == 0) return fallback;
+            try
+            {
+                using var http = Net.Client(TimeSpan.FromSeconds(6));
+                using var req = new HttpRequestMessage(HttpMethod.Post, "https://gql.twitch.tv/gql");
+                req.Headers.Add("Client-Id", "kimne78kx3ncx6brgo4mv6wki5h1ko"); // identifiant public du site Twitch (comme Nur Live)
+                req.Content = new StringContent(JsonSerializer.Serialize(new
+                {
+                    query = "query NurVod($l:String!){ user(login:$l){ videos(first:12, type:ARCHIVE, sort:TIME){ edges { node { id createdAt lengthSeconds status } } } } }",
+                    variables = new { l = key },
+                }), Encoding.UTF8, "application/json");
+                using var res = await http.SendAsync(req);
+                if (!res.IsSuccessStatusCode) return fallback;
+                using var doc = JsonDocument.Parse(await res.Content.ReadAsStringAsync());
+                if (!doc.RootElement.TryGetProperty("data", out var d) || !d.TryGetProperty("user", out var u) || u.ValueKind != JsonValueKind.Object
+                    || !u.TryGetProperty("videos", out var v) || v.ValueKind != JsonValueKind.Object || !v.TryGetProperty("edges", out var edges)) return fallback;
+                var hit = PickVod(edges, atMs);
+                return hit != null ? (hit, true) : fallback;
+            }
+            catch { return fallback; }
+        }
+
         static readonly Dictionary<string, string> AvatarCache = new();
 
         static async Task<string> Get(HttpClient http, string path)
@@ -1073,7 +1137,10 @@ namespace LiteCore
 
         static async Task<LiveInfo> TwitchOne(HttpClient http, string login)
         {
-            var info = new LiveInfo { Live = ParseUptime(await Get(http, "uptime/" + login)), Name = login };
+            var up = await Get(http, "uptime/" + login);
+            var info = new LiveInfo { Live = ParseUptime(up), Name = login };
+            if (info.Live == true && ParseUptimeDuration(up) is TimeSpan dur)
+                info.Since = DateTimeOffset.UtcNow.Add(-dur).ToUnixTimeMilliseconds();
             if (!AvatarCache.TryGetValue(login, out var av))
             {
                 av = await Get(http, "avatar/" + login);
@@ -1300,22 +1367,32 @@ namespace LiteCore
             """;
 
         /// Touches de Nur Live quand le focus est dans un lecteur (iframe d'un autre site : la page ne les voit pas).
-        /// Seulement Échap, T, C et 1-9 sans Ctrl/Alt, relayés à la page Nur Live (et à elle seule) qui appelle nlShortcut.
-        /// F, M et Espace restent au lecteur Twitch (ses propres raccourcis : plein écran, muet, pause).
+        /// Sans Ctrl/Alt, relayés à la page Nur Live (et à elle seule) qui appelle nlShortcut : Échap, 1-9 (par position de touche,
+        /// e.code, pour que la rangée du haut AZERTY &é"… marche sans Maj) et les lettres T C P B W F M G R H par leur CARACTÈRE
+        /// (e.key en minuscule : en AZERTY, e.code donne la position QWERTY, M = Semicolon, W = KeyZ). Maj est transmis (shift).
+        /// Rien n'est bloqué (pas de preventDefault) : le lecteur reçoit aussi F et M (plein écran, muet) ; Espace n'est pas relayé.
         public const string KeyRelayScript = """
             (() => {
               if (window.top === window || !/(^|\.)(twitch\.tv|kick\.com|youtube\.com|youtube-nocookie\.com)$/.test(location.hostname)) return;
               if (!(location.ancestorOrigins[0] || "").includes("nurlive.home")) return;
               addEventListener("keydown", (e) => {
-                if (e.repeat || e.ctrlKey || e.altKey || e.metaKey || !e.isTrusted) return;
+                if (e.repeat || e.altKey || e.metaKey || !e.isTrusted) return;
+                if (e.ctrlKey) {
+                  // Ctrl+K seul : la palette de Nur Live s'ouvre même quand le lecteur a le clavier
+                  if (!e.shiftKey && typeof e.key === "string" && e.key.toLowerCase() === "k") {
+                    e.preventDefault();
+                    try { window.top.postMessage({ nlKey: "ctrl+k", shift: false }, "https://nurlive.home"); } catch (_) { }
+                  }
+                  return;
+                }
                 const t = e.target, tag = t && t.tagName;
                 if (tag === "INPUT" || tag === "TEXTAREA" || (t && t.isContentEditable)) return;
                 let key = "";
                 if (e.key === "Escape") { if (document.fullscreenElement) return; key = "Escape"; }
                 else if (/^Digit[1-9]$/.test(e.code)) key = e.code.slice(5);
-                else if (e.code === "KeyT" || e.code === "KeyC") key = e.code.slice(3).toLowerCase();
+                else if (typeof e.key === "string" && /^[tcpbwfmgrh]$/.test(e.key.toLowerCase())) key = e.key.toLowerCase(); // T, C, P (pause prière), B (temps fort), W/F/H (vues), M, G, R
                 if (!key) return;
-                try { window.top.postMessage({ nlKey: key }, "https://nurlive.home"); } catch (_) { }
+                try { window.top.postMessage({ nlKey: key, shift: e.shiftKey }, "https://nurlive.home"); } catch (_) { }
               }, true);
             })();
             """;

@@ -133,7 +133,7 @@ namespace LiteCore
         public static int ZipOffset(byte[] crx)
         {
             if (crx == null || crx.Length < 16 || crx[0] != 'C' || crx[1] != 'r' || crx[2] != '2' || crx[3] != '4')
-                throw new InvalidDataException("Ce n'est pas une extension Chrome valide.");
+                throw new InvalidDataException("Ce n’est pas une extension Chrome valide.");
             int version = BitConverter.ToInt32(crx, 4);
             int offset = version == 3
                 ? 12 + BitConverter.ToInt32(crx, 8)
@@ -299,6 +299,7 @@ namespace LiteCore
                     Date = date.Date,
                     City = r.TryGetProperty("city", out var c) && c.ValueKind == JsonValueKind.String ? c.GetString() : "",
                     Source = "Sanctuary" + (r.TryGetProperty("method", out var me) && me.ValueKind == JsonValueKind.String && me.GetString().Length > 0 ? " (" + me.GetString() + ")" : ""),
+                    Hijri = HijriFr(date), // v5.0.3 : le hub ne donne pas la date hégirienne → calendrier Umm al-Qura local
                 };
                 foreach (var (key, name) in Names)
                 {
@@ -463,7 +464,7 @@ namespace LiteCore
         /// Horaires du jour : calendrier annuel de la mosquée, sinon horaires affichés aujourd'hui.
         public static PrayerDay Parse(string html, DateTime date)
         {
-            using var conf = ReadConf(html) ?? throw new InvalidDataException("Ce n'est pas une page de mosquée Mawaqit.");
+            using var conf = ReadConf(html) ?? throw new InvalidDataException("Ce n’est pas une page de mosquée Mawaqit.");
             var r = conf.RootElement;
             string name = r.TryGetProperty("name", out var n) && n.ValueKind == JsonValueKind.String ? n.GetString() : "Ma mosquée";
             var list = new List<string>();
@@ -487,10 +488,136 @@ namespace LiteCore
             return dayOut;
         }
 
-        public static async Task<PrayerDay> FetchAsync(string url, DateTime date)
+        public static async Task<PrayerDay> FetchAsync(string url, DateTime date) => Parse(await FetchPageAsync(url), date);
+
+        public static async Task<string> FetchPageAsync(string url)
         {
             using var http = Net.Client(TimeSpan.FromSeconds(15), chromeUa: true);
-            return Parse(await http.GetStringAsync(url), date);
+            return await http.GetStringAsync(url);
+        }
+
+        /// « https://mawaqit.net/fr/ma-mosquee » → « ma-mosquee » (null si ce n'est pas une mosquée Mawaqit).
+        public static string SlugOf(string url)
+        {
+            var n = NormalizeUrl(url);
+            return n == null ? null : n[(n.LastIndexOf('/') + 1)..];
+        }
+
+        /// Calendrier annuel de la page (12 mois → { "jour": [fajr, chourouq, dhuhr, ʿaṣr, maghrib, ʿishāʾ] }) mis en JSON
+        /// au même format que le fichier de Sanctuary (mosque-calendar.json) ; null si la page n'en a pas.
+        public static string CalendarJson(string html, string slug)
+        {
+            try
+            {
+                using var conf = ReadConf(html);
+                if (conf == null || !conf.RootElement.TryGetProperty("calendar", out var cal) || cal.ValueKind != JsonValueKind.Array || cal.GetArrayLength() != 12) return null;
+                var r = conf.RootElement;
+                return JsonSerializer.Serialize(new
+                {
+                    slug,
+                    name = r.TryGetProperty("name", out var n) && n.ValueKind == JsonValueKind.String ? n.GetString() : "",
+                    fetchedAt = DateTime.UtcNow.ToString("o", CultureInfo.InvariantCulture),
+                    calendar = cal,
+                    jumua = r.TryGetProperty("jumua", out var j) && j.ValueKind == JsonValueKind.String ? j.GetString() : null,
+                });
+            }
+            catch { return null; }
+        }
+
+        /// Horaires d'un jour lus dans un calendrier Mawaqit gardé sur le disque (celui de Sanctuary ou le nôtre) :
+        /// les vrais horaires de la mosquée même quand mawaqit.net est illisible. null si autre mosquée, jour absent ou illisible.
+        public static PrayerDay FromCalendar(string json, DateTime date, string wantSlug, string sourceLabel)
+        {
+            try
+            {
+                using var doc = JsonDocument.Parse(json ?? "");
+                var r = doc.RootElement;
+                if (r.ValueKind != JsonValueKind.Object) return null;
+                var slug = r.TryGetProperty("slug", out var s) && s.ValueKind == JsonValueKind.String ? s.GetString() : null;
+                if (wantSlug != null && slug != null && !string.Equals(slug, wantSlug, StringComparison.OrdinalIgnoreCase)) return null;
+                if (!r.TryGetProperty("calendar", out var cal) || cal.ValueKind != JsonValueKind.Array || cal.GetArrayLength() < date.Month) return null;
+                // Perf P2 : le calendrier n'a pas d'année. Il est celui de l'année de sa lecture (fetchedAt) : lu une autre année,
+                // un jour peut tomber de l'autre côté d'un changement d'heure (dates différentes d'une année à l'autre).
+                if (!r.TryGetProperty("fetchedAt", out var fa) || fa.ValueKind != JsonValueKind.String
+                    || !DateTime.TryParse(fa.GetString(), CultureInfo.InvariantCulture, DateTimeStyles.AdjustToUniversal, out var fetched)) return null;
+                var times = DayTimes(cal, date.Month, date.Day);
+                if (times == null) return null;
+                if (fetched.Year != date.Year)
+                {
+                    int shift = YearShift(cal, fetched.Year, date);
+                    if (shift == int.MinValue) return null; // pas sûr : le hub puis le calcul prennent la main
+                    for (int i = 0; i < times.Length; i++) if (times[i] is TimeSpan v) times[i] = v + TimeSpan.FromMinutes(shift);
+                }
+                string name = r.TryGetProperty("name", out var n) && n.ValueKind == JsonValueKind.String && n.GetString().Length > 0 ? n.GetString() : "Ma mosquée";
+                var dayOut = new PrayerDay { Date = date.Date, City = name, Source = name + " · " + sourceLabel, Hijri = Prayers.HijriFr(date) };
+                for (int i = 0; i < Keys.Length && i < times.Length; i++)
+                    if (times[i] is TimeSpan t && t >= TimeSpan.Zero && t < TimeSpan.FromDays(1)) dayOut.Times.Add((Keys[i], Names[i], t));
+                if (dayOut.Times.Count(t => t.Key != "Sunrise") < 5) return null;
+                if (r.TryGetProperty("jumua", out var j) && j.ValueKind == JsonValueKind.String && TryTime(j.GetString(), out _)) dayOut.Jumua = j.GetString();
+                return dayOut;
+            }
+            catch { return null; }
+        }
+
+        /// Les 6 horaires d'un jour du calendrier (null si le jour manque ; une case illisible reste null).
+        static TimeSpan?[] DayTimes(JsonElement cal, int month, int day)
+        {
+            if (cal.GetArrayLength() < month) return null;
+            var m = cal[month - 1];
+            if (m.ValueKind != JsonValueKind.Object || !m.TryGetProperty(day.ToString(CultureInfo.InvariantCulture), out var d) || d.ValueKind != JsonValueKind.Array) return null;
+            return d.EnumerateArray().Select(x => x.ValueKind == JsonValueKind.String && TryTime(x.GetString(), out var t) ? t : (TimeSpan?)null).ToArray();
+        }
+
+        /// Heure d'été européenne (France) : du dernier dimanche de mars au dernier dimanche d'octobre (jour du changement compris
+        /// côté nouvelle heure : il a lieu à 2 h ou 3 h, avant toutes les prières).
+        public static bool HeureEte(DateTime d) => d.Date >= LastSunday(d.Year, 3) && d.Date < LastSunday(d.Year, 10);
+
+        public static DateTime LastSunday(int year, int month)
+        {
+            var d = new DateTime(year, month, DateTime.DaysInMonth(year, month));
+            return d.AddDays(-(int)d.DayOfWeek);
+        }
+
+        /// Décalage en minutes à appliquer aux horaires du calendrier de l'année <paramref name="calYear"/> lus pour <paramref name="date"/>
+        /// (une autre année) : 0, +60 ou -60. int.MinValue si ce n'est pas sûr (on refuse plutôt que d'afficher 1 h d'écart).
+        /// Sûr seulement si le calendrier suit l'heure d'été européenne de son année (le lever du soleil saute d'1 h aux deux
+        /// changements) ou n'a pas d'heure d'été du tout ; et, pour un jour tombé de l'autre côté, si les 6 horaires sautent
+        /// tous d'1 h au changement de l'année du calendrier (une mosquée qui fixe Dhuhr à 13 h l'hiver ne se corrige pas : refus).
+        public static int YearShift(JsonElement cal, int calYear, DateTime date)
+        {
+            if (cal.ValueKind != JsonValueKind.Array || cal.GetArrayLength() != 12) return int.MinValue;
+            int? Jump(DateTime day, int col)
+            {
+                var a = DayTimes(cal, day.AddDays(-1).Month, day.AddDays(-1).Day);
+                var b = DayTimes(cal, day.Month, day.Day);
+                if (a == null || b == null || a.Length <= col || b.Length <= col || a[col] == null || b[col] == null) return null;
+                return (int)Math.Round((b[col].Value - a[col].Value).TotalMinutes);
+            }
+            static bool Near(int? v, int want) => v != null && Math.Abs(v.Value - want) <= 5;
+            var spring = LastSunday(calYear, 3);
+            var autumn = LastSunday(calYear, 10);
+            if (!(Near(Jump(spring, 1), 60) && Near(Jump(autumn, 1), -60)))
+            {
+                // pas d'heure d'été du tout : le lever du soleil ne saute jamais de plus de 10 min d'un jour à l'autre
+                var start = new DateTime(calYear, 1, 2);
+                for (var d = start; d.Year == calYear; d = d.AddDays(1))
+                {
+                    var j = Jump(d, 1);
+                    if (j == null || Math.Abs(j.Value) > 10) return int.MinValue;
+                }
+                return 0;
+            }
+            if (date.Month == 2 && date.Day == 29 && !DateTime.IsLeapYear(calYear)) return int.MinValue;
+            bool eteCal = HeureEte(new DateTime(calYear, date.Month, date.Day));
+            bool eteDate = HeureEte(date);
+            if (eteCal == eteDate) return 0;
+            int shift = eteDate ? 60 : -60;
+            // le changement de l'année du calendrier qui sépare ce jour : tous les horaires doivent y sauter d'1 h
+            var change = date.Month <= 6 ? spring : autumn;
+            int want = change == spring ? 60 : -60;
+            for (int col = 0; col < Keys.Length; col++)
+                if (!Near(Jump(change, col), want)) return int.MinValue;
+            return shift;
         }
     }
 
@@ -965,18 +1092,6 @@ namespace LiteCore
             return r.Where(s => !string.IsNullOrWhiteSpace(s)).Select(s => s.Trim())
                 .Distinct(StringComparer.OrdinalIgnoreCase).Take(max).ToList();
         }
-
-        /// Temps gagné estimé grâce au bloqueur (comme le compteur de Brave) : environ 50 ms par élément bloqué.
-        public static string TimeSaved(long blocked)
-        {
-            var sec = blocked * 0.05;
-            if (sec < 60) return "moins d’1 min";
-            var m = (long)(sec / 60);
-            if (m < 60) return m + " min";
-            var h = m / 60;
-            if (h < 24) return $"{h} h {m % 60:00}";
-            return $"{h / 24} j {h % 24} h";
-        }
     }
 
     /// Lien reçu au lancement (navigateur par défaut) : adresse web ou fichier ouvert depuis l'Explorateur.
@@ -1234,22 +1349,23 @@ namespace LiteCore
             new("focusStop", "Arrêter la Bulle Focus", "", "focus concentration fin stop"),
             new("newTab", "Nouvel onglet", "Ctrl+T", "tab ouvrir"),
             new("privateTab", "Nouvel onglet privé", "Ctrl+Maj+N", "incognito prive navigation privee"),
-            new("reopen", "Rouvrir l'onglet fermé", "Ctrl+Maj+T", "restaurer annuler fermeture"),
-            new("closeTab", "Fermer l'onglet", "Ctrl+W", "quitter tab"),
-            new("duplicate", "Dupliquer l'onglet", "", "copie double"),
-            new("pin", "Épingler ou détacher l'onglet", "", "epingle pin"),
-            new("detach", "Ouvrir l'onglet dans une nouvelle fenêtre", "", "fenetre ecran sortir detacher"),
+            new("reopen", "Rouvrir l’onglet fermé", "Ctrl+Maj+T", "restaurer annuler fermeture"),
+            new("closeTab", "Fermer l’onglet", "Ctrl+W", "quitter tab"),
+            new("duplicate", "Dupliquer l’onglet", "", "copie double"),
+            new("pin", "Épingler ou détacher l’onglet", "", "epingle pin"),
+            new("detach", "Ouvrir l’onglet dans une nouvelle fenêtre", "", "fenetre ecran sortir detacher"),
             new("closeDupes", "Fermer les onglets en double", "", "doublons"),
+            new("tidy", "Ranger les onglets oubliés (rouvrables depuis l’Historique)", "", "ranger tidy trier archiver onglets oublies menage"), // Zaki B
             new("tabSearch", "Rechercher dans les onglets ouverts", "Ctrl+Maj+A", "liste onglets trouver"),
-            new("mute", "Couper ou remettre le son de l'onglet", "Ctrl+M", "muet silence audio"),
+            new("mute", "Couper ou remettre le son de l’onglet", "Ctrl+M", "muet silence audio"),
             new("reload", "Actualiser la page", "F5", "recharger refresh"),
             new("find", "Rechercher dans la page", "Ctrl+F", "trouver mot texte"),
             new("print", "Imprimer", "Ctrl+P", "pdf papier"),
             new("shot", "Capture de la partie visible", "Ctrl+Maj+X", "screenshot image ecran"),
             new("shotFull", "Capture de la page entière", "Ctrl+Maj+S", "screenshot image longue"),
-            new("pip", "Image dans l'image (vidéo flottante)", "Alt+P", "pip video flottante"),
+            new("pip", "Image dans l’image (vidéo flottante)", "Alt+P", "pip video flottante"),
             new("reader", "Mode lecture (article propre, sans pubs)", "Alt+L", "lecture lire article texte reader propre"),
-            new("lens", "Lens : copier le texte d'une image ou d'une vidéo", "Ctrl+Maj+L", "ocr texte google lens"),
+            new("lens", "Lens : copier le texte d’une image ou d’une vidéo", "Ctrl+Maj+L", "ocr texte google lens"),
             new("split", "Vue partagée (deux pages côte à côte)", "Ctrl+Maj+D", "diviser cote a cote split"),
             new("fullscreen", "Plein écran", "F11", "ecran entier"),
             new("zoomIn", "Zoom avant", "Ctrl++", "agrandir plus gros"),
@@ -1264,20 +1380,132 @@ namespace LiteCore
             new("adblock", "Bloqueur de pubs : activer ou couper", "", "pub publicite youtube bouclier"),
             new("multi", "Ouvrir Nur Live (multistream)", "Ctrl+Maj+M", "twitch live stream lives m8 gentle mates"),
             new("free", "Libérer la mémoire des onglets inactifs", "", "ram memoire leger performance"),
+            // Zaki A : QR code, minuteur de sommeil, couvre-feu
+            new("qr", "Continuer sur le téléphone (QR code de la page)", "", "telephone portable mobile qr code scanner partager lien"),
+            new("sleep15", "Minuteur de sommeil : 15 min", "", "dodo sommeil dormir nuit coucher couper son minuteur"),
+            new("sleep30", "Minuteur de sommeil : 30 min", "", "dodo sommeil dormir nuit coucher couper son minuteur"),
+            new("sleep60", "Minuteur de sommeil : 1 h", "", "dodo sommeil dormir nuit coucher couper son minuteur heure"),
+            new("sleepCancel", "Annuler le minuteur de sommeil", "", "dodo sommeil dormir minuteur arreter stop"),
+            new("curfew", "Couvre-feu et soirée (réglages)", "", "couvre feu coucher nuit soiree dormir heure"),
         };
 
-        /// Actions qui correspondent à ce qui est tapé (chaque mot doit être retrouvé, sans accents ni majuscules) ;
-        /// les titres qui commencent par le texte d'abord. Rien de tapé : tout, dans l'ordre.
-        public static List<Cmd> Find(string query, int max = 9)
+        /// Jury J1 · icône de chaque action (Segoe Fluent Icons / MDL2) : on reconnaît l'action d'un coup d'œil.
+        public static string Glyph(string id) => id switch
         {
-            var words = TabTools.Fold(query ?? "").Split(' ', StringSplitOptions.RemoveEmptyEntries);
-            if (words.Length == 0) return All.Take(max).ToList();
-            return All
-                .Select((c, i) => (c, i, title: TabTools.Fold(c.Title), all: TabTools.Fold(c.Title + " " + c.Words)))
-                .Where(x => words.All(w => x.all.Split(' ', '(', ')', ':', ',').Any(t => t.StartsWith(w)) || x.all.Contains(w)))
-                .OrderBy(x => x.title.StartsWith(words[0]) ? 0 : x.title.Split(' ').Any(t => t.StartsWith(words[0])) ? 1 : 2)
+            "prayerPause" => "\uE74F",   // muet
+            "prayerResume" => "\uE768",  // lecture
+            "prayers" => "\uE823",       // horloge
+            "focusStart" => "\uE916",    // chronomètre
+            "focusStop" => "\uE71A",     // stop
+            "newTab" => "\uE710",        // plus
+            "privateTab" => "\uE727",    // onglet privé
+            "reopen" => "\uE7A7",        // annuler
+            "closeTab" => "\uE8BB",      // croix
+            "duplicate" => "\uE8C8",     // copier
+            "pin" => "\uE718",           // punaise
+            "detach" => "\uE8A7",        // nouvelle fenêtre
+            "closeDupes" => "\uE71C",    // filtre
+            "tidy" => "\uE8B7",          // dossier
+            "tabSearch" => "\uE8FD",     // liste
+            "mute" => "\uE767",          // volume
+            "reload" => "\uE72C",        // actualiser
+            "find" => "\uE721",          // loupe
+            "print" => "\uE749",         // imprimante
+            "shot" => "\uE722",          // appareil photo
+            "shotFull" => "\uE91B",      // photo
+            "pip" => "\uE714",           // vidéo
+            "reader" => "\uE736",        // lecture
+            "lens" => "\uE890",          // œil
+            "split" => "\uE8A9",         // deux volets
+            "fullscreen" => "\uE740",    // plein écran
+            "zoomIn" => "\uE8A3",        // zoom +
+            "zoomOut" => "\uE71F",       // zoom −
+            "zoomReset" => "\uE71E",     // zoom
+            "favorite" => "\uE734",      // étoile
+            "favBar" => "\uE728",        // liste de favoris
+            "history" => "\uE81C",       // historique
+            "downloads" => "\uE896",     // téléchargement
+            "settings" => "\uE713",      // engrenage
+            "clearData" => "\uE74D",     // corbeille
+            "adblock" => "\uEA18",       // bouclier
+            "multi" => "\uE7F4",         // écran
+            "free" => "\uE945",          // éclair
+            "qr" => "\uED14",            // QR code
+            "sleep15" or "sleep30" or "sleep60" => "\uE708", // lune (heures calmes)
+            "sleepCancel" => "\uE711",   // annuler
+            "curfew" => "\uE72E",        // cadenas (la porte du soir)
+            _ => "\uE945",
+        };
+
+        /// Alias en langage SMS : un mot tapé seul qui désigne d'abord ces actions (dans cet ordre).
+        public static readonly IReadOnlyDictionary<string, string[]> Aliases = new Dictionary<string, string[]>
+        {
+            ["pri"] = new[] { "prayerPause", "prayerResume", "prayers" },
+            ["priere"] = new[] { "prayerPause", "prayerResume", "prayers" },
+            ["dodo"] = new[] { "sleep30", "sleep15", "sleep60", "sleepCancel" },
+            ["sommeil"] = new[] { "sleep30", "sleep15", "sleep60", "sleepCancel" },
+            ["qr"] = new[] { "qr" },
+            ["tel"] = new[] { "qr" },
+            ["couvre"] = new[] { "curfew" },
+        };
+
+        /// Nombre d'actions « souvent utilisées » qui remontent en tête.
+        public const int TopCount = 5;
+
+        /// Les actions les plus utilisées (au moins une fois), de la plus fréquente à la moins fréquente ; à égalité, l'ordre habituel.
+        public static List<string> Top(IReadOnlyDictionary<string, int> usage, int count = TopCount)
+        {
+            if (usage == null || usage.Count == 0) return new List<string>();
+            return All.Select((c, i) => (c.Id, i, n: usage.TryGetValue(c.Id, out var n) ? n : 0))
+                .Where(x => x.n > 0).OrderByDescending(x => x.n).ThenBy(x => x.i)
+                .Take(count).Select(x => x.Id).ToList();
+        }
+
+        /// Actions qui correspondent à ce qui est tapé (chaque mot doit être retrouvé, sans accents ni majuscules) ;
+        /// un alias SMS (« pri », « dodo », « tel »…) passe ses actions devant ; puis les titres qui commencent par le texte ;
+        /// à égalité, les 5 actions les plus utilisées d'abord. Rien de tapé : les 5 plus utilisées, puis tout dans l'ordre.
+        /// hide : actions à ne pas proposer maintenant (ex. « Reprendre le son » hors pause), retirées avant de couper à max.
+        public static List<Cmd> Find(string query, int max = 9, IReadOnlyDictionary<string, int> usage = null, Func<string, bool> hide = null)
+        {
+            var top = Top(usage);
+            int TopRank(string id) { int k = top.IndexOf(id); return k < 0 ? TopCount : k; }
+            var pool = All.Select((c, i) => (c, i)).Where(x => hide == null || !hide(x.c.Id));
+            var folded = TabTools.Fold(query ?? "").Trim();
+            var words = folded.Split(' ', StringSplitOptions.RemoveEmptyEntries);
+            if (words.Length == 0) return pool.OrderBy(x => TopRank(x.c.Id)).ThenBy(x => x.i).Take(max).Select(x => x.c).ToList();
+            Aliases.TryGetValue(folded, out var alias);
+            int AliasRank(string id) { int k = alias == null ? -1 : Array.IndexOf(alias, id); return k < 0 ? int.MaxValue : k; }
+            return pool
+                .Select(x => (x.c, x.i, title: TabTools.Fold(x.c.Title), all: TabTools.Fold(x.c.Title + " " + x.c.Words)))
+                .Where(x => AliasRank(x.c.Id) != int.MaxValue || words.All(w => x.all.Split(' ', '(', ')', ':', ',').Any(t => t.StartsWith(w)) || x.all.Contains(w)))
+                .OrderBy(x => AliasRank(x.c.Id))
+                .ThenBy(x => x.title.StartsWith(words[0]) ? 0 : x.title.Split(' ').Any(t => t.StartsWith(words[0])) ? 1 : 2)
+                .ThenBy(x => TopRank(x.c.Id))
                 .ThenBy(x => x.i)
                 .Take(max).Select(x => x.c).ToList();
         }
+
+        /// Compte d'une action de plus (compteur local, plafonné).
+        public static void Record(IDictionary<string, int> usage, string id)
+        {
+            if (usage == null || id == null || !All.Any(c => c.Id == id)) return;
+            usage[id] = Math.Min(usage.TryGetValue(id, out var n) ? n + 1 : 1, 100000);
+        }
+
+        /// Réglage « palette.usage » : « shot:12,qr:3 ». Les actions inconnues et les nombres faux sont ignorés.
+        public static Dictionary<string, int> ParseUsage(string s)
+        {
+            var d = new Dictionary<string, int>();
+            foreach (var part in (s ?? "").Split(',', StringSplitOptions.RemoveEmptyEntries))
+            {
+                var kv = part.Split(':');
+                if (kv.Length == 2 && All.Any(c => c.Id == kv[0].Trim()) && int.TryParse(kv[1], out var n) && n > 0)
+                    d[kv[0].Trim()] = Math.Min(n, 100000);
+            }
+            return d;
+        }
+
+        public static string FormatUsage(IReadOnlyDictionary<string, int> usage) =>
+            usage == null ? "" : string.Join(",", All.Where(c => usage.TryGetValue(c.Id, out var n) && n > 0).Select(c => c.Id + ":" + usage[c.Id]));
     }
 }

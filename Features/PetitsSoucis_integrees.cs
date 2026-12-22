@@ -88,6 +88,11 @@ partial class BrowserForm
             c = Core;
             var h = await PsJs(c, "JSON.stringify({ shown: !document.getElementById('historique').hidden, top: Math.round(document.getElementById('historique').getBoundingClientRect().top), focus: document.activeElement && document.activeElement.id, bas: Math.ceil(scrollY + innerHeight) >= document.documentElement.scrollHeight - 2 })");
             Check("Réglages : Ctrl+H sur la page déjà ouverte montre l'historique et sa recherche", h.Contains("\\\"shown\\\":true") && h.Contains("\\\"focus\\\":\\\"hq\\\"") && (TopOk(h) || h.Contains("\\\"bas\\\":true")), h);
+            // Jury J2 : titre « Historique » entier sous le haut de la page, et la colonne surligne bien Historique
+            await Task.Delay(400);
+            var hj = await PsJs(c, "JSON.stringify({ top: Math.round(document.querySelector('#historique h2').getBoundingClientRect().top), on: (document.querySelector('nav a.n.on') || {}).hash || '' })");
+            await ShotAsync(name + "_ctrl_h");
+            Check("Réglages : Ctrl+H, titre « Historique » entier et colonne sur Historique", hj.Contains("#historique") && System.Text.RegularExpressions.Regex.Match(hj, "top\\\\\":(\\d+)") is { Success: true } mt && int.Parse(mt.Groups[1].Value) is >= 16 and <= 40, hj);
             await Find("");
 
             // Effacer tout l'historique : la liste se vide sous les yeux
@@ -254,6 +259,7 @@ partial class BrowserForm
             {
                 Size = new Size(w, hgt);
                 await Task.Delay(900);
+                if (page == "accueil") await PsJs(core, "window.scrollTo({ top: 0, behavior: 'instant' })"); // Jury J2 : l'accueil vu d'en haut, pas déjà défilé par les essais d'avant
                 await ShotAsync($"{name}_{page}_{label}");
                 var over = await PsJs(core, "document.documentElement.scrollWidth > innerWidth + 1 ? 'déborde : ' + document.documentElement.scrollWidth + ' > ' + innerWidth : ''");
                 Check($"{page} {label} : rien ne déborde sur le côté", over == "\"\"", over);

@@ -14,6 +14,13 @@
     <Compile Include="../Features/PetitsSoucis_onglets.Logique.cs" Link="PetitsSoucis_onglets.Logique.cs" />
     <Compile Include="../Features/Suivi.Logique.cs" Link="Suivi.Logique.cs" />
     <Compile Include="../Features/Focus.Logique.cs" Link="Focus.Logique.cs" />
+    <Compile Include="../Features/Rangement.Logique.cs" Link="Rangement.Logique.cs" /> <!-- Zaki B -->
+    <Compile Include="../Features/Couvrefeu.Logique.cs" Link="Couvrefeu.Logique.cs" />
+    <Compile Include="../Features/Qr.Logique.cs" Link="Qr.Logique.cs" />
+    <Compile Include="../Features/Vendredi.Logique.cs" Link="Vendredi.Logique.cs" />
+    <Compile Include="../Features/PausePriere.Logique.cs" Link="PausePriere.Logique.cs" />
+    <Compile Include="../Features/Recueil.Logique.cs" Link="Recueil.Logique.cs" /> <!-- Perf P3 -->
+    <Compile Include="../Features/SuggestionsAvis.Logique.cs" Link="SuggestionsAvis.Logique.cs" /> <!-- DA K1 -->
     <None Include="fixtures/**" CopyToOutputDirectory="PreserveNewest" />
     <None Include="youtube_test.js" CopyToOutputDirectory="PreserveNewest" />
     <None Include="../Features/mobilic-prefill.js" Link="mobilic-prefill.js" CopyToOutputDirectory="PreserveNewest" />

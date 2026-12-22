@@ -38,7 +38,14 @@ static class Program
         OmniTests();
         TabTests();
         PaletteTests();
+        QrTests(); // Zaki A
         FocusTests();
+        RangementTests(); // Zaki B
+        CouvrefeuTests();
+        VendrediTests(); // Zaki C
+        PausePriereTests(); // Zaki C
+        RecueilTests(); // Perf P3
+        SuggestionsAvisTests(); // DA K1
         DesignGuard();
         await SuiviTests();
         WindowAndTabPlaceTests();
@@ -495,6 +502,15 @@ static class Program
         Check("« x is offline » → hors ligne", LiveStatus.ParseUptime("gentlemates is offline") == false);
         Check("« 2 hours, 3 minutes » → en live", LiveStatus.ParseUptime("2 hours, 3 minutes, 10 seconds") == true);
         Check("« User not found » → hors ligne", LiveStatus.ParseUptime("User not found: zzzz") == false);
+        Check("durée du live : 2 h 03 min 10 s", LiveStatus.ParseUptimeDuration("2 hours, 3 minutes, 10 seconds") == new TimeSpan(2, 3, 10));
+        Check("durée du live : hors ligne → aucune", LiveStatus.ParseUptimeDuration("gentlemates is offline") == null);
+        {
+            using var vd = System.Text.Json.JsonDocument.Parse("""[{"node":{"id":"111","createdAt":"2026-12-21T20:00:00Z","lengthSeconds":7200,"status":"RECORDED"}},{"node":{"id":"100","createdAt":"2026-12-20T20:00:00Z","lengthSeconds":3600,"status":"RECORDED"}}]""");
+            long at = DateTimeOffset.Parse("2026-12-21T21:02:23Z").ToUnixTimeMilliseconds();
+            Check("rediffusion du temps fort : la bonne vidéo, 20 s avant", LiveStatus.PickVod(vd.RootElement, at) == "https://www.twitch.tv/videos/111?t=1h02m03s", LiveStatus.PickVod(vd.RootElement, at) ?? "null");
+            long late = DateTimeOffset.Parse("2026-12-22T09:00:00Z").ToUnixTimeMilliseconds();
+            Check("… instant hors de toute rediffusion → aucune", LiveStatus.PickVod(vd.RootElement, late) == null);
+        }
         Check("erreur inconnue → statut inconnu", LiveStatus.ParseUptime("Rate limit exceeded") == null);
         var prev = new Dictionary<string, LiveInfo> { ["twitch:a"] = new() { Live = false }, ["twitch:b"] = new() { Live = true }, ["twitch:c"] = new() { Live = null } };
         var next = new Dictionary<string, LiveInfo> { ["twitch:a"] = new() { Live = true }, ["twitch:b"] = new() { Live = true }, ["twitch:c"] = new() { Live = true } };
@@ -522,6 +538,83 @@ static class Program
         Check("lien complet", Mawaqit.NormalizeUrl("https://mawaqit.net/fr/grande-mosquee-de-paris") == "https://mawaqit.net/fr/grande-mosquee-de-paris");
         Check("lien sans https", Mawaqit.NormalizeUrl("mawaqit.net/en/m/Mosquee-Creutzwald-57150") == "https://mawaqit.net/fr/mosquee-creutzwald-57150");
         Check("nom court seul", Mawaqit.NormalizeUrl("grande-mosquee-de-paris") == "https://mawaqit.net/fr/grande-mosquee-de-paris");
+        {
+            // v5.0.3 : calendrier Mawaqit gardé par Sanctuary (mosque-calendar.json), lu quand mawaqit.net est illisible
+            var months = string.Join(",", Enumerable.Range(1, 12).Select(m => m == 12
+                ? "{\"22\":[\"07:07\",\"08:26\",\"13:00\",\"14:21\",\"16:43\",\"19:00\"]}" : "{}"));
+            var cal = "{\"slug\":\"mosquee-exemple\",\"name\":\"Mosquée Exemple\",\"fetchedAt\":\"2026-11-12T00:00:00Z\",\"jumua\":\"13:00\",\"calendar\":[" + months + "]}";
+            var d = Mawaqit.FromCalendar(cal, new DateTime(2026, 12, 22), "mosquee-exemple", "calendrier Mawaqit de Sanctuary");
+            Check("calendrier de Sanctuary : les 6 horaires de la mosquée", d != null && d.Times.Count == 6 && d.Times[0].Time == new TimeSpan(7, 7, 0) && d.Times[5].Time == new TimeSpan(19, 0, 0));
+            Check("… nom, source, Jumu'a et date hégirienne", d != null && d.City == "Mosquée Exemple" && d.Source.Contains("Sanctuary") && d.Jumua == "13:00" && d.Hijri.Contains("1448"), d?.Source + " / " + d?.Hijri);
+            Check("… autre mosquée → ignoré", Mawaqit.FromCalendar(cal, new DateTime(2026, 12, 22), "grande-mosquee-de-paris", "x") == null);
+            Check("… jour absent → ignoré", Mawaqit.FromCalendar(cal, new DateTime(2026, 12, 23), "mosquee-exemple", "x") == null);
+            Check("… fichier illisible → ignoré", Mawaqit.FromCalendar("{oups", DateTime.Today, null, "x") == null);
+            // Perf P2 : le calendrier n'a pas d'année ; lu une autre année que celle de sa lecture (fetchedAt)
+            Check("… sans date de lecture (fetchedAt) → ignoré", Mawaqit.FromCalendar(cal.Replace("\"fetchedAt\":\"2026-11-12T00:00:00Z\",", ""), new DateTime(2026, 12, 22), null, "x") == null);
+            Check("changements d'heure : 29/03/2026, 25/10/2026, 28/03/2027, 31/10/2027", Mawaqit.LastSunday(2026, 3).Day == 29 && Mawaqit.LastSunday(2026, 10).Day == 25
+                && Mawaqit.LastSunday(2027, 3).Day == 28 && Mawaqit.LastSunday(2027, 10).Day == 31 && Mawaqit.HeureEte(new DateTime(2027, 10, 25)) && !Mawaqit.HeureEte(new DateTime(2026, 10, 25)));
+            // calendrier 2026 « astronomique » : tous les horaires sautent d'1 h aux changements d'heure de 2026
+            string Year(int y, Func<DateTime, int> fixedDhuhr)
+            {
+                var ms = new List<string>();
+                for (int m = 1; m <= 12; m++)
+                {
+                    var days = new List<string>();
+                    for (int dd = 1; dd <= DateTime.DaysInMonth(y, m); dd++)
+                    {
+                        var day = new DateTime(y, m, dd);
+                        int ete = Mawaqit.HeureEte(day) ? 60 : 0;
+                        int drift = day.DayOfYear / 4; // dérive lente d'un jour à l'autre (moins de 1 min)
+                        string T(int min) => TimeSpan.FromMinutes(min).ToString(@"hh\:mm");
+                        int dh = fixedDhuhr(day);
+                        days.Add($"\"{dd}\":[\"{T(360 + drift + ete)}\",\"{T(450 + drift + ete)}\",\"{T(dh >= 0 ? dh : 750 + ete)}\",\"{T(900 - drift / 2 + ete)}\",\"{T(1050 - drift / 2 + ete)}\",\"{T(1140 - drift / 2 + ete)}\"]");
+                    }
+                    ms.Add("{" + string.Join(",", days) + "}");
+                }
+                return "{\"slug\":\"m\",\"name\":\"Mosquée test\",\"fetchedAt\":\"" + y + "-11-12T00:00:00Z\",\"calendar\":[" + string.Join(",", ms) + "]}";
+            }
+            var astro = Year(2026, _ => -1);
+            var oct25 = Mawaqit.FromCalendar(astro, new DateTime(2027, 10, 25), null, "x");
+            var oct25Cal = Mawaqit.FromCalendar(astro, new DateTime(2026, 10, 25), null, "x");
+            Check("fetchedAt 2026, date 25/10/2027 (encore l'heure d'été en 2027) : +1 h, la bonne heure",
+                oct25 != null && oct25Cal != null && Enumerable.Range(0, 6).All(i => oct25.Times[i].Time == oct25Cal.Times[i].Time + TimeSpan.FromHours(1)),
+                oct25 == null ? "refusé" : string.Join(" ", oct25.Times.Select(x => x.Time.ToString(@"hh\:mm"))));
+            var mar28 = Mawaqit.FromCalendar(astro, new DateTime(2027, 3, 28), null, "x");
+            var mar28Cal = Mawaqit.FromCalendar(astro, new DateTime(2026, 3, 28), null, "x");
+            Check("… 28/03/2027 (déjà l'heure d'été en 2027, pas en 2026) : +1 h", mar28 != null && mar28.Times[0].Time == mar28Cal.Times[0].Time + TimeSpan.FromHours(1));
+            var mar29 = Mawaqit.FromCalendar(astro, new DateTime(2027, 3, 29), null, "x");
+            var mar29Cal = Mawaqit.FromCalendar(astro, new DateTime(2026, 3, 29), null, "x");
+            Check("… 29/03/2027 (heure d'été les deux années) : inchangé", mar29 != null && mar29.Times[0].Time == mar29Cal.Times[0].Time);
+            var dec = Mawaqit.FromCalendar(astro, new DateTime(2027, 12, 22), null, "x");
+            Check("… 22/12/2027 (hiver les deux années) : inchangé", dec != null && dec.Times[0].Time == Mawaqit.FromCalendar(astro, new DateTime(2026, 12, 22), null, "x").Times[0].Time);
+            var y2025 = Mawaqit.FromCalendar(astro, new DateTime(2025, 10, 25), null, "x"); // 2025 : changement le 26/10 → encore l'heure d'été
+            Check("… lu pour 2025 (25/10/2025, heure d'été) : +1 h aussi", y2025 != null && y2025.Times[0].Time == oct25Cal.Times[0].Time + TimeSpan.FromHours(1));
+            // Dhuhr fixé à 13 h l'hiver (comme sur de vrais calendriers de mosquée) : il ne saute pas d'1 h → refus, jamais 1 h d'écart
+            var fixe = Year(2026, d => Mawaqit.HeureEte(d) ? -1 : 780);
+            Check("Dhuhr fixé à 13 h l'hiver : 25/10/2027 refusé (le hub puis le calcul prennent la main)", Mawaqit.FromCalendar(fixe, new DateTime(2027, 10, 25), null, "x") == null);
+            Check("… mais un jour du même côté (22/12/2027) reste lu", Mawaqit.FromCalendar(fixe, new DateTime(2027, 12, 22), null, "x")?.Times[2].Time == new TimeSpan(13, 0, 0));
+            Check("… et l'année du calendrier reste lue telle quelle (25/10/2026)", Mawaqit.FromCalendar(fixe, new DateTime(2026, 10, 25), null, "x")?.Times[2].Time == new TimeSpan(13, 0, 0));
+            // calendrier sans heure d'été du tout : lu tel quel une autre année
+            var platNoDst = Year2NoDst();
+            string Year2NoDst()
+            {
+                var ms = new List<string>();
+                for (int m = 1; m <= 12; m++)
+                    ms.Add("{" + string.Join(",", Enumerable.Range(1, DateTime.DaysInMonth(2026, m)).Select(dd => $"\"{dd}\":[\"06:00\",\"07:00\",\"12:30\",\"15:30\",\"18:00\",\"19:30\"]")) + "}");
+                return "{\"slug\":\"m\",\"fetchedAt\":\"2026-01-05T08:00:00Z\",\"calendar\":[" + string.Join(",", ms) + "]}";
+            }
+            Check("calendrier sans heure d'été : lu tel quel en 2027", Mawaqit.FromCalendar(platNoDst, new DateTime(2027, 10, 25), null, "x")?.Times[0].Time == new TimeSpan(6, 0, 0));
+            // un vrai calendrier de mosquée (fichier LITEBROWSER_PRIERE_CAL, s'il est donné) : 25/10/2027 → refus ou la bonne heure, jamais 1 h d'écart
+            var vrai = Environment.GetEnvironmentVariable("LITEBROWSER_PRIERE_CAL");
+            if (vrai != null && File.Exists(vrai))
+            {
+                var j = File.ReadAllText(vrai);
+                var v27 = Mawaqit.FromCalendar(j, new DateTime(2027, 10, 25), null, "x");
+                Check("vrai calendrier 2026 lu le 25/10/2027 : refusé (Dhuhr fixé l'hiver)", v27 == null, v27 == null ? "" : string.Join(" ", v27.Times.Select(x => x.Time.ToString(@"hh\:mm"))));
+                Check("… le 22/12/2026 : lu tel quel", Mawaqit.FromCalendar(j, new DateTime(2026, 12, 22), null, "x") != null);
+            }
+            Check("nom court tiré du lien", Mawaqit.SlugOf("https://mawaqit.net/fr/mosquee-exemple") == "mosquee-exemple");
+        }
         Check("lien hors Mawaqit refusé", Mawaqit.NormalizeUrl("https://google.com/x y") == null);
         var mq = File.ReadAllText(Path.Combine(Fixtures, "mawaqit_paris.html"));
         var nov1 = Mawaqit.Parse(mq, new DateTime(2026, 11, 1));
@@ -699,6 +792,335 @@ static class Program
             Check("police embarquée : " + font, File.Exists(Path.Combine(dir.FullName, "fonts", font)));
     }
 
+    /// Zaki C : vendredi (Al-Kahf du Maghrib du jeudi au Maghrib du vendredi, rappel de Jumu'a une seule fois).
+    static void VendrediTests()
+    {
+        Section("Vendredi : Al-Kahf et Jumu'a");
+        var fri = new DateTime(2026, 12, 25); var mg = new TimeSpan(16, 50, 0);
+        Check("vendredi 10:00 : fenêtre Al-Kahf", Vendredi.KahfWindow(fri.AddHours(10), mg));
+        Check("jeudi 21:00 : fenêtre Al-Kahf (après Maghrib)", Vendredi.KahfWindow(fri.AddDays(-1).AddHours(21), mg));
+        Check("jeudi 16:00 : pas encore", !Vendredi.KahfWindow(fri.AddDays(-1).AddHours(16), mg));
+        Check("vendredi 17:00 : fini (après Maghrib)", !Vendredi.KahfWindow(fri.AddHours(17), mg));
+        Check("samedi : rien", !Vendredi.KahfWindow(fri.AddDays(1).AddHours(10), mg));
+        Check("Maghrib inconnu : repli 18:00", Vendredi.KahfWindow(fri.AddDays(-1).AddHours(18.5), null) && !Vendredi.KahfWindow(fri.AddHours(18.5), null));
+        Check("Jumu'a de la mosquée, sinon Dhuhr", Vendredi.JumuaTime("13:00", new TimeSpan(12, 40, 0)) == new TimeSpan(13, 0, 0)
+            && Vendredi.JumuaTime(null, new TimeSpan(12, 40, 0)) == new TimeSpan(12, 40, 0) && Vendredi.JumuaTime("abc", null) == null);
+        var j = new TimeSpan(13, 0, 0);
+        Check("rappel : pas à 11:59, oui à 12:00 et 12:59, pas à 13:00", !Vendredi.ShouldRemind(fri.AddHours(11.98), j, "") && Vendredi.ShouldRemind(fri.AddHours(12), j, "")
+            && Vendredi.ShouldRemind(fri.AddMinutes(12 * 60 + 59), j, "") && !Vendredi.ShouldRemind(fri.AddHours(13), j, ""));
+        Check("rappel : une seule fois par vendredi", !Vendredi.ShouldRemind(fri.AddHours(12.5), j, Vendredi.DayKey(fri)) && Vendredi.ShouldRemind(fri.AddDays(7).AddHours(12.5), j, Vendredi.DayKey(fri)));
+        Check("rappel : jamais un autre jour", !Vendredi.ShouldRemind(fri.AddDays(1).AddHours(12.5), j, ""));
+        Check("texte à 12:05 : « Jumu'a à 13:00 » / « Clique pour couper le son à 12:45 »", Vendredi.RemindTitle(j) == "Jumu'a à 13:00"
+            && Vendredi.RemindText(fri.AddHours(12).AddMinutes(5), j) == "Clique pour couper le son à 12:45", Vendredi.RemindText(fri.AddHours(12).AddMinutes(5), j));
+        // Perf P1 : le clic programme la coupure à Jumu'a − 15 min, jamais une heure déjà passée
+        Check("clic à 12:05 : coupure programmée à 12:45", Vendredi.PauseAt(fri.AddHours(12).AddMinutes(5), j) == fri.AddHours(12).AddMinutes(45));
+        Check("clic à 12:44:59 : encore programmée (12:45)", Vendredi.PauseAt(fri.AddHours(12).AddMinutes(44).AddSeconds(59), j) == fri.AddHours(12).AddMinutes(45));
+        Check("clic à 12:45 pile ou 12:50 : coupure tout de suite", Vendredi.PauseAt(fri.AddHours(12).AddMinutes(45), j) == null && Vendredi.PauseAt(fri.AddHours(12).AddMinutes(50), j) == null);
+        Check("texte à 12:50 : jamais une heure passée (« maintenant »)", Vendredi.RemindText(fri.AddHours(12).AddMinutes(50), j) == "Clique pour couper le son maintenant", Vendredi.RemindText(fri.AddHours(12).AddMinutes(50), j));
+        Check("Jumu'a à 12:10 vue à 11:30 : coupure à 11:55", Vendredi.RemindText(fri.AddHours(11.5), new TimeSpan(12, 10, 0)) == "Clique pour couper le son à 11:55");
+        Check("confirmation après le clic", Vendredi.ScheduledText(fri.AddHours(12).AddMinutes(45), j) == "Le son sera coupé à 12:45, 15 min avant Jumu'a (13:00).", Vendredi.ScheduledText(fri.AddHours(12).AddMinutes(45), j));
+        var dh = new TimeSpan(12, 40, 0);
+        Check("accueil jeudi soir sans heure de la mosquée : pas le Dhuhr du jeudi (« Jumu'a demain » sans heure)", Vendredi.HomeJumua(fri.AddDays(-1).AddHours(21), null, dh) == null);
+        Check("accueil jeudi soir avec l'heure de la mosquée : 13:00", Vendredi.HomeJumua(fri.AddDays(-1).AddHours(21), "13:00", dh) == j);
+        Check("accueil vendredi sans heure de la mosquée : Dhuhr du vendredi", Vendredi.HomeJumua(fri.AddHours(10), "", dh) == dh);
+        Check("lien Al-Kahf : quran.com/18", Vendredi.KahfUrl == "https://quran.com/18");
+    }
+
+    /// Zaki C : pause prière qui garde la place (réponses des scripts de page).
+    static void PausePriereTests()
+    {
+        Section("Pause prière : vidéos gardées");
+        Check("compte lu", PausePriere.ParseCount("3") == 3 && PausePriere.ParseCount("null") == 0);
+        // Perf P1 : relevé des lecteurs et décision « pause » / « direct seulement muet »
+        var rel = PausePriere.ParseReleve("{\"h\":\"www.youtube.com\",\"p\":\"/watch\",\"yl\":false,\"v\":[[1,600.5,600.5],[2,-1,30],[3,null,null]]}");
+        Check("relevé lu : hôte, chemin, 3 lecteurs (Infinity/NaN → -1/-2)", rel.Hote == "www.youtube.com" && rel.Chemin == "/watch" && rel.Lecteurs.Count == 3
+            && rel.Lecteurs[0] == new PausePriere.Lecteur(1, 600.5, 600.5) && rel.Lecteurs[1].Duree == -1 && rel.Lecteurs[2].Duree == -2 && rel.Lecteurs[2].FinLisible == -1);
+        Check("relevé illisible → vide", PausePriere.ParseReleve(null).Lecteurs.Count == 0 && PausePriere.ParseReleve("\"x\"").Lecteurs.Count == 0 && PausePriere.ParseReleve("{").Lecteurs.Count == 0
+            && PausePriere.ParseReleve("{\"v\":[[0,10,10],[\"a\",1,1],[4,10]]}").Lecteurs.Count == 0);
+        bool Direct(double d, string h = "exemple.fr", string p = "/", double finA = -1, double finB = -1, bool yl = false, double ecart = 0.7)
+            => PausePriere.EstDirect(new PausePriere.Lecteur(1, d, finB), finA, ecart, h, p, yl);
+        Check("cours de 20 min : vraie pause", !Direct(1200));
+        Check("durée infinie : direct", Direct(-1));
+        Check("durée inconnue (NaN) : on n'y touche pas", Direct(-2));
+        Check("Twitch : durée 1073741824 (2^30, finie) → direct", Direct(1073741824) && Direct(PausePriere.DureeDirect + 5));
+        Check("plus de 24 h : direct ; 23 h 59 : vidéo", Direct(86400.5) && !Direct(86340));
+        Check("fin de la plage lisible qui suit le temps réel (+0,7 s en 0,7 s) : direct, même à durée finie", Direct(3600, finA: 3590, finB: 3590.7));
+        Check("plage lisible fixe (vidéo entière) : vraie pause", !Direct(3600, finA: 3600, finB: 3600));
+        Check("plage lisible qui avance trop peu (+0,1 s en 0,7 s) : vraie pause", !Direct(3600, finA: 100, finB: 100.1));
+        Check("un seul relevé (ou écart nul) : la plage seule ne décide pas", !Direct(3600, finA: -1, finB: 50) && !Direct(3600, finA: 10, finB: 50, ecart: 0));
+        Check("hôte twitch.tv / www.twitch.tv / kick.com : direct", Direct(1200, "twitch.tv") && Direct(1200, "www.twitch.tv", "/gentlemates") && Direct(1200, "kick.com", "/xqc") && Direct(1200, "player.kick.com"));
+        Check("rediffusion Twitch (/videos/…) ou Kick (…/videos/…) : vraie pause", !Direct(1200, "www.twitch.tv", "/videos/123") && !Direct(1200, "kick.com", "/xqc/videos/abc"));
+        Check("faux hôte (nottwitch.tv, twitch.tv.exemple.fr) : pas un direct", !Direct(1200, "nottwitch.tv") && !Direct(1200, "twitch.tv.exemple.fr"));
+        Check("badge « en direct » de YouTube : direct", Direct(1200, "www.youtube.com", "/watch", yl: true));
+        var (pz, dz) = PausePriere.Decide(
+            new PausePriere.Releve("site.fr", "/", false, new[] { new PausePriere.Lecteur(1, 600, 600), new PausePriere.Lecteur(2, 900, 50) }),
+            new PausePriere.Releve("site.fr", "/", false, new[] { new PausePriere.Lecteur(1, 600, 600), new PausePriere.Lecteur(2, 900, 50.7), new PausePriere.Lecteur(3, -1, -1) }), 0.7);
+        Check("décision : 1 en pause, 2 (plage qui avance) et 3 (infini) directs", pz.SequenceEqual(new[] { 1 }) && dz.SequenceEqual(new[] { 2, 3 }), string.Join(",", pz) + " / " + string.Join(",", dz));
+        Check("décision sans 2e relevé : rien", PausePriere.Decide(PausePriere.Releve.Vide, null, 0.7).Pause.Count == 0);
+        Check("cadre Twitch / Kick jamais figé", PausePriere.CadreDirect("https://player.twitch.tv/?channel=x&parent=a") && PausePriere.CadreDirect("https://player.kick.com/xqc")
+            && !PausePriere.CadreDirect("https://www.youtube.com/embed/abc") && !PausePriere.CadreDirect("file:///C:/cours.html") && !PausePriere.CadreDirect(""));
+        Check("script de garde : pause seulement des lecteurs désignés", PausePriere.GardeScript(new[] { 1, 4 }, new[] { 2 }).Contains("const P=[1,4],L=[2]")
+            && PausePriere.GardeScript(Array.Empty<int>(), Array.Empty<int>()).Contains("const P=[],L=[]"));
+        Check("« Revenir au direct » reconnaît 2^30, plus d'un jour, Twitch et Kick", PausePriere.LiveEdgeScript.Contains("d>=1073741824") && PausePriere.LiveEdgeScript.Contains("d>86400")
+            && PausePriere.LiveEdgeScript.Contains("twitch") && PausePriere.LiveEdgeScript.Contains("kick") && PausePriere.LiveEdgeScript.Contains("lbLive"));
+        Check("message de pause : ce qui se lance reste seulement muet", PausePriere.PauseText(0, 0, 0, 0) == "Rien ne jouait. Ce qui se lance maintenant reste muet."
+            && PausePriere.PauseText(2, 1, 1, 0) == "2 onglets sont muets. 1 vidéo est en pause à sa place : elle reprendra au même moment. Le direct continue, sans le son. Ce qui se lance maintenant sera muet aussi.",
+            PausePriere.PauseText(2, 1, 1, 0));
+        Check("message de pause après 21 min", PausePriere.PauseText(1, 0, 0, 21) == "Depuis 21 min. 1 onglet est muet. Ce qui se lance maintenant sera muet aussi.", PausePriere.PauseText(1, 0, 0, 21));
+        Check("message : rien", PausePriere.ResumeText(0, 0, 0) == "Aucun onglet n’avait besoin de son.");
+        Check("message : son + vidéo + direct", PausePriere.ResumeText(1, 1, 1) == "1 onglet a retrouvé son son, 1 vidéo reprend là où tu l’avais laissée, le direct a continué sans toi.", PausePriere.ResumeText(1, 1, 1));
+        Check("reprise : une vidéo relancée à la main n'est pas ramenée en arrière", PausePriere.ResumeScript.Contains("if(!v.paused)return"));
+    }
+
+    /// Perf P3 : « l'aiguille rejoint la prière » (Features/Recueil.Logique.cs).
+    static void RecueilTests()
+    {
+        Section("Recueil : l'aiguille rejoint la prière");
+        Check("trait : rien à plus de 15 min, ni après l'heure", Recueil.Progres(15.5) < 0 && Recueil.Progres(60) < 0 && Recueil.Progres(0) < 0);
+        Check("trait : vide à 15 min, 6/15 à 9 min, 14/15 à 1 min", Recueil.Progres(15) == 0 && Math.Abs(Recueil.Progres(8.5) - .4f) < 1e-6 && Math.Abs(Recueil.Progres(.2) - 14 / 15f) < 1e-6);
+        Check("trait : largeur faite arrondie au pixel", Recueil.LargeurFaite(100, .4f) == 40 && Recueil.LargeurFaite(101, 1 / 3f) == 34 && Recueil.LargeurFaite(80, -1) == 0);
+        Check("glissement : 280 ms + 0,25 ms/px, borné 360–560", Recueil.Glisse(0) == 360 && Recueil.Glisse(400) == 380 && Recueil.Glisse(-800) == 480 && Recueil.Glisse(5000) == 560);
+        Check("cubic-bezier : bornes, ease (0.25,0.1,0.25,1) à 0,5 ≈ 0,8024", Courbes.Bezier(.25f, .1f, .25f, 1, 0) == 0 && Courbes.Bezier(.25f, .1f, .25f, 1, 1) == 1 && Math.Abs(Courbes.Bezier(.25f, .1f, .25f, 1, .5f) - .8024f) < .002f, Courbes.Bezier(.25f, .1f, .25f, 1, .5f).ToString());
+        Check("cubic-bezier : linéaire (0,0,1,1) = t ; déplacement (0.77,0,0.175,1) lent au départ, passé la moitié à mi-temps", Math.Abs(Courbes.Bezier(0, 0, 1, 1, .3f) - .3f) < .001f && Courbes.Bezier(.77f, 0, .175f, 1, .5f) is > .5f and < .7f && Courbes.Bezier(.77f, 0, .175f, 1, .2f) < .1f, Courbes.Bezier(.77f, 0, .175f, 1, .5f).ToString());
+        float Peak(float d) { float m = 0; for (int i = 0; i <= 200; i++) m = Math.Max(m, Courbes.Aiguille(i / 200f, d)); return m; }
+        Check("aiguille : dépassement plafonné à 3 px (40, 200, 375 px), aucun au-delà", (Peak(40) - 1) * 40 <= 3.01f && (Peak(200) - 1) * 200 <= 3.01f && (Peak(375) - 1) * 375 <= 3.01f && Peak(1000) <= 1.0001f && Peak(40) > 1, $"{(Peak(40) - 1) * 40:0.00} {(Peak(200) - 1) * 200:0.00} px");
+        Check("aiguille : arrive à 1, durée 160 + 0,08 ms/px bornée 160–260", Courbes.Aiguille(1, 200) == 1 && Courbes.DureeAiguille(0) == 160 && Courbes.DureeAiguille(500) == 200 && Courbes.DureeAiguille(-3000) == 260);
+        Check("interruption : temps restant × 0,8, au moins 120 ms", Recueil.DureeReprise(500) == 400 && Recueil.DureeReprise(50) == 120);
+        // aiguille de 100 px à x = 200 (centre 250), pastille : trait d'arrivée à x = 900, trait de 24 px
+        RecueilImage F(float ms) => Recueil.Aller(ms, 200, 100, 900, 24, true);
+        int g = Recueil.Glisse(900 - 238);
+        var a0 = F(0); var a1 = F(80); var a2 = F(140); var aMid = F(140 + g / 2f); var a3 = F(140 + g); var a4 = F(140 + g + 120); var aEnd = F(Recueil.DureeAller(662, true));
+        Check("t = 0 : aiguille pleine sur la porte, pas encore de trait", a0.GateA == 1 && a0.GateW == 100 && a0.TrailA == 0 && a0.Pour == 0 && a0.Dim == 0 && F(100).Dim == 0);
+        Check("temps 1 : l'aiguille se resserre (centrée) et s'efface, le trait s'ouvre au seuil depuis le centre de la porte", a1.GateA > 0 && a1.GateA < 1 && a1.GateW < 100 && a1.GateW > 24 && Math.Abs(a1.GateX + a1.GateW / 2 - 250) < .01f && a1.TrailA > 0 && Math.Abs(a1.TrailX + a1.TrailW / 2 - 250) < .01f && a1.TrailW > 0 && a1.TrailW <= 24, $"{a1.GateA} {a1.GateW}");
+        var a70 = F(70);
+        Check("jury D10 · fondu croisé : aiguille et trait tous deux à ≈ 50 % vers 70 ms, le trait arrive en (0.2, 0, 0, 1)", a70.GateA is > .4f and < .6f && a70.TrailA is > .4f and < .6f && a70.TrailW > 24 * .85f, $"porte {a70.GateA:0.00} trait {a70.TrailA:0.00} largeur {a70.TrailW:0.0}");
+        Check("fin du temps 1 : plus d'aiguille, trait plein sous la porte", a2.GateA == 0 && a2.TrailA == 1 && Math.Abs(a2.TrailX - 238) < .01f);
+        float headMid = aMid.TrailX + aMid.TrailW - 24;
+        Check("temps 2 : à mi-temps, la tête du trait a passé la moitié du chemin (départ lent, arrivée douce)", headMid > (238 + 900) / 2f && headMid < 238 + .8f * (900 - 238) && aMid.Dim > 0 && aMid.Dim < 1, $"{headMid}");
+        Check("jury D3 · courbe du trajet (0.45, 0, 0.2, 1)", Math.Abs(Recueil.Trajet(.3f) - Courbes.Bezier(.45f, 0, .2f, 1, .3f)) < 1e-6f && Recueil.Trajet(.5f) is > .5f and < .8f, Recueil.Trajet(.5f).ToString());
+        // jury D2 / D3 : image par image à 60 i/s (trait de 32 px) ; avant : 19 px puis 378 px pour le même intervalle
+        (float Step, float MinW, float MaxW, int Ms) Trajet60(float dist)
+        {
+            float maxStep = 0, minW = 1e9f, maxW = 0;
+            RecueilImage? prev = null;
+            int gl = Recueil.Glisse(dist);
+            for (float ms = 140; ms <= 140 + gl; ms += 1000f / 60)
+            {
+                var im = Recueil.Aller(ms, 50, 120, 50 + 60 - 16 + dist, 32, true);
+                if (prev is { } pv) maxStep = Math.Max(maxStep, Math.Max(Math.Abs(im.TrailX - pv.TrailX), Math.Abs(im.TrailX + im.TrailW - pv.TrailX - pv.TrailW)));
+                minW = Math.Min(minW, im.TrailW); maxW = Math.Max(maxW, im.TrailW); prev = im;
+            }
+            return (maxStep, minW, maxW, gl);
+        }
+        var t900 = Trajet60(900); var t1405 = Trajet60(1405);
+        Check("DA K2 · trait étiré : 32 px au repos, 32 + min(96, Δx d'une image) en route (avant : 48 au plus)", t1405.MinW >= 32 - .01f && t1405.MaxW <= 128.01f && t1405.MaxW > 80, $"{t1405.MinW:0.0}–{t1405.MaxW:0.0} px");
+        // DA K2 · aller à 60 i/s, toutes les images : l'intervalle [x, x + largeur] de l'image n recoupe ou touche celui de l'image n − 1
+        // (avant : trait de 80 px pour 90 à 108 px par image, trous de 1 à 29 px). Distances de 40 px à 4 000 px (très grand écran).
+        (float Gap, int Pairs) Trous(float dist, float seg)
+        {
+            float gap = 0; int pairs = 0; RecueilImage? prev = null;
+            float nx = 50, nw = 120, toX = nx + nw / 2 - seg / 2 + dist;
+            int tot = Recueil.DureeAller(dist, true);
+            for (float ms = 0; ms <= tot + 1; ms += Recueil.Image)
+            {
+                var im = Recueil.Aller(ms, nx, nw, toX, seg, true);
+                if (prev is { } pv && pv.TrailW > 0 && im.TrailW > 0 && pv.TrailA > 0 && im.TrailA > 0)
+                {
+                    float g2 = Math.Max(im.TrailX - (pv.TrailX + pv.TrailW), pv.TrailX - (im.TrailX + im.TrailW));
+                    gap = Math.Max(gap, g2); pairs++;
+                }
+                prev = im;
+            }
+            return (gap, pairs);
+        }
+        var trous = new[] { 40f, 300, 900, 1405, 2200, 4000, -900, -1405 }.Select(d => (d, r: Trous(d, 32))).ToList();
+        var trous40 = new[] { 900f, 1405, 2600 }.Select(d => (d, r: Trous(d, 40))).ToList(); // écran à 125 % : trait de 40 px
+        Check("DA K2 · aller à 60 i/s : chaque image du trait recouvre ou touche la précédente (aucun trou), à toutes les distances",
+            trous.Concat(trous40).All(t => t.r.Gap <= 0.001f && t.r.Pairs > 20), string.Join(" · ", trous.Select(t => $"{t.d:0} px : {Math.Max(0, t.r.Gap):0.0}")));
+        Check("DA K2 · ancien plafond (1,5 × seg) : le constat des trous est bien reproduit par la mesure", OldGap(1405) > 0, $"{OldGap(1405):0.0} px de trou avec 1,5 × seg");
+        float OldGap(float dist)
+        {
+            // même trajet que Recueil.Aller (temps 2), avec l'ancien étirement min(1,5 × seg, Δx)
+            float seg = 32, fromX = 50 + 60 - 16, toX = fromX + dist, gap = 0, px = float.NaN, pw = 0; int gl = Recueil.Glisse(dist);
+            for (float u = 0; u <= gl; u += Recueil.Image)
+            {
+                float x = fromX + (toX - fromX) * Recueil.Trajet(u / gl), dx = x - (fromX + (toX - fromX) * Recueil.Trajet(Math.Max(0, u - Recueil.Image) / gl));
+                float e = Math.Min(seg * 1.5f, Math.Abs(dx)), tx = dx >= 0 ? x - e : x, tw = seg + e;
+                if (!float.IsNaN(px)) gap = Math.Max(gap, Math.Max(tx - (px + pw), px - (tx + tw)));
+                px = tx; pw = tw;
+            }
+            return gap;
+        }
+        Check("jury D3 · 900 px à 60 i/s : aucun bord du trait ne bouge de plus d'environ 80 px d'une image à l'autre", t900.Step <= 85, $"pas max {t900.Step:0.0} px sur {t900.Ms} ms");
+        Check("jury D3 · 1 405 px (plafond de 560 ms) : pas max ≤ 120 px à 60 i/s, le trait étiré (jusqu'à 128 px) le couvre en entier", t1405.Step <= 120, $"pas max {t1405.Step:0.0} px sur {t1405.Ms} ms");
+        Check("fin du temps 2 : le trait est sous la pastille", Math.Abs(a3.TrailX - 900) < .01f && a3.TrailW == 24 && a3.Pour == 0);
+        Check("temps 3 : le trait s'est résorbé en 120 ms, la pastille se remplit", a4.TrailA == 0 && a4.TrailW == 0 && a4.Pour > .5f && a4.Pour < 1, $"{a4.Pour}");
+        Check("fin : pastille pleine, tête atténuée (500 ms dès 160 ms, décélérée, jamais linéaire)", aEnd.Pour == 1 && aEnd.Dim == 1 && aEnd.GateA == 0 && F(160 + 250).Dim > .6f && F(660).Dim == 1, F(160 + 250).Dim.ToString());
+        Check("durée totale ≈ 900 ms", Recueil.DureeAller(662, true) == 140 + g + 300 && Recueil.DureeAller(662, true) is > 800 and < 1100, Recueil.DureeAller(662, true) + " ms");
+        var m1 = Recueil.Aller(120, 200, 100, 0, 24, false); var m2 = Recueil.Aller(660, 200, 100, 0, 24, false);
+        Check("pastille masquée : effacement sur place (240 ms), aucun trait, tête atténuée quand même", m1.GateA > 0 && m1.GateA < 1 && m1.TrailA == 0 && m1.GateX < 0 && m2.GateA == 0 && m2.Dim == 1 && m2.Pour == 0);
+        var r1 = Recueil.RetourImage(100, true); var r2 = Recueil.RetourImage(200, true); var r3 = Recueil.RetourImage(500, true);
+        var r0 = Recueil.RetourImage(60, true);
+        Check("reprise : la pastille se vide en 200 ms ; jury D2 : l'aiguille revient dès 100 ms, pendant le vidage, la tête avec elle (300 ms)", r0.GateA == 0 && r1.Pour > 0 && r1.Pour < 1 && r1.GateA == 1 && r1.Dim == 1 && r2.Pour == 0 && r2.GateA == 1 && r3.Dim == 0 && Recueil.DureeRetour(true) == 400);
+        // jury D2 · aiguille élastique : de la pastille (x 1 500, 32 px) à la porte (x 95, 200 px), 1 405 px
+        float eStep = 0, eOver = 0, eMaxW = 0, eGap = 0; (float L, float R)? ep = null; int ed = Recueil.Glisse(95 + 100 - 1516);
+        bool eOrder = true;
+        for (float ms = 0; ms <= ed + Recueil.Traine + 1; ms += 1000f / 60)
+        {
+            var e = Recueil.Elastique(ms, 1500, 32, 95, 200, ed);
+            if (ep is { } q) { eStep = Math.Max(eStep, Math.Max(Math.Abs(e.L - q.L), Math.Abs(e.R - q.R))); eGap = Math.Max(eGap, e.R < q.L ? q.L - e.R : 0); eOrder &= e.L <= q.L + .01f && e.R <= q.R + .01f; }
+            eOver = Math.Max(eOver, Math.Max(95 - e.L, 0)); eMaxW = Math.Max(eMaxW, e.R - e.L); ep = e;
+        }
+        var eEnd = Recueil.Elastique(ed + Recueil.Traine, 1500, 32, 95, 200, ed);
+        Check("jury D2 · élastique : bord avant (0.4, 0, 0.2, 1) sur Glisse(d), bord arrière 80 ms plus tard ; elle s'allonge puis se pose", Math.Abs(eEnd.L - 95) < .01f && Math.Abs(eEnd.R - 295) < .01f && eMaxW > 232 && eOrder && Recueil.DureeElastique(-1405) == ed + 80, $"largeur max {eMaxW:0} px");
+        Check("jury D2 · dépassement ≤ 3 px", eOver <= 3, $"{eOver:0.00} px");
+        Check("jury D2 · à 60 i/s, l'aiguille d'une image recouvre toujours celle d'avant (aucun trou), bord avant ≤ 120 px par image (avant : 506 px d'un coup)", eGap == 0 && eStep <= 120, $"trou max {eGap:0} px · pas max {eStep:0.0} px sur {ed + 80} ms");
+        // jury D9 · recueil relancé pendant un retour : le trait glisse jusqu'à la pastille
+        var wv = new RecueilImage(1, -1, 0, 0, 0, 0, .3f, .4f);
+        var v0 = Recueil.MixVers(wv, 400, 1200, 32, 0, 380, 72); var vMid = Recueil.MixVers(wv, 400, 1200, 32, .5f); var v1 = Recueil.MixVers(wv, 400, 1200, 32, 1);
+        Check("jury D9 · MixVers : part de l'aiguille, glisse vers la pastille, s'y résorbe ; pastille pleine, tête recueillie", v0.TrailX == 400 && v0.GateA == 1 && v0.GateX == 380 && vMid.TrailX > 600 && vMid.TrailX < 1200 && vMid.TrailA == 1 && v1.TrailW == 0 && v1.TrailA == 0 && v1.Pour == 1 && v1.Dim == 1 && v1.GateA == 0, $"{vMid.TrailX:0}");
+        var vt = Recueil.MixVers(new RecueilImage(0, -1, 0, 700, 40, .8f, .5f, 1), 0, 1200, 32, 0);
+        Check("jury D9 · un trait déjà en route repart d'où il est", vt.TrailX == 700 && vt.TrailW == 40 && vt.TrailA >= .8f);
+        // jury D11 · remplissage OutCubic sur 280 ms
+        var fill = Recueil.Aller(140 + g + 140, 200, 100, 900, 24, true);
+        Check("jury D11 · remplissage de la pastille en OutCubic (280 ms)", Math.Abs(fill.Pour - Recueil.OutCubic(.5f)) < 1e-5f && Recueil.Aller(140 + g + 280, 200, 100, 900, 24, true).Pour == 1, $"{fill.Pour:0.000}");
+        Check("reprise sans pastille : réapparition sur place en 240 ms", Recueil.RetourImage(120, false).GateA is > 0 and < 1 && Recueil.RetourImage(240, false).GateA == 1 && Recueil.RetourImage(300, false).Dim == 0);
+
+        var day = new PrayerDay { Date = new DateTime(2026, 12, 22), City = "Test", Times = new() { ("Fajr", "Fajr", new TimeSpan(7, 7, 0)), ("Sunrise", "Lever", new TimeSpan(8, 26, 0)), ("Dhuhr", "Dhuhr", new TimeSpan(13, 0, 0)), ("Asr", "Asr", new TimeSpan(14, 21, 0)), ("Maghrib", "Maghrib", new TimeSpan(16, 43, 0)), ("Isha", "Isha", new TimeSpan(19, 0, 0)) } };
+        var d = day.Date;
+        Check("heure atteinte : pendant 10 min, Lever jamais", Recueil.Atteinte(day, d.AddHours(13).AddMinutes(9.9))?.Name == "Dhuhr" && Recueil.Atteinte(day, d.AddHours(13).AddMinutes(10)) == null && Recueil.Atteinte(day, d.AddHours(8).AddMinutes(27)) == null && Recueil.Atteinte(day, d.AddHours(12.99)) == null);
+        Check("pastille hors recueil : texte habituel", Recueil.Pastille(day, d.AddHours(13).AddMinutes(2), false, false, default) == null);
+        var p1 = Recueil.Pastille(day, d.AddHours(13).AddMinutes(2), true, false, default);
+        Check("à l'heure : « ☼  Dhuhr · maintenant » (soleil le jour) + infobulle de la pause", p1?.Text == "☼  Dhuhr · maintenant" && p1?.Tip == "C’est l’heure de Dhuhr. Clique pour la pause prière : le son de tes onglets est coupé.", p1?.Text);
+        var p2 = Recueil.Pastille(day, d.AddHours(13).AddMinutes(16), true, true, d.AddHours(13).AddMinutes(2));
+        Check("pause au-delà de 10 min : « ☼  Pause prière · 14 min » (icône de la dernière prière)", p2?.Text == "☼  Pause prière · 14 min" && p2?.Tip == "Clique pour remettre le son.", p2?.Text);
+        var p3 = Recueil.Pastille(day, d.AddHours(15).AddMinutes(30), true, true, d.AddHours(15).AddMinutes(20));
+        Check("pause lancée avant l'heure : « ☾  Maghrib 16:43 · en pause »", p3?.Text == "☾  Maghrib 16:43 · en pause", p3?.Text);
+        var p4 = Recueil.Pastille(day, d.AddHours(13).AddMinutes(3), true, true, d.AddHours(12).AddMinutes(50));
+        Check("pause avant l'heure, puis l'heure arrive : « maintenant »", p4?.Text == "☼  Dhuhr · maintenant" && p4?.Tip == "Clique pour remettre le son.", p4?.Text);
+        Check("sans horaires, en pause : « Pause prière · N min » (pas d'icône)", Recueil.Pastille(null, d.AddMinutes(7), true, true, d)?.Text == "Pause prière · 7 min");
+        Check("jury 13 · lune seulement pour Fajr, Maghrib et ʿIshāʾ ; soleil sobre pour Dhuhr et ʿAṣr ; rien pour le lever", Recueil.Icone("Fajr") == "☾  " && Recueil.Icone("Maghrib") == "☾  " && Recueil.Icone("Isha") == "☾  " && Recueil.Icone("Dhuhr") == "☼  " && Recueil.Icone("Asr") == "☼  " && Recueil.Icone("Sunrise") == "" && Recueil.Icone(day, "Maghrib") == "☾  " && Recueil.Icone(day, "Asr") == "☼  ");
+        var ech = Recueil.Echantillons(day);
+        Check("jury 13 · largeur fixe : mesurée sur les textes les plus longs (compte à rebours, maintenant, en pause, pause prière)", ech.Count == 2 + 5 * 3 && ech.Contains("☾  Maghrib 00:00 · 59 min") && ech.Contains("☼  Dhuhr 00:00 · en pause") && ech.Contains("☾  Pause prière · 99 min") && !ech.Any(x => x.Contains("Lever")), ech.Count.ToString());
+        Check("clé : une fois par prière et par jour", Recueil.Cle(d.AddHours(13), "Dhuhr") == "20261222-Dhuhr");
+    }
+
+    /// Couvre-feu, minuteur de sommeil et tâche du jour (Features/Couvrefeu.Logique.cs).
+    static void CouvrefeuTests()
+    {
+        Section("Couvre-feu et tâche du jour");
+        var bed = Couvrefeu.DefaultBed;
+        DateTime D(int day, int h, int m) => new DateTime(2026, 12, day, h, m, 0);
+
+        Check("coucher par défaut 21:30, départ 5:00", Couvrefeu.Hm(bed) == "21:30" && Couvrefeu.Hm(Couvrefeu.DefaultDepart) == "05:00");
+        Check("lecture de l'heure : « 22:15 », « 23h », « 0:30 »",
+            Couvrefeu.ParseBed("22:15") == new TimeSpan(22, 15, 0) && Couvrefeu.ParseBed("23h") == new TimeSpan(23, 0, 0) && Couvrefeu.ParseBed("0:30") == new TimeSpan(0, 30, 0));
+        Check("heure illisible ou absurde (midi, 25:00, vide) → 21:30",
+            Couvrefeu.ParseBed("12:00") == bed && Couvrefeu.ParseBed("25:00") == bed && Couvrefeu.ParseBed("") == bed && Couvrefeu.ParseBed(null) == bed && Couvrefeu.ParseBed("ab") == bed);
+        Check("départ illisible → 5:00, « 4:30 » gardé", Couvrefeu.ParseDepart("x") == Couvrefeu.DefaultDepart && Couvrefeu.ParseDepart("4:30") == new TimeSpan(4, 30, 0));
+
+        Check("21:29 : pas encore", !Couvrefeu.IsActive(D(22, 21, 29), bed));
+        Check("21:30 pile : couvre-feu", Couvrefeu.IsActive(D(22, 21, 30), bed));
+        Check("minuit franchi (02:10) : toujours la nuit d'hier", Couvrefeu.ActiveStart(D(23, 2, 10), bed) == D(22, 21, 30));
+        Check("se termine tout seul à 4 h (03:59 oui, 04:00 non)", Couvrefeu.IsActive(D(23, 3, 59), bed) && !Couvrefeu.IsActive(D(23, 4, 0), bed));
+        Check("en journée (14:00) : rien", !Couvrefeu.IsActive(D(23, 14, 0), bed));
+        var late = new TimeSpan(0, 30, 0);
+        Check("coucher après minuit (00:30) : 23:50 non, 00:40 oui, 04:00 non",
+            !Couvrefeu.IsActive(D(22, 23, 50), late) && Couvrefeu.ActiveStart(D(23, 0, 40), late) == D(23, 0, 30) && !Couvrefeu.IsActive(D(23, 4, 0), late));
+        Check("prochain coucher après minuit vu le soir : c'est la nuit qui vient", Couvrefeu.NextStart(D(22, 22, 0), late) == D(23, 0, 30));
+        Check("veille de vendredi (jeu. 24 déc.) : même heure, rien de spécial", Couvrefeu.ActiveStart(D(24, 22, 0), bed) == D(24, 21, 30));
+
+        Check("notification : 21:00 oui (30 min avant)", Couvrefeu.ShouldWarn(D(22, 21, 0), bed, true, "", ""));
+        Check("notification : 20:59 non (trop tôt)", !Couvrefeu.ShouldWarn(D(22, 20, 59), bed, true, "", ""));
+        Check("notification : une seule par nuit", !Couvrefeu.ShouldWarn(D(22, 21, 10), bed, true, "20261222", ""));
+        Check("notification : rien si désactivé ou levé ce soir",
+            !Couvrefeu.ShouldWarn(D(22, 21, 10), bed, false, "", "") && !Couvrefeu.ShouldWarn(D(22, 21, 10), bed, true, "", "20261222"));
+        Check("notification : pas après l'heure du coucher", !Couvrefeu.ShouldWarn(D(22, 21, 31), bed, true, "", ""));
+
+        Check("désactivé par défaut : jamais appliqué", !Couvrefeu.Applies(D(22, 22, 0), bed, false, ""));
+        Check("levé pour cette nuit : pas appliqué, même après minuit", !Couvrefeu.Applies(D(23, 1, 0), bed, true, "20261222"));
+        Check("levé hier : appliqué ce soir", Couvrefeu.Applies(D(23, 22, 0), bed, true, "20261222"));
+        Check("clé de la nuit : en cours, sinon la prochaine", Couvrefeu.CurrentOrNextKey(D(23, 1, 0), bed) == "20261222" && Couvrefeu.CurrentOrNextKey(D(23, 15, 0), bed) == "20261223");
+
+        var sites = Bulle.DefaultSites;
+        var passes = new Dictionary<string, DateTime>();
+        var now = D(22, 22, 0);
+        Check("couvre-feu : YouTube passe par la porte", Couvrefeu.ShouldGate("https://www.youtube.com/watch?v=x", true, sites, passes, now));
+        Check("couvre-feu : Wikipédia s'ouvre", !Couvrefeu.ShouldGate("https://fr.wikipedia.org/", true, sites, passes, now));
+        Check("couvre-feu : jamais Nur Live ni une page intégrée", !Couvrefeu.ShouldGate("https://litebrowser.home/nurlive/index.html", true, sites, passes, now, local: true));
+        Check("hors couvre-feu : rien", !Couvrefeu.ShouldGate("https://www.twitch.tv/x", false, sites, passes, now));
+        passes["twitch.tv"] = now.AddMinutes(3);
+        Check("passe « 5 min » en cours : Twitch s'ouvre", !Couvrefeu.ShouldGate("https://www.twitch.tv/x", true, sites, passes, now));
+        Check("passe fini : la porte revient", Couvrefeu.ShouldGate("https://www.twitch.tv/x", true, sites, passes, now.AddMinutes(4)));
+        Check("onglet allé sur Twitch pendant le passe : retenu (clips.twitch.tv compris)",
+            Couvrefeu.PassSiteFor("https://clips.twitch.tv/abc", passes, now) == "twitch.tv");
+        Check("YouTube sans passe, ou passe fini : onglet pas retenu",
+            Couvrefeu.PassSiteFor("https://www.youtube.com/", passes, now) == null && Couvrefeu.PassSiteFor("https://www.twitch.tv/x", passes, now.AddMinutes(4)) == null);
+        Check("aucun passe : rien", Couvrefeu.PassSiteFor("https://www.twitch.tv/x", new Dictionary<string, DateTime>(), now) == null && Couvrefeu.PassSiteFor(null, passes, now) == null);
+
+        // Alertes gardées pendant Focus / la prière (Features/AlertesCalmes.cs) : une seule notification, texte relu à la sortie
+        Check("raison : Bulle Focus", AlertesRetenues.During(new[] { AlertesRetenues.Focus, AlertesRetenues.Focus }) == "pendant ta Bulle Focus");
+        Check("raison : prière", AlertesRetenues.During(new[] { AlertesRetenues.Priere }) == "pendant ta prière");
+        Check("raison mélangée ou inconnue : rien", AlertesRetenues.During(new[] { AlertesRetenues.Focus, AlertesRetenues.Priere }) == "" && AlertesRetenues.During(new string[] { null }) == "" && AlertesRetenues.During(null) == "");
+        long nowMs = 1_800_000_000_000; // 15 janv. 2027, 08:00 UTC
+        M8Match Mm(long ts, string status, bool unknown = false) => new() { Id = "m1", Game = "valorant", Ts = ts, OpponentShort = "KC", Tournament = "VCT", Stage = "Finale", Status = status, TimeUnknown = unknown };
+        var tz = TimeZoneInfo.Utc;
+        Check("match pas commencé : minutes recalculées (plus de « dans 30 min » périmé)",
+            AlertesRetenues.MatchTitle(Mm(1_800_000_600, "upcoming"), "M8 vs KC dans 30 min", nowMs, tz) == "M8 vs KC dans 10 min",
+            AlertesRetenues.MatchTitle(Mm(1_800_000_600, "upcoming"), "M8 vs KC dans 30 min", nowMs, tz));
+        Check("match pas commencé, heure plus connue : titre gardé",
+            AlertesRetenues.MatchTitle(Mm(1_800_000_600, "upcoming", unknown: true), "M8 vs KC dans 30 min", nowMs, tz) == "M8 vs KC dans 30 min");
+        Check("match commencé : « a commencé à 07:30 »",
+            AlertesRetenues.MatchTitle(Mm(1_800_000_000 - 1800, "live"), "M8 vs KC : c'est parti !", nowMs, tz) == "M8 vs KC a commencé à 07:30",
+            AlertesRetenues.MatchTitle(Mm(1_800_000_000 - 1800, "live"), "x", nowMs, tz));
+        Check("match fini ou introuvable : rien",
+            AlertesRetenues.MatchTitle(Mm(1_800_000_000 - 9000, "finished"), "x", nowMs, tz) == null && AlertesRetenues.MatchTitle(null, "x", nowMs, tz) == null);
+        Check("infos du match : jeu · tournoi · étape", AlertesRetenues.MatchInfo(Mm(0, "live")) == M8.Info("valorant").Label + " · VCT · Finale", AlertesRetenues.MatchInfo(Mm(0, "live")));
+        var both = AlertesRetenues.Compose("M8 vs KC a commencé à 07:30", "Valorant · VCT", new[] { "Gotaga", "Kameto" }, "pendant ta prière");
+        Check("match + lives : UNE notification, titre du match, lives dans le texte",
+            both.Title == "M8 vs KC a commencé à 07:30" && both.Body == "Valorant · VCT · en live aussi : Gotaga, Kameto · gardé pendant ta prière — clique pour regarder le match.", both.Body);
+        var one = AlertesRetenues.Compose(null, null, new[] { "Gotaga" }, "pendant ta Bulle Focus");
+        Check("un seul live : « Passé en direct pendant ta Bulle Focus »", one.Title == "Gotaga est en live" && one.Body == "Passé en direct pendant ta Bulle Focus. Clique pour regarder.", one.Body);
+        var many = AlertesRetenues.Compose(null, null, new[] { "A", "B", "C", "D" }, "");
+        Check("4 lives sans raison connue : pas de « pendant ta pause »", many.Title == "4 chaînes en live" && many.Body == "A, B, C… · clique pour les regarder ensemble.", many.Title + " | " + many.Body);
+        Check("match fini et aucun live encore en direct : aucune notification", AlertesRetenues.Compose(null, null, new string[0], "pendant ta prière").Title == null);
+
+        Check("texte du soir", Couvrefeu.GateText(D(22, 21, 30), Couvrefeu.DefaultDepart) == "Couvre-feu : il est 21 h 30, demain départ à 5 h.", Couvrefeu.GateText(D(22, 21, 30), Couvrefeu.DefaultDepart));
+        Check("texte après minuit", Couvrefeu.GateText(D(23, 0, 5), new TimeSpan(4, 45, 0)) == "Couvre-feu : il est 0 h 05, départ à 4 h 45 ce matin.", Couvrefeu.GateText(D(23, 0, 5), new TimeSpan(4, 45, 0)));
+        Check("minuteur de sommeil : 15, 30, 60 seulement", Couvrefeu.CleanSleep(15) == 15 && Couvrefeu.CleanSleep(60) == 60 && Couvrefeu.CleanSleep(45) == 0 && Couvrefeu.CleanSleep(-1) == 0);
+
+        var today = new DateTime(2026, 12, 22);
+        Check("tâche : une seule ligne, espaces nettoyés", TacheDuJour.Clean("  réviser\r\nle   chapitre 3 ") == "réviser le chapitre 3");
+        Check("tâche : coupée à 140 caractères", TacheDuJour.Clean(new string('a', 300)).Length == TacheDuJour.MaxLength);
+        Check("tâche du jour gardée aujourd'hui", TacheDuJour.ForToday("Lecture", "2026-12-22", false, today) == ("Lecture", false, ""));
+        Check("tâche faite aujourd'hui : reste marquée faite", TacheDuJour.ForToday("Lecture", "2026-12-22", true, today) == ("Lecture", true, ""));
+        Check("le lendemain : champ vide, tâche d'hier proposée", TacheDuJour.ForToday("Lecture", "2026-12-21", false, today) == ("", false, "Lecture"));
+        Check("le lendemain d'une tâche faite : rien à reprendre", TacheDuJour.ForToday("Lecture", "2026-12-21", true, today) == ("", false, ""));
+        Check("tâche d'il y a 3 jours : oubliée", TacheDuJour.ForToday("Lecture", "2026-12-19", false, today) == ("", false, ""));
+        Check("pas de tâche : rien", TacheDuJour.ForToday(null, null, false, today) == ("", false, ""));
+
+        // Perf P2 : navigation interne (pushState) et préavis
+        var liste = new[] { "youtube.com", "twitch.tv", "tiktok.com" };
+        var rien = new Dictionary<string, DateTime>();
+        var t0 = new DateTime(2026, 12, 22, 22, 0, 0);
+        Check("interne : autre vidéo YouTube (v=) → porte", Couvrefeu.ShouldGateInternal("https://www.youtube.com/watch?v=AAA", "https://www.youtube.com/watch?v=BBB&pp=x", true, liste, rien, t0));
+        Check("interne : même vidéo, paramètre ajouté ou ancre → rien", !Couvrefeu.ShouldGateInternal("https://www.youtube.com/watch?v=AAA", "https://www.youtube.com/watch?v=AAA&t=42s", true, liste, rien, t0)
+            && !Couvrefeu.ShouldGateInternal("https://www.twitch.tv/gentlemates", "https://www.twitch.tv/gentlemates#chat", true, liste, rien, t0)
+            && !Couvrefeu.ShouldGateInternal("https://www.twitch.tv/gentlemates", "https://www.twitch.tv/gentlemates/", true, liste, rien, t0));
+        Check("interne : autre chaîne Twitch → porte", Couvrefeu.ShouldGateInternal("https://www.twitch.tv/gentlemates", "https://www.twitch.tv/kamet0", true, liste, rien, t0));
+        Check("interne : site hors liste, couvre-feu pas en cours, autre site → rien",
+            !Couvrefeu.ShouldGateInternal("https://example.com/a", "https://example.com/b", true, liste, rien, t0)
+            && !Couvrefeu.ShouldGateInternal("https://www.twitch.tv/a", "https://www.twitch.tv/b", false, liste, rien, t0)
+            && !Couvrefeu.ShouldGateInternal("https://www.twitch.tv/a", "https://www.youtube.com/b", true, liste, rien, t0));
+        Check("interne : passe « 5 min » en cours → rien", !Couvrefeu.ShouldGateInternal("https://www.twitch.tv/a", "https://www.twitch.tv/b", true, liste,
+            new Dictionary<string, DateTime> { ["twitch.tv"] = t0.AddMinutes(3) }, t0));
+        Check("interne : Nur Live et pages intégrées (local) → jamais", !Couvrefeu.ShouldGateInternal("https://www.twitch.tv/a", "https://www.twitch.tv/b", true, liste, rien, t0, local: true));
+        Check("préavis : les 2 premiers sites de la vraie liste", Couvrefeu.WarnSubject(liste) == "YouTube, Twitch et les autres sites qui distraient passent"
+            && Couvrefeu.WarnSubject(new[] { "reddit.com", "kick.com" }) == "Reddit et Kick passent" && Couvrefeu.WarnSubject(new[] { "x.com" }) == "X passe",
+            Couvrefeu.WarnSubject(liste));
+        Check("préavis : liste vide → « les sites qui distraient »", Couvrefeu.WarnSubject(Array.Empty<string>()) == "les sites qui distraient passent" && Couvrefeu.WarnSubject(null) == "les sites qui distraient passent");
+    }
+
     static void FocusTests()
     {
         Section("Horaires : suivre Sanctuary");
@@ -706,6 +1128,7 @@ static class Program
         var hd = Prayers.ParseSanctuary(hubJson, new DateTime(2026, 12, 21));
         Check("réponse réelle du hub (21/12) : 6 horaires, ville et source", hd != null && hd.Times.Count == 6 && hd.City == "Creutzwald" && hd.Source == "Sanctuary (UOIF)", hd == null ? "null" : string.Join(" ", hd.Times.Select(x => x.Key + "=" + x.Time)));
         Check("… Isha à 19:00 comme dans l'appli", hd != null && hd.Times.Any(x => x.Key == "Isha" && x.Time == new TimeSpan(19, 0, 0)));
+        Check("… date hégirienne calculée en local (le hub ne la donne pas)", hd?.Hijri?.Contains("1448") == true, hd?.Hijri ?? "null");
         Check("Sanctuary sans horaires (ok:false) → calcul habituel", Prayers.ParseSanctuary("{\"ok\":false}", DateTime.Today) == null);
         Check("réponse illisible ou heures absurdes → calcul habituel", Prayers.ParseSanctuary("<html>", DateTime.Today) == null
             && Prayers.ParseSanctuary("{\"ok\":true,\"times\":{\"Fajr\":\"99:99\",\"Dhuhr\":\"13:00\"}}", DateTime.Today) == null);
@@ -745,6 +1168,84 @@ static class Program
         Check("Sanctuary : verrou Focus en cours lu", Bulle.ParseHub("{\"ok\":true,\"focusLock\":true,\"endsAt\":2000000}", nowMs) == (true, 2000000));
         Check("Sanctuary : verrou fini ou ok:false ou illisible → rien", Bulle.ParseHub("{\"ok\":true,\"focusLock\":true,\"endsAt\":5}", nowMs) == (false, 0)
             && Bulle.ParseHub("{\"ok\":false}", nowMs) == (false, 0) && Bulle.ParseHub("<html>", nowMs) == (false, 0) && Bulle.ParseHub(null, nowMs) == (false, 0));
+
+        Section("Porte chronométrée (Zaki B)");
+        var always = Bulle.DefaultAlways;
+        var noneA = new Dictionary<string, DateTime>();
+        Check("journée : TikTok passe par la porte hors bulle", Bulle.ShouldGate("https://www.tiktok.com/@x", false, sites, none, now, false, true, always, noneA));
+        Check("journée : un Short passe par la porte, pas le reste de YouTube", Bulle.ShouldGate("https://www.youtube.com/shorts/abc", false, sites, none, now, false, true, always, noneA)
+            && !Bulle.ShouldGate("https://www.youtube.com/watch?v=x", false, sites, none, now, false, true, always, noneA));
+        Check("journée : faux ami « /shortsx » et « notiktok.com » : pas de porte", !Bulle.ShouldGate("https://www.youtube.com/shortsx", false, sites, none, now, false, true, always, noneA)
+            && !Bulle.ShouldGate("https://notiktok.com/", false, sites, none, now, false, true, always, noneA));
+        Check("option coupée : TikTok s'ouvre hors bulle", !Bulle.ShouldGate("https://www.tiktok.com/", false, sites, none, now, false, false, always, noneA));
+        Check("Nur Live / pages de LiteBrowser : jamais, même dans la liste", !Bulle.ShouldGate("https://litebrowser.home/multi.html", true, new[] { "litebrowser.home" }, none, now, true, true, new[] { "litebrowser.home" }, noneA));
+        var ap = new Dictionary<string, DateTime> { ["tiktok.com"] = now.AddMinutes(15) };
+        Check("passe de la journée en cours : TikTok s'ouvre, la porte revient à la fin", !Bulle.ShouldGate("https://www.tiktok.com/", false, sites, none, now, false, true, always, ap)
+            && Bulle.ShouldGate("https://www.tiktok.com/", false, sites, none, now.AddMinutes(16), false, true, always, ap));
+        var dB = Bulle.Decide("https://www.youtube.com/shorts/a", true, sites, none, true, always, noneA, now);
+        Check("bulle et journée sur le même site : la bulle décide (un passe par bulle)", dB.Gate && dB.Key == "youtube.com" && !dB.Always, dB.ToString());
+        var dJ = Bulle.Decide("https://m.tiktok.com/v/1", false, sites, none, true, always, noneA, now);
+        Check("journée : clé « tiktok.com », mode toujours", dJ.Gate && dJ.Key == "tiktok.com" && dJ.Always, dJ.ToString());
+        Check("liste de la journée : vide → TikTok et Shorts ; adresses nettoyées", Bulle.ParseAlways("").SequenceEqual(always)
+            && Bulle.ParseAlways("https://www.Instagram.com/reels/, x.com").SequenceEqual(new[] { "instagram.com/reels", "x.com" }));
+        Check("passe : 5 ou 15 min, autre valeur → 5", Bulle.CleanPass(15) == 15 && Bulle.CleanPass(5) == 5 && Bulle.CleanPass(60) == 5 && Bulle.CleanPass(0) == 5);
+        Check("comptage : affiché + (focus ou vidéo), jamais réduit", Bulle.ShouldCount(true, false, true, false) && Bulle.ShouldCount(true, false, false, true)
+            && !Bulle.ShouldCount(true, false, false, false) && !Bulle.ShouldCount(false, false, true, true) && !Bulle.ShouldCount(true, true, true, true));
+        Check("pas de comptage : 5 s → 5, 25 s → 10 (plafond), veille (2 min) ou horloge reculée → 0", Bulle.Step(now, now.AddSeconds(5)) == 5 && Bulle.Step(now, now.AddSeconds(25)) == 10
+            && Bulle.Step(now, now.AddMinutes(2)) == 0 && Bulle.Step(now, now.AddSeconds(-3)) == 0 && Bulle.Step(DateTime.MinValue, now) == 0);
+        Check("jour de comptage : commence à 4 h", Bulle.DayKey(new DateTime(2026, 12, 23, 1, 30, 0)) == "2026-12-22" && Bulle.DayKey(new DateTime(2026, 12, 23, 4, 0, 0)) == "2026-12-23");
+        var tm = Bulle.ParseTime("2026-12-22;youtube.com=2820;twitch.tv=120;bad;x=-3", "2026-12-22");
+        Check("temps du jour relu (entrées abîmées ignorées)", tm.Count == 2 && tm["youtube.com"] == 2820 && tm["twitch.tv"] == 120);
+        Check("temps d'un autre jour : remis à zéro", Bulle.ParseTime("2026-12-21;youtube.com=2820", "2026-12-22").Count == 0 && Bulle.ParseTime(null, "2026-12-22").Count == 0);
+        Check("temps du jour réécrit, le plus long d'abord", Bulle.FormatTime("2026-12-22", tm) == "2026-12-22;youtube.com=2820;twitch.tv=120");
+        Check("ligne de la porte : « Aujourd'hui : 47 min sur YouTube »", Bulle.TodayLine(2820, "youtube.com") == "Aujourd’hui : 47 min sur YouTube"
+            && Bulle.TodayLine(30, "tiktok.com") == "Aujourd’hui : pas encore de temps compté sur TikTok" && Bulle.Duration(3900) == "1 h 05");
+        Check("pastille du passe : « 4:32 », jamais négatif", Bulle.Clock(now.AddSeconds(272), now) == "4:32" && Bulle.Clock(now.AddSeconds(-5), now) == "0:00");
+        Check("noms lisibles", Bulle.Nice("youtube.com/shorts") == "YouTube Shorts" && Bulle.Nice("tiktok.com") == "TikTok" && Bulle.Nice("lemonde.fr") == "lemonde.fr");
+    }
+
+    static void RangementTests()
+    {
+        Section("Tri des onglets du soir (Zaki B)");
+        var now = new DateTime(2026, 12, 22, 21, 0, 0);
+        var day = TimeSpan.FromHours(24);
+        Rangement.TabInfo T(string url = "https://example.com/", bool shown = false, bool pinned = false, bool priv = false, bool audio = false, bool nl = false, bool input = false, double hoursAgo = 30)
+            => new(url, shown, pinned, priv, audio, nl, input, now.AddHours(-hoursAgo));
+        Check("page ordinaire pas regardée depuis 30 h : rangée", Rangement.ShouldTidy(T(), now, day));
+        Check("regardée il y a 23 h : gardée", !Rangement.ShouldTidy(T(hoursAgo: 23), now, day));
+        Check("pile 24 h : rangée", Rangement.ShouldTidy(T(hoursAgo: 24), now, day));
+        Check("jamais : affiché, épinglé, privé, son, Nur Live, texte tapé", !Rangement.ShouldTidy(T(shown: true), now, day) && !Rangement.ShouldTidy(T(pinned: true), now, day)
+            && !Rangement.ShouldTidy(T(priv: true), now, day) && !Rangement.ShouldTidy(T(audio: true), now, day) && !Rangement.ShouldTidy(T(nl: true), now, day) && !Rangement.ShouldTidy(T(input: true), now, day));
+        Check("jamais les pages de LiteBrowser, about:blank, fichiers", !Rangement.ShouldTidy(T("https://litebrowser.home/index.html"), now, day)
+            && !Rangement.ShouldTidy(T("about:blank"), now, day) && !Rangement.ShouldTidy(T("file:///C:/a.html"), now, day) && !Rangement.ShouldTidy(T(""), now, day));
+        Check("réglage « jamais » (délai 0) : rien", !Rangement.ShouldTidy(T(hoursAgo: 999), now, TimeSpan.Zero));
+        Check("DA K2 · délais proposés : 12 h, 24 h, 3 jours, jamais ; défaut et valeur inconnue → jamais", Rangement.DefaultHours == 0 && Rangement.Choices.SequenceEqual(new[] { 12, 24, 72, 0 }) && Rangement.CleanHours(5) == 0 && Rangement.CleanHours(24) == 24 && Rangement.CleanHours(72) == 72 && Rangement.CleanHours(0) == 0);
+        Check("libellés", Rangement.Label(72) == "après 3 jours sans y aller" && Rangement.Label(12) == "après 12 h sans y aller" && Rangement.Label(0) == "jamais");
+        Check("notification : « 1 onglet rangé » / « 4 onglets rangés »", Rangement.Notice(1) == "1 onglet rangé" && Rangement.Notice(4) == "4 onglets rangés");
+        long Ms(DateTime d) => new DateTimeOffset(d).ToUnixTimeMilliseconds();
+        var list = Rangement.Add(new List<Rangement.Item> { new("https://a.fr/", "A", Ms(now.AddHours(-2))), new("https://old.fr/", "Vieux", Ms(now.AddDays(-20))) },
+            new[] { new Rangement.Item("https://a.fr/", "A2", Ms(now)), new Rangement.Item("https://b.fr/", "B", Ms(now)), new Rangement.Item("https://litebrowser.home/x", "X", Ms(now)) }, now);
+        Check("ajout : plus récent d'abord, sans doublon, plus de 14 jours retirés, pages intégrées écartées",
+            list.Count == 2 && list.All(i => i.At == Ms(now)) && list.Any(i => i.Url == "https://a.fr/" && i.Title == "A2") && !list.Any(i => i.Url.Contains("old")), string.Join(", ", list.Select(i => i.Url)));
+        var many = Enumerable.Range(0, 250).Select(i => new Rangement.Item($"https://s{i}.fr/", "", Ms(now.AddMinutes(-i))));
+        Check("200 onglets au plus", Rangement.Prune(many, now).Count == 200 && Rangement.Prune(many, now)[0].Url == "https://s0.fr/");
+        var json = Rangement.Save(72, list, new Dictionary<string, long> { ["https://c.fr/"] = 42 });
+        var (h, items, seen, off) = Rangement.Load(json);
+        Check("fichier relu : délai, liste et derniers regards", h == 72 && items.Count == 2 && items[0].Title.Length > 0 && seen["https://c.fr/"] == 42 && !off);
+        var bad = Rangement.Load("pas du json");
+        Check("DA K2 · fichier abîmé ou absent : jamais, liste vide, pas encore proposé", bad.hours == 0 && bad.items.Count == 0 && bad.seen.Count == 0 && !bad.offered && Rangement.Load("").hours == 0);
+        // DA K2 · proposition unique
+        Check("DA K2 · proposition : seulement désactivé, jamais proposé, et 15 onglets oubliés ou plus",
+            Rangement.ShouldOffer(0, false, 15) && Rangement.ShouldOffer(0, false, 40) && !Rangement.ShouldOffer(0, false, 14) && !Rangement.ShouldOffer(0, true, 40)
+            && !Rangement.ShouldOffer(24, false, 40) && !Rangement.ShouldOffer(12, false, 40) && Rangement.OfferMin == 15 && Rangement.OfferHours == 24);
+        Check("DA K2 · texte de la proposition et de ses deux boutons", Rangement.OfferText(17) == "Tu as 17 onglets que tu n’as pas regardés depuis plus d’un jour. Les ranger tout seuls ? Ils restent rouvrables dans l’Historique."
+            && Rangement.OfferYes == "Activer (24 h)" && Rangement.OfferNo == "Non merci", Rangement.OfferText(17));
+        var o1 = Rangement.Load(Rangement.Save(0, list, null, offered: true)); var o2 = Rangement.Load(Rangement.Save(24, list, null, offered: true));
+        Check("DA K2 · « déjà proposé » survit au redémarrage (refusé : jamais ; accepté : 24 h)", o1.offered && o1.hours == 0 && o2.offered && o2.hours == 24);
+        var v1d = Rangement.Load("{\"v\":1,\"hours\":24,\"items\":[],\"seen\":{}}"); var v1c = Rangement.Load("{\"v\":1,\"hours\":72,\"items\":[],\"seen\":{}}");
+        Check("DA K2 · fichier v1 : 24 h (l'ancien défaut) devient « jamais » et sera proposé ; 3 jours (choisi) est gardé", v1d.hours == 0 && !v1d.offered && v1c.hours == 72 && v1c.offered,
+            $"{v1d.hours} h / {v1c.hours} h");
+        Check("fichier piégé (javascript:) : ignoré", Rangement.Load("{\"items\":[{\"url\":\"javascript:alert(1)\",\"title\":\"x\",\"at\":5}]}").items.Count == 0);
     }
 
     static void PaletteTests()
@@ -758,6 +1259,174 @@ static class Program
         Check("deux mots : « son onglet » → couper le son", Palette.Find("son onglet").FirstOrDefault()?.Id == "mute", Palette.Find("son onglet").FirstOrDefault()?.Id);
         Check("rien de trouvé : liste vide", Palette.Find("zzzz").Count == 0);
         Check("identifiants uniques", Palette.All.Select(c => c.Id).Distinct().Count() == Palette.All.Length);
+        bool Droite(string s) => System.Text.RegularExpressions.Regex.IsMatch(s ?? "", @"\p{L}'\p{L}");
+        Check("jury 5 · titres de la palette : apostrophes typographiques (’), aucune droite", !Palette.All.Any(c => Droite(c.Title)) && Palette.All.Any(c => c.Title.Contains("l’onglet")), string.Join(" | ", Palette.All.Where(c => Droite(c.Title)).Select(c => c.Title)));
+        Check("jury 11 · une icône par action (seule « Libérer la mémoire » garde l'éclair), 30 icônes différentes au moins", Palette.All.All(c => Palette.Glyph(c.Id).Length == 1 && (c.Id == "free" || Palette.Glyph(c.Id) != "\uE945")) && Palette.All.Select(c => Palette.Glyph(c.Id)).Distinct().Count() >= 30, Palette.All.Select(c => Palette.Glyph(c.Id)).Distinct().Count().ToString());
+        var logique = new[] { Bulle.TodayLine(2820, "youtube.com"), Bulle.TodayLine(30, "tiktok.com"), Bulle.Duration(30), PausePriere.ResumeText(0, 0, 0), PausePriere.ResumeText(1, 1, 1),
+            QrPartage.Message(QrPartage.Refus.Prive, ""), QrPartage.Message(QrPartage.Refus.PageInterne, ""), QrPartage.Message(QrPartage.Refus.SurCePc, "http://localhost/") };
+        Check("jury 5 · textes de la Logique (porte, reprise, carte QR) : apostrophes typographiques", !logique.Any(Droite) && logique.Count(s => s.Contains('’')) >= 6, string.Join(" | ", logique.Where(Droite)));
+
+        // Zaki A (B5) : palette qui apprend, alias SMS
+        string Ids(IEnumerable<Palette.Cmd> l) => string.Join(",", l.Select(c => c.Id));
+        Check("alias « pri » : pause prière d'abord (pas « onglet privé »)", Palette.Find("pri").FirstOrDefault()?.Id == "prayerPause", Ids(Palette.Find("pri")));
+        Check("alias « priere » : pause, reprise, horaires", Palette.Find("priere").Take(3).Select(c => c.Id).SequenceEqual(new[] { "prayerPause", "prayerResume", "prayers" }), Ids(Palette.Find("priere")));
+        Check("alias « dodo » : minuteur de sommeil 30 min d'abord", Palette.Find("dodo").FirstOrDefault()?.Id == "sleep30" && Palette.Find("dodo").Take(4).All(c => c.Id.StartsWith("sleep")), Ids(Palette.Find("dodo")));
+        Check("alias « sommeil » = « dodo »", Ids(Palette.Find("sommeil").Take(4)) == Ids(Palette.Find("dodo").Take(4)));
+        Check("alias « qr » et « tel » : la carte QR", Palette.Find("qr").FirstOrDefault()?.Id == "qr" && Palette.Find("tel").FirstOrDefault()?.Id == "qr", Ids(Palette.Find("tel")));
+        Check("« Téléphone » avec accent et majuscule : la carte QR", Palette.Find("Téléphone").FirstOrDefault()?.Id == "qr", Ids(Palette.Find("Téléphone")));
+        Check("alias « couvre » : couvre-feu", Palette.Find("couvre").FirstOrDefault()?.Id == "curfew", Ids(Palette.Find("couvre")));
+        Check("alias écrit en majuscules : « DODO »", Palette.Find("DODO").FirstOrDefault()?.Id == "sleep30");
+        Check("chaque alias pointe vers des actions qui existent", Palette.Aliases.Values.SelectMany(v => v).All(id => Palette.All.Any(c => c.Id == id)));
+        Check("« capt » toujours les deux captures (aucune nouvelle action n'y répond)", Ids(Palette.Find("capt")) == "shot,shotFull");
+
+        var use = new Dictionary<string, int>();
+        Check("sans compteur : l'ordre habituel", Ids(Palette.Find("", 9, use)) == Ids(Palette.All.Take(9)));
+        for (int i = 0; i < 4; i++) Palette.Record(use, "shot");
+        for (int i = 0; i < 2; i++) Palette.Record(use, "qr");
+        Palette.Record(use, "reader");
+        Palette.Record(use, "inconnue");
+        Check("compteur : les actions inconnues sont ignorées", !use.ContainsKey("inconnue") && use["shot"] == 4);
+        Check("rien tapé : les plus utilisées d'abord (shot 4, qr 2, reader 1)", Ids(Palette.Find("", 9, use).Take(3)) == "shot,qr,reader", Ids(Palette.Find("", 9, use)));
+        Check("… puis le reste dans l'ordre habituel", Palette.Find("", 9, use)[3].Id == "prayerPause");
+        foreach (var id in new[] { "pin", "mute", "split" }) for (int i = 0; i < 3; i++) Palette.Record(use, id);
+        var top = Palette.Top(use);
+        Check("5 au plus remontent ; à égalité, l'ordre habituel", top.SequenceEqual(new[] { "shot", "pin", "mute", "split", "qr" }), string.Join(",", top));
+        Check("« reader » (6e) ne remonte pas", Palette.Find("", 9, use)[5].Id == "prayerPause", Ids(Palette.Find("", 9, use)));
+        Check("une recherche garde d'abord la pertinence : « capt » commence par la capture visible", Palette.Find("capt", 9, use).First().Id == "shot");
+        var u2 = new Dictionary<string, int> { ["shotFull"] = 9 };
+        Check("à pertinence égale, la plus utilisée passe devant (« capt » → page entière)", Ids(Palette.Find("capt", 9, u2)) == "shotFull,shot", Ids(Palette.Find("capt", 9, u2)));
+        Check("un alias reste devant la fréquence", Palette.Find("dodo", 9, new Dictionary<string, int> { ["sleep60"] = 50 }).First().Id == "sleep30");
+        Check("actions cachées retirées avant de couper la liste", Palette.Find("", 9, null, id => id.StartsWith("prayer")).Count == 9 && !Palette.Find("", 9, null, id => id.StartsWith("prayer")).Any(c => c.Id.StartsWith("prayer")));
+        var fmt = Palette.FormatUsage(use);
+        var back = Palette.ParseUsage(fmt);
+        Check("réglage palette.usage : aller-retour", back.Count == use.Count && back.All(kv => use[kv.Key] == kv.Value), fmt);
+        Check("réglage abîmé : ignoré sans planter", Palette.ParseUsage("shot:abc,qr:-2,,zzz:5,pin:3:4,mute: 2").Count == 1 && Palette.ParseUsage(null).Count == 0, string.Join(",", Palette.ParseUsage("shot:abc,qr:-2,,zzz:5,pin:3:4,mute: 2").Keys));
+        var big = new Dictionary<string, int> { ["shot"] = 100000 };
+        Palette.Record(big, "shot");
+        Check("compteur plafonné", big["shot"] == 100000);
+    }
+
+    /// Zaki A (A2) : encodeur QR maison (Features/Qr.Logique.cs), relu par un décodeur de test indépendant (tests/QrDecodeur.cs).
+    static void QrTests()
+    {
+        Section("QR code « Continuer sur le téléphone »");
+        // tables de la norme
+        Check("tailles : version 1 = 21, version 10 = 57, version 40 = 177", QrCode.Size(1) == 21 && QrCode.Size(10) == 57 && QrCode.Size(40) == 177);
+        Check("octets totaux (norme) : v1 26, v2 44, v7 196, v10 346, v40 3706",
+            QrCode.RawDataModules(1) / 8 == 26 && QrCode.RawDataModules(2) / 8 == 44 && QrCode.RawDataModules(7) / 8 == 196 && QrCode.RawDataModules(10) / 8 == 346 && QrCode.RawDataModules(40) / 8 == 3706);
+        Check("données niveau M (norme) : v1 16, v5 86, v10 216, v40 2334",
+            QrCode.DataCodewords(1) == 16 && QrCode.DataCodewords(5) == 86 && QrCode.DataCodewords(10) == 216 && QrCode.DataCodewords(40) == 2334,
+            $"{QrCode.DataCodewords(1)} {QrCode.DataCodewords(5)} {QrCode.DataCodewords(10)} {QrCode.DataCodewords(40)}");
+        Check("capacité en octets, niveau M (norme) : v1 14, v2 26, v10 213, v40 2331",
+            QrCode.ByteCapacity(1) == 14 && QrCode.ByteCapacity(2) == 26 && QrCode.ByteCapacity(10) == 213 && QrCode.ByteCapacity(40) == 2331,
+            $"{QrCode.ByteCapacity(1)} {QrCode.ByteCapacity(2)} {QrCode.ByteCapacity(10)} {QrCode.ByteCapacity(40)}");
+        bool alignOk = true; string alignBad = "";
+        for (int v = 1; v <= 40; v++) if (!QrCode.AlignmentPositions(v).SequenceEqual(QrDecodeur.Alignement[v])) { alignOk = false; alignBad += v + " "; }
+        Check("motifs d'alignement = table E.1 de la norme (40 versions)", alignOk, alignBad);
+        Check("bits de format : M masque 0 = 101010000010010 (norme, table C.1)", QrCode.FormatBits(0) == 0b101010000010010, Convert.ToString(QrCode.FormatBits(0), 2));
+        Check("bits de format : M masque 5 = 100000011001110", QrCode.FormatBits(5) == 0b100000011001110, Convert.ToString(QrCode.FormatBits(5), 2));
+        Check("bits de version 7 = 000111110010010100 (norme, annexe D)", QrCode.VersionBits(7) == 0b000111110010010100, Convert.ToString(QrCode.VersionBits(7), 2));
+        // Reed-Solomon : exemple de la norme (annexe I, « 01234567 » en 1-M)
+        var div = QrCode.RsDivisor(10);
+        var ecc = QrCode.RsRemainder(new byte[] { 0x10, 0x20, 0x0C, 0x56, 0x61, 0x80, 0xEC, 0x11, 0xEC, 0x11, 0xEC, 0x11, 0xEC, 0x11, 0xEC, 0x11 }, div);
+        Check("Reed-Solomon : exemple de la norme (« 01234567 », 1-M)", ecc.SequenceEqual(new byte[] { 0xA5, 0x24, 0xD4, 0xC1, 0xED, 0x36, 0xC7, 0x87, 0x2C, 0x55 }), BitConverter.ToString(ecc));
+
+        // https://example.com
+        const string ex = "https://example.com";
+        var m = QrCode.Encode(ex, out int ver, out int mask);
+        Check("« https://example.com » : version 2 (25 × 25)", m != null && ver == 2 && m.GetLength(0) == 25, $"v{ver} {m?.GetLength(0)}");
+        bool Finder(int cx, int cy)
+        {
+            for (int dy = -3; dy <= 3; dy++) for (int dx = -3; dx <= 3; dx++)
+            { int d = Math.Max(Math.Abs(dx), Math.Abs(dy)); if (m[cy + dy, cx + dx] != (d != 2)) return false; }
+            return true;
+        }
+        Check("… trois motifs de repérage aux coins", Finder(3, 3) && Finder(21, 3) && Finder(3, 21) && !m[7, 7] && !m[7, 17] && !m[17, 7]);
+        var lu = QrDecodeur.Lire(m);
+        Check("… le décodeur de test relit l'adresse", lu.Ok && lu.Texte == ex, lu.Erreur ?? lu.Texte);
+        Check("… format lu = niveau M et le masque choisi", lu.Niveau == 0 && lu.Masque == mask, $"niveau {lu.Niveau} masque {lu.Masque}/{mask}");
+        int bestP = int.MaxValue, bestK = -1;
+        for (int k = 0; k < 8; k++) { int p = QrCode.Penalty(QrCode.Encode(ex, out _, out _, forceMask: k)); if (p < bestP) { bestP = p; bestK = k; } }
+        Check("… le masque choisi a la plus faible pénalité", bestK == mask, $"{bestK} / {mask}");
+        // un module abîmé dans les données : les syndromes le voient
+        var abime = (bool[,])m.Clone(); abime[24, 24] = !abime[24, 24];
+        Check("un module abîmé est détecté (Reed-Solomon)", !QrDecodeur.Lire(abime).Ok);
+
+        // toutes les versions et tous les masques
+        var rnd = new Random(7);
+        int okAll = 0, total = 0; string first = "";
+        for (int v = 1; v <= 40; v++)
+        {
+            int cap = QrCode.ByteCapacity(v), lo = v == 1 ? 1 : QrCode.ByteCapacity(v - 1) + 1;
+            foreach (int len in new[] { lo, cap })
+            {
+                var sb = new StringBuilder("https://ex.fr/");
+                while (Encoding.UTF8.GetByteCount(sb.ToString()) < len) sb.Append((char)('a' + rnd.Next(26)));
+                var s = sb.ToString();
+                if (Encoding.UTF8.GetByteCount(s) > cap) s = s[..^1];
+                var mm = QrCode.Encode(s, out int vv, out int kk, forceMask: (v + len) % 8);
+                var d = mm == null ? null : QrDecodeur.Lire(mm);
+                total++;
+                if (d != null && d.Ok && d.Texte == s && vv == v && d.Masque == kk) okAll++;
+                else if (first == "") first = $"v{v} ({s.Length} car.) → v{vv} {d?.Erreur}";
+            }
+        }
+        Check("versions 1 à 40, au plus petit et au plein : tout se relit (80 codes, masques variés)", okAll == total, $"{okAll}/{total} {first}");
+        var utf = "https://fr.wikipedia.org/wiki/Prière_(islam)?q=ṣalāt&é=ü";
+        var mu = QrCode.Encode(utf);
+        Check("UTF-8 (accents, ṣ) : relu à l'identique", QrDecodeur.Lire(mu).Texte == utf);
+        Check("trop long pour 40-M : null", QrCode.Encode(new string('a', 2332)) == null && QrCode.Encode(new string('a', 2331)) != null);
+        Check("limite version : 214 octets refusés jusqu'à v10", QrCode.Encode(new string('a', 214), 10) == null && QrCode.Encode(new string('a', 213), 10) != null);
+        var dump = Environment.GetEnvironmentVariable("QR_DUMP");
+        if (!string.IsNullOrEmpty(dump))
+        {
+            Directory.CreateDirectory(dump);
+            File.WriteAllText(Path.Combine(dump, "example.pbm"), QrDecodeur.Pbm(m));
+            File.WriteAllText(Path.Combine(dump, "utf8.pbm"), QrDecodeur.Pbm(mu));
+            foreach (var v in new[] { 1, 7, 10, 25, 40 })
+                File.WriteAllText(Path.Combine(dump, $"v{v}.pbm"), QrDecodeur.Pbm(QrCode.Encode("https://ex.fr/" + new string('x', QrCode.ByteCapacity(v) - 14))));
+        }
+
+        // la carte : ce qui est accepté ou refusé
+        Check("carte : une page web passe", QrPartage.Verifier("https://example.com/", false, false) == QrPartage.Refus.Aucun);
+        Check("carte : onglet privé refusé", QrPartage.Verifier("https://example.com/", true, false) == QrPartage.Refus.Prive && QrPartage.Message(QrPartage.Refus.Prive, "").Contains("privé"));
+        Check("carte : pages LiteBrowser refusées", QrPartage.Verifier("https://litebrowser.home/settings.html", false, true) == QrPartage.Refus.PageInterne
+            && QrPartage.Verifier("https://LiteBrowser.home/home.html", false, false) == QrPartage.Refus.PageInterne);
+        Check("carte : file://, about:, data: refusés", new[] { "file:///C:/x.pdf", "about:blank", "data:text/html,x", "edge://settings" }.All(u => QrPartage.Verifier(u, false, false) == QrPartage.Refus.PasWeb));
+        Check("carte : onglet vide", QrPartage.Verifier("", false, false) == QrPartage.Refus.Vide);
+        var long3000 = "https://example.com/?q=" + new string('a', 3000 - 23);
+        var msg = QrPartage.Message(QrPartage.Verifier(long3000, false, false), long3000);
+        Check("carte : 3 000 caractères → message clair", QrPartage.Verifier(long3000, false, false) == QrPartage.Refus.TropLong && msg.Contains("3 000 caractères") && msg.Contains("Copie le lien"), msg);
+        Check("carte : limite = version 25", QrPartage.Verifier("https://e.fr/" + new string('a', QrCode.ByteCapacity(25) - 13), false, false) == QrPartage.Refus.Aucun
+            && QrPartage.Verifier("https://e.fr/" + new string('a', QrCode.ByteCapacity(25) - 12), false, false) == QrPartage.Refus.TropLong, QrCode.ByteCapacity(25).ToString());
+        Check("hôte affiché : sans www., IDN en clair", QrPartage.Hote("https://www.youtube.com/watch?v=1") == "youtube.com" && QrPartage.Hote("https://xn--bcher-kva.de/") == "bücher.de" && QrPartage.Hote("pas une adresse") == "", QrPartage.Hote("https://xn--bcher-kva.de/"));
+        Check("nombres : 3000 → « 3 000 », 999 → « 999 »", QrPartage.Nombre(3000) == "3 000" && QrPartage.Nombre(999) == "999" && QrPartage.Nombre(1234567) == "1 234 567");
+        // Perf P2 : adresse locale → IP du PC sur le Wi-Fi
+        Check("adresse locale : 127.0.0.1, localhost, *.local, ::1", new[] { "http://127.0.0.1:3847/", "http://localhost/x", "https://nas.local/a", "http://[::1]:8080/", "http://app.localhost:3000/" }.All(QrPartage.EstLocale)
+            && !QrPartage.EstLocale("https://example.com/") && !QrPartage.EstLocale("http://192.168.1.10:3847/") && !QrPartage.EstLocale("https://localhost.fr/"));
+        var rl = QrPartage.Verifier("http://127.0.0.1:3847/mural?x=1#h", false, false, "192.168.1.20", out var pl);
+        Check("127.0.0.1 → IP du PC, port, chemin, paramètres et ancre gardés", rl == QrPartage.Refus.Aucun && pl == "http://192.168.1.20:3847/mural?x=1#h", pl);
+        QrPartage.Verifier("https://nas.local/photos", false, false, "10.0.0.7", out var pn);
+        Check("*.local en https sans port → https://10.0.0.7/photos", pn == "https://10.0.0.7/photos", pn);
+        var rs = QrPartage.Verifier("http://localhost:3000/", false, false, null, out var ps);
+        Check("sans IP du réseau local → refus « Cette adresse n'existe que sur ce PC »", rs == QrPartage.Refus.SurCePc && ps == "http://localhost:3000/" && QrPartage.Message(rs, ps).StartsWith("Cette adresse n’existe que sur ce PC"));
+        Check("… une IP publique ou mal formée ne sert pas", QrPartage.Verifier("http://localhost/", false, false, "8.8.8.8", out _) == QrPartage.Refus.SurCePc
+            && QrPartage.Verifier("http://localhost/", false, false, "192.168.1", out _) == QrPartage.Refus.SurCePc);
+        Check("une vraie page web reste telle quelle (même avec une IP)", QrPartage.Verifier("https://example.com/a", false, false, "192.168.1.2", out var pw) == QrPartage.Refus.Aucun && pw == "https://example.com/a");
+        Check("IP privées : 192.168, 10, 172.16-31 seulement", QrPartage.IpPrivee("192.168.0.1") && QrPartage.IpPrivee("10.1.2.3") && QrPartage.IpPrivee("172.16.0.1") && QrPartage.IpPrivee("172.31.255.1")
+            && !QrPartage.IpPrivee("172.32.0.1") && !QrPartage.IpPrivee("172.15.0.1") && !QrPartage.IpPrivee("169.254.1.1") && !QrPartage.IpPrivee("127.0.0.1") && !QrPartage.IpPrivee("fe80::1") && !QrPartage.IpPrivee(null));
+        var cartes = new List<(string, string, string, bool, bool)>
+        {
+            ("172.20.48.1", "vEthernet (WSL)", "Hyper-V Virtual Ethernet Adapter", true, false),
+            ("192.168.56.1", "Ethernet 2", "VirtualBox Host-Only Ethernet Adapter", true, false),
+            ("10.8.0.2", "OpenVPN", "TAP-Windows Adapter V9", true, true),
+            ("192.168.1.30", "Ethernet", "Realtek PCIe GbE", false, true),
+            ("169.254.3.4", "Bluetooth", "Bluetooth Device (Personal Area Network)", true, false),
+            ("192.168.1.20", "Wi-Fi", "Carte Wi-Fi", true, true),
+        };
+        Check("carte choisie : le vrai Wi-Fi actif (pas Hyper-V/WSL, VirtualBox, VPN, carte coupée, Bluetooth)", QrPartage.ChoisirIp(cartes) == "192.168.1.20", QrPartage.ChoisirIp(cartes));
+        Check("… aucune carte valable → null", QrPartage.ChoisirIp(cartes.Take(5)) == null && QrPartage.ChoisirIp(null) == null);
+        Check("… sans passerelle, la première carte réelle active quand même", QrPartage.ChoisirIp(new[] { ("10.0.0.9", "Ethernet", "Intel I219", true, false) }) == "10.0.0.9");
     }
 
     static void TabTests()
@@ -827,9 +1496,6 @@ static class Program
         Check("suggestions DuckDuckGo", string.Join(",", Omni.ParseSuggest("[{\"phrase\":\"gentle mates\"},{\"phrase\":\"gentle mates valorant\"}]")) == "gentle mates,gentle mates valorant");
         Check("réponse illisible → aucune suggestion", Omni.ParseSuggest("<html>") .Count == 0);
         Check("adresse de suggestions : Google / DuckDuckGo", Omni.SuggestUrl("google", "a b").Contains("suggestqueries.google.com") && Omni.SuggestUrl("qwant", "a").Contains("duckduckgo.com/ac"));
-        Check("temps gagné : 0 → moins d’1 min", Omni.TimeSaved(0) == "moins d’1 min");
-        Check("temps gagné : 2 400 éléments → 2 min", Omni.TimeSaved(2400) == "2 min", Omni.TimeSaved(2400));
-        Check("temps gagné : 100 000 éléments → 1 h 23", Omni.TimeSaved(100_000) == "1 h 23", Omni.TimeSaved(100_000));
 
         Section("Navigateur par défaut : liens reçus");
         Check("lien https reçu", Launch.UrlFromArgs(new[] { "https://discord.com/x" }) == "https://discord.com/x");
@@ -1032,5 +1698,18 @@ static class Program
         catch (Exception e) { Check("serveur local de test", false, e.Message); }
         finally { try { srv.Stop(); } catch { } }
         Check("adresse par défaut : ce PC seulement", SanctuaryShare.Endpoint.StartsWith("http://127.0.0.1:3847/"));
+    }
+
+    static void SuggestionsAvisTests() // DA K1
+    {
+        Section("Avis des suggestions de recherche (5.1)");
+        Check("installation neuve : coupées, aucun bandeau", SuggestionsAvis.Decide(false, null, null) == (false, "1"));
+        Check("mise à jour avec « 1 » écrit par l'ancienne version : coupées, bandeau", SuggestionsAvis.Decide(true, "1", null) == (false, "0"));
+        Check("mise à jour sans la clé : coupées, bandeau", SuggestionsAvis.Decide(true, null, null) == (false, "0"));
+        Check("coupées avant la 5.1 (choix) : aucun bandeau", SuggestionsAvis.Decide(true, "0", null) == (false, "1"));
+        Check("bandeau en attente : il reste, suggestions coupées", SuggestionsAvis.Decide(true, "0", "0") == (false, "0") && SuggestionsAvis.Ask("0"));
+        Check("après « Les remettre » : allumées, le bandeau ne revient pas", SuggestionsAvis.Choose(true) == (true, "1") && SuggestionsAvis.Decide(true, "1", "1") == (true, "1") && !SuggestionsAvis.Ask("1"));
+        Check("après « Garder coupées » : coupées pour toujours", SuggestionsAvis.Choose(false) == (false, "1") && SuggestionsAvis.Decide(true, "0", "1") == (false, "1"));
+        Check("valeur d'avis inconnue : traitée comme absente", SuggestionsAvis.Decide(true, "1", "x") == (false, "0"));
     }
 }

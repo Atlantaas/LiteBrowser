@@ -15,14 +15,18 @@
 @font-face{font-family:"JetBrains Mono";src:url(fonts/JetBrainsMono-Regular.ttf) format("truetype");font-weight:400 500;font-display:swap}
 
 /* ---- Jetons : Gentle Mates (défaut), Sanctuary, Sombre, Clair ---- */
+/* Jury J2 : color-scheme suit le thème (barres de défilement et contrôles natifs sombres), interrupteur éteint lisible */
+:root{color-scheme:dark}
 :root,body.m8{
+  --sw-off:#262B30; --sw-edge:#3A4148;
   --strip:#101214; --bar:#16191C; --hover:#1E2226; --field:#0C0E10; --line:#262B30; --text:#E6E2DA; --sub:#9A968E;
   --accent:#D669D2; --accent-text:#101214; --accent-soft:#312435; --pos:#6FB08F; --warn:#D4A359; --live:#E5484D;
 }
 body.sanctuary{ --accent:#5F9E84; --accent-soft:#202C2B; }
-body.dark{ --strip:#1F2023; --bar:#2D2E31; --hover:#3E3F43; --field:#1F2023; --line:#45474B; --text:#E8EAED; --sub:#9AA0A6;
+body.dark{ --sw-off:#3E3F43; --sw-edge:#5F6368; --strip:#1F2023; --bar:#2D2E31; --hover:#3E3F43; --field:#1F2023; --line:#45474B; --text:#E8EAED; --sub:#9AA0A6;
   --accent:#8AB4F8; --accent-text:#202124; --accent-soft:#33404F; --pos:#81C995; --warn:#FDD663; --live:#F28B82; }
-body.light{ --strip:#E9E4D9; --bar:#F3EFE6; --hover:#E2DCCF; --field:#FBF9F4; --line:#D6CFC1; --text:#1A1C1E; --sub:#5E5A52;
+html:has(body.light){color-scheme:light}
+body.light{ color-scheme:light; --sw-off:#E2DCCF; --sw-edge:#B5AC9C; --strip:#E9E4D9; --bar:#F3EFE6; --hover:#E2DCCF; --field:#FBF9F4; --line:#D6CFC1; --text:#1A1C1E; --sub:#5E5A52;
   --accent:#9A3A97; --accent-text:#FFFFFF; --accent-soft:#EADCE6; --pos:#2F6B50; --warn:#8A5A14; --live:#B42318; }
 :root{
   --ui:"Figtree","Segoe UI Variable Text","Segoe UI",system-ui,sans-serif;
@@ -34,7 +38,10 @@ body.light{ --strip:#E9E4D9; --bar:#F3EFE6; --hover:#E2DCCF; --field:#FBF9F4; --
 body{ --bg:var(--strip); --bg2:var(--field); --card:var(--bar); --card2:var(--hover); --ok:var(--pos); --head:var(--serif); }
 
 *{box-sizing:border-box}
-html{scroll-behavior:smooth;scroll-padding-top:24px}
+html{scroll-behavior:smooth;scrollbar-color:#3A4148 #101214}
+html:has(body.dark){scrollbar-color:#5F6368 #1F2023}
+html:has(body.light){scrollbar-color:#B5AC9C #E9E4D9}
+.list{scrollbar-color:var(--sw-edge) var(--bar)}
 html,body{margin:0}
 body{background:var(--strip);color:var(--text);font:14px/1.45 var(--ui)}
 a{color:inherit}
@@ -47,6 +54,7 @@ button,input,select{font:inherit;color:inherit}
 nav{position:sticky;top:24px;align-self:start}
 .brand{margin:0 0 16px 4px}
 .brand b{display:block;font:600 22px/1.2 var(--serif)}
+/* Jury J2 : un seul titre « Réglages » (celui de la colonne, toujours visible) ; la phrase d'accueil s'aligne sur lui */
 .find{display:flex;align-items:center;gap:8px;background:var(--field);border:1px solid var(--line);border-radius:6px;padding:0 12px;height:36px;margin-bottom:12px}
 .find:focus-within{border-color:var(--accent);box-shadow:inset 0 0 0 1px var(--accent)}
 .find input{flex:1;min-width:0;border:0;outline:0;background:none}
@@ -63,8 +71,8 @@ nav a.n.on .ic{color:var(--text)}
 
 /* ---- Contenu ---- */
 h1{font:600 32px/1.15 var(--serif);margin:0 0 8px}
-.lead{color:var(--sub);font-size:14px;margin:0 0 32px}
-section{margin-bottom:40px}
+.lead{color:var(--sub);font-size:14px;line-height:26px;margin:0 0 30px}
+section{margin-bottom:40px;scroll-margin-top:24px}
 section[hidden]{display:none}
 h2{display:flex;align-items:center;gap:10px;font:600 20px/1.2 var(--serif);margin:0 0 12px}
 h2 .ic{color:var(--sub);font-size:16px}
@@ -81,7 +89,7 @@ h2 .ic{color:var(--sub);font-size:16px}
 /* interrupteur 36 × 20 */
 .sw{position:relative;width:36px;height:20px;flex:none;cursor:pointer}
 .sw input{position:absolute;opacity:0;inset:0;margin:0;cursor:pointer}
-.sw span{position:absolute;inset:0;border-radius:20px;background:var(--hover);border:1px solid var(--line);transition:background .15s,border-color .15s}
+.sw span{position:absolute;inset:0;border-radius:20px;background:var(--sw-off);border:1px solid var(--sw-edge);transition:background .15s,border-color .15s}
 .sw span::after{content:"";position:absolute;top:3px;left:3px;width:12px;height:12px;border-radius:50%;background:var(--sub);transition:transform .18s,background .15s}
 .sw input:checked+span{background:var(--accent);border-color:var(--accent)}
 .sw input:checked+span::after{transform:translateX(16px);background:var(--accent-text)}
@@ -193,7 +201,7 @@ kbd{font:400 12px var(--mono);background:var(--field);border:1px solid var(--lin
 <body class="m8">
 <div class="layout">
   <nav>
-    <div class="brand"><b>Réglages</b></div>
+    <div class="brand" role="heading" aria-level="1"><b>Réglages</b></div>
     <label class="find"><i class="ic">&#xE721;</i><input id="find" placeholder="Chercher un réglage" autocomplete="off"></label>
     <div class="links" id="links">
       <a class="n" href="#general"><i class="ic">&#xE713;</i>Général</a>
@@ -203,6 +211,8 @@ kbd{font:400 12px var(--mono);background:var(--field);border:1px solid var(--lin
       <a class="n" href="#onglets"><i class="ic">&#xE8A7;</i>Onglets et performances</a>
       <a class="n" href="#telechargements"><i class="ic">&#xE896;</i>Téléchargements</a>
       <a class="n" href="#prieres"><i class="ic">&#xE708;</i>Prières</a>
+      <a class="n" href="#focus"><i class="ic">&#xE916;</i>Bulle Focus et porte</a>
+      <a class="n" href="#soiree"><i class="ic">&#xE823;</i>Soirée et couvre-feu</a>
       <a class="n" href="#matchs"><i class="ic">&#xE7FC;</i>Matchs M8 et lives</a>
       <a class="n" href="#favoris"><i class="ic">&#xE734;</i>Favoris</a>
       <a class="n" href="#historique"><i class="ic">&#xE81C;</i>Historique</a>
@@ -213,7 +223,6 @@ kbd{font:400 12px var(--mono);background:var(--field);border:1px solid var(--lin
   </nav>
 
   <main id="main">
-    <h1>Réglages</h1>
     <p class="lead">Tout ton navigateur, au même endroit. Chaque changement est enregistré tout de suite.</p>
 
     <section id="general" data-k="général démarrage moteur recherche google duckduckgo bing qwant ecosia session onglets navigateur par défaut brave liens applis suggestions raccourcis barre d’adresse">
@@ -225,7 +234,7 @@ kbd{font:400 12px var(--mono);background:var(--field);border:1px solid var(--lin
           <select id="engine"></select></div>
         <div class="row"><div class="t"><b>Navigateur par défaut</b><small id="defInfo"></small></div>
           <span id="defBox"></span></div>
-        <div class="row"><div class="t"><b>Suggestions de recherche</b><small>Propositions du moteur pendant que tu tapes dans la barre d’adresse. Jamais en navigation privée.</small></div>
+        <div class="row"><div class="t"><b>Suggestions de recherche</b><small>Propositions du moteur pendant que tu tapes dans la barre d’adresse : chaque lettre lui est envoyée. Coupé par défaut, jamais en navigation privée.</small></div>
           <label class="sw"><input type="checkbox" data-set="searchSuggest"><span></span></label></div>
         <div class="row"><div class="t"><b>Partager l’activité avec Sanctuary</b><small>Dit à Sanctuary, sur ce PC seulement, sur quel site tu es et si une vidéo ou un live joue, pour que ta journée soit bien comptée. Seulement le nom du site : jamais l’adresse, le titre ni la chaîne. Rien en navigation privée.</small></div>
           <label class="sw"><input type="checkbox" data-set="sanctuaryShare"><span></span></label></div>
@@ -291,6 +300,9 @@ kbd{font:400 12px var(--mono);background:var(--field);border:1px solid var(--lin
           <select data-set="tabDiscard" data-num>
             <option value="5">après 5 minutes</option><option value="15">après 15 minutes</option><option value="30">après 30 minutes</option>
             <option value="60">après 1 heure</option><option value="0">jamais</option></select></div>
+        <div class="row"><div class="t"><b>Ranger les onglets oubliés</b><small id="tidyInfo">Un onglet que tu n’as pas regardé depuis longtemps passe dans « Rangés aujourd’hui » (Historique, <kbd>Ctrl+H</kbd>), d’où il se rouvre en un clic. Jamais l’onglet affiché, épinglé, privé, qui joue du son, Nur Live, ou avec un texte en cours. Désactivé par défaut. Les onglets rangés restent rouvrables dans l’Historique.</small></div>
+          <div class="btns"><select data-tidy-hours data-num disabled aria-label="Délai avant de ranger un onglet"><option value="0" selected>Jamais</option><option value="12">Après 12 h sans y aller</option><option value="24">Après 24 h sans y aller</option><option value="72">Après 3 jours sans y aller</option></select><!-- DA K1 : « Jamais » par défaut -->
+          <button class="btn" id="tidyNow" disabled>Ranger maintenant</button></div></div>
         <div class="hint">Clic droit sur un onglet : <b>Épingler</b> (compact, toujours à gauche, rouvert au démarrage), <b>Dupliquer</b>, <b>Couper le son</b>, <b>Rouvrir en onglet privé</b>.</div>
       </div>
     </section>
@@ -329,6 +341,36 @@ kbd{font:400 12px var(--mono);background:var(--field);border:1px solid var(--lin
       </div>
     </section>
 
+    <section id="focus" data-k="bulle focus porte concentration tiktok shorts youtube temps passé aujourd'hui distraction procrastination toute la journée passe 5 15 minutes">
+      <h2><i class="ic">&#xE916;</i>Bulle Focus et porte</h2>
+      <div class="card">
+        <div class="row"><div class="t"><b>Garder la porte toute la journée</b><small>Même sans Bulle Focus, ces sites passent d’abord par la porte : revenir, ou 5 / 15 min, puis la porte revient. Jamais Nur Live ni les pages déjà ouvertes.</small></div>
+          <label class="sw"><input type="checkbox" data-focus="always" disabled><span></span></label></div>
+        <div class="row"><div class="t"><b>Sites gardés toute la journée</b><small>Séparés par des virgules. « youtube.com/shorts » ne garde que les Shorts, le reste de YouTube s’ouvre.</small></div>
+          <textarea class="txt area" rows="2" data-focus="alwaysSites" disabled spellcheck="false" aria-label="Sites gardés toute la journée"></textarea></div>
+        <div class="row"><div class="t"><b>Sites qui passent par la porte pendant une bulle</b><small>Un seul passe (5 ou 15 min) par site et par bulle.</small></div>
+          <textarea class="txt area" rows="2" data-focus="sites" disabled spellcheck="false" aria-label="Sites qui passent par la porte pendant une bulle"></textarea></div>
+        <div class="row"><div class="t"><b>Aujourd’hui</b><small>Temps passé sur ces sites, compté dans LiteBrowser quand l’onglet est affiché et que la vidéo avance ou que la fenêtre est active. Rien n’est envoyé. La journée commence à 4 h.</small></div></div>
+        <div class="list" id="focusToday"></div>
+        <div class="hint" id="focusHint">Chargement des réglages de la Bulle Focus…</div>
+      </div>
+    </section>
+
+    <section id="soiree" data-k="soirée couvre-feu coucher dormir sommeil nuit départ réveil livraison minuteur son couper porte">
+      <h2><i class="ic">&#xE823;</i>Soirée et couvre-feu</h2>
+      <div class="card">
+        <div class="row"><div class="t"><b>Couvre-feu</b><small>À l’heure du coucher, YouTube, Twitch et les autres sites qui distraient passent par une porte, jusqu’à 4 h du matin. Une notification 30 min avant. Jamais Nur Live, ni les pages déjà ouvertes.</small></div>
+          <label class="sw"><input type="checkbox" data-nuit="nuit.curfew" disabled><span></span></label></div>
+        <div class="row"><div class="t"><b>Heure du coucher</b><small>Entre 18 h et 3 h. Départ à 5 h et 7 h 30 de sommeil : 21 h 30.</small></div>
+          <input type="time" class="tm" data-nuit="nuit.bed" disabled aria-label="Heure du coucher"></div>
+        <div class="row"><div class="t"><b>Heure de départ</b><small>Rappelée sur la porte : « demain départ à 5 h ».</small></div>
+          <input type="time" class="tm" data-nuit="nuit.depart" disabled aria-label="Heure de départ"></div>
+        <div class="row"><div class="t"><b>Minuteur de sommeil à l’heure du coucher</b><small>Coupe le son des onglets qui jouent, rien n’est fermé. Tu peux aussi le lancer à tout moment depuis la page d’accueil.</small></div>
+          <select data-nuit="nuit.sleep" data-num disabled><option value="0">non</option><option value="15">après 15 min</option><option value="30">après 30 min</option><option value="60">après 1 h</option></select></div>
+        <div class="hint" id="nuitHint">Chargement des réglages de la soirée…</div>
+      </div>
+    </section>
+
     <section id="matchs" data-k="matchs gentle mates m8 esport alertes lives twitch kick youtube jeux valorant rocket league call of duty fortnite">
       <h2><i class="ic">&#xE7FC;</i>Matchs M8 et lives</h2>
       <div class="card">
@@ -339,6 +381,8 @@ kbd{font:400 12px var(--mono);background:var(--field);border:1px solid var(--lin
             <option value="30">30 min avant</option><option value="60">1 h avant</option></select></div>
         <div class="row col"><div class="t"><b>Jeux suivis</b><small>Les matchs des jeux décochés n’apparaissent plus et ne sonnent plus.</small></div>
           <div class="offs" id="games"></div></div>
+        <div class="row"><div class="t"><b>Toujours afficher le score</b><small>Sinon, le score est masqué sur la page d’accueil pour ne pas te gâcher un match regardé en différé. « Afficher le score » le montre pour ce match.</small></div>
+          <label class="sw"><input type="checkbox" data-nuit="nuit.showScore" disabled><span></span></label></div>
         <div class="row"><div class="t"><b>Alerte quand une chaîne lance son live</b><small>Pour les chaînes marquées d’une cloche sur la page d’accueil.</small></div>
           <label class="sw"><input type="checkbox" data-set="liveNotify"><span></span></label></div>
       </div>
@@ -354,6 +398,11 @@ kbd{font:400 12px var(--mono);background:var(--field);border:1px solid var(--lin
 
     <section id="historique" data-k="historique pages visitées rechercher supprimer effacer">
       <h2><i class="ic">&#xE81C;</i>Historique</h2>
+      <div class="card tidycard" id="tidy">
+        <div class="row"><div class="t"><b>Onglets rangés</b><small>Les onglets oubliés, rangés tout seuls (délai dans Onglets et performances). Un clic pour en rouvrir un.</small></div>
+          <button class="btn sm" id="tidyAll" disabled>Tout rouvrir</button></div>
+        <div class="list" id="tidyList"><div class="empty">Chargement des onglets rangés…</div></div>
+      </div>
       <div class="card">
         <div class="hsearch"><label class="find"><i class="ic">&#xE721;</i><input id="hq" placeholder="Rechercher dans l’historique" autocomplete="off"></label>
           <button class="btn danger" data-act="clearHistory" id="hClear">Tout effacer</button></div>
@@ -478,7 +527,7 @@ function render() {
     : 'Aucun favori de Brave, Chrome ou Edge trouvé sur ce PC.';
   $('engine').innerHTML = S.engines.map(e => `<option value="${esc(e.id)}" ${e.id === S.engine ? 'selected' : ''}>${esc(e.name)}</option>`).join('');
   $('blockedInfo').textContent = S.adblock
-    ? `Sur tous les sites, y compris les pubs YouTube · ${S.blockedTotal.toLocaleString('fr-FR')} élément${S.blockedTotal > 1 ? 's' : ''} bloqué${S.blockedTotal > 1 ? 's' : ''} en tout (${S.blockedCount.toLocaleString('fr-FR')} depuis le lancement), environ ${S.timeSaved} de chargement gagné.`
+    ? `Sur tous les sites, y compris les pubs YouTube · ${S.blockedTotal.toLocaleString('fr-FR')} élément${S.blockedTotal > 1 ? 's' : ''} bloqué${S.blockedTotal > 1 ? 's' : ''} en tout (${S.blockedCount.toLocaleString('fr-FR')} depuis le lancement).`
     : 'Coupé : les pubs et traqueurs ne sont plus bloqués.';
   $('allow').innerHTML = S.allow.length
     ? '<div class="offs">' + S.allow.map(h => `<span class="chip on">${esc(h)} <button class="ib" style="width:18px;height:18px;color:inherit" data-host="${esc(h)}" title="Réactiver le bloqueur sur ce site">&#xE711;</button></span>`).join('') + '</div>'
@@ -597,7 +646,9 @@ $('hist').addEventListener('click', e => {
 const links = [...document.querySelectorAll('nav a.n')];
 const secs = [...document.querySelectorAll('main section')];
 function mark(id) { links.forEach(a => a.classList.toggle('on', a.getAttribute('href') === '#' + id)); }
+let ioQuiet = 0; // Jury J2 : après goHash, la colonne garde la section demandée (le défilement doux traverse les autres)
 const io = new IntersectionObserver(es => {
+  if (Date.now() < ioQuiet) return;
   const vis = es.filter(x => x.isIntersecting).sort((a, b) => a.boundingClientRect.top - b.boundingClientRect.top)[0];
   if (vis) mark(vis.target.id);
 }, { rootMargin: '-10% 0px -70% 0px' });
@@ -620,7 +671,12 @@ function goHash() {
   const id = location.hash.slice(1); if (!id || !$(id)) return;
   if ($(id).hidden) { $('find').value = ''; applyFind(); } // section masquée par une recherche : on la remontre
   // focus sans défilement : sinon il coupe le défilement doux et la section s'arrête à mi-écran
+  ioQuiet = Date.now() + 700;
   $(id).scrollIntoView(); mark(id); if (id === 'historique') $('hq').focus({ preventScroll: true });
+  // les listes au-dessus (favoris, extensions…) arrivent pendant le défilement et décalent la page : on recale le titre
+  clearTimeout(goHash.t1); clearTimeout(goHash.t2);
+  const fix = () => { const s = $(id); if (!s || s.hidden) return; const t = s.getBoundingClientRect().top; if (Math.abs(t - 24) > 4 && scrollY + innerHeight < document.documentElement.scrollHeight - 2) s.scrollIntoView({ behavior: 'instant' }); };
+  goHash.t1 = setTimeout(fix, 350); goHash.t2 = setTimeout(() => { fix(); mark(id); }, 700);
 }
 window.addEventListener('hashchange', goHash);
 
@@ -638,6 +694,12 @@ if (window.chrome && chrome.webview) {
 }
 </script>
 <style>
+/* soirée et couvre-feu (Features/Couvrefeu.cs) */
+.tm{background:var(--field);border:1px solid var(--line);border-radius:6px;height:32px;padding:0 10px;font:400 14px var(--mono);font-variant-numeric:tabular-nums;color:var(--text);color-scheme:dark;outline:0}
+body.light .tm{color-scheme:light}
+.tm:focus-visible{border-color:var(--accent);outline:2px solid var(--accent);outline-offset:2px}
+.tm:disabled,[data-nuit]:disabled{opacity:.5;cursor:default}
+#nuitHint.err{color:var(--live)}
 /* autorisations des sites */
 #sitePerms,#siteZooms{border-top:1px solid var(--line)}
 .pchips{display:flex;gap:6px;flex-wrap:wrap;margin-top:5px}
@@ -675,6 +737,131 @@ if (window.chrome && chrome.webview) {
   });
   chrome.webview.addEventListener('message', e => { if (e.data && e.data.type === 'sitesData') renderSites(e.data); });
   sites({ op: 'get' });
+})();
+</script>
+<script>
+// ---------- Soirée et couvre-feu, score caché (données envoyées par Features/Couvrefeu.cs) ----------
+(() => {
+  if (!(window.chrome && chrome.webview)) return;
+  let got = false;
+  const hint = $('nuitHint');
+  const OK = 'Les sites concernés sont ceux de la Bulle Focus (pastille Focus › Sites qui passent par la porte). Sur la porte : revenir, 5 min une fois par site, ou lever le couvre-feu pour ce soir.';
+  setTimeout(() => { if (!got) { hint.textContent = 'Réglages de la soirée indisponibles. Relance LiteBrowser pour les retrouver.'; hint.classList.add('err'); } }, 5000);
+  chrome.webview.addEventListener('message', e => {
+    const d = e.data;
+    if (!d || d.type !== 'nuitSettings') return;
+    got = true; hint.classList.remove('err'); hint.textContent = OK;
+    const V = { 'nuit.curfew': d.curfew, 'nuit.bed': d.bed, 'nuit.depart': d.depart, 'nuit.sleep': d.sleep, 'nuit.showScore': d.showScore };
+    document.querySelectorAll('[data-nuit]').forEach(el => {
+      el.disabled = false;
+      if (document.activeElement === el && el.type === 'time') return; // heure en cours de saisie
+      const v = V[el.dataset.nuit];
+      if (el.type === 'checkbox') el.checked = !!v; else if (v !== undefined) el.value = String(v);
+    });
+  });
+  post({ type: 'nuitReady' }); // ce script peut s'abonner après la réponse au « ready » de la page : on redemande
+  document.addEventListener('change', e => {
+    const el = e.target.closest('[data-nuit]'); if (!el) return;
+    if (el.type === 'time' && !/^\d{2}:\d{2}$/.test(el.value)) return; // heure incomplète : on attend
+    const v = el.type === 'checkbox' ? el.checked : el.hasAttribute('data-num') ? +el.value : el.value;
+    set(el.dataset.nuit, v, 'Enregistré');
+  });
+})();
+</script>
+<style>
+/* onglets rangés (Features/Rangement.cs) et Bulle Focus (Features/Focus.cs) */
+.tidycard{margin-bottom:12px}
+#tidyList .it{cursor:pointer}
+#tidyList .it:hover{background:var(--hover)}
+#tidyList .it:focus-visible{outline:2px solid var(--accent);outline-offset:-2px}
+#tidyList .hday,#tidyList .it:first-child{border-top:0}
+#tidyList,#focusToday{border-top:1px solid var(--line)}
+.txt{background:var(--field);border:1px solid var(--line);border-radius:6px;height:32px;padding:0 10px;color:var(--text);outline:0;font:inherit;font-size:13px;width:min(320px,45%)}
+/* Jury J2 : listes de sites sur 2 lignes qui s'agrandissent (plus de liste coupée) */
+.txt.area{display:block;height:auto;min-height:54px;padding:6px 10px;line-height:20px;resize:none;overflow:hidden;width:min(400px,50%);flex:none}
+@media (max-width:860px){ .txt.area{width:100%} }
+.txt:focus-visible{border-color:var(--accent);outline:2px solid var(--accent);outline-offset:2px}
+.txt:disabled,[data-focus]:disabled,[data-tidy-hours]:disabled{opacity:.5;cursor:default}
+#focusHint.err,#tidyList .err{color:var(--live)}
+</style>
+<script>
+// ---------- Onglets rangés : liste (Historique) et délai (Onglets) — données envoyées par Features/Rangement.cs ----------
+(() => {
+  if (!(window.chrome && chrome.webview)) return;
+  let got = false, items = [];
+  const tidy = m => post(Object.assign({ type: 'tidy' }, m));
+  setTimeout(() => { if (!got) $('tidyList').innerHTML = '<div class="empty err">Liste des onglets rangés indisponible. Relance LiteBrowser pour la retrouver.</div>'; }, 5000);
+  const hm = dt => String(dt.getHours()).padStart(2, '0') + ':' + String(dt.getMinutes()).padStart(2, '0');
+  function render(d) {
+    got = true; items = d.items || [];
+    const sel = document.querySelector('[data-tidy-hours]');
+    sel.disabled = false; sel.value = String(d.hours); $('tidyNow').disabled = false;
+    $('tidyAll').disabled = !items.length;
+    $('tidyAll').textContent = items.length > 1 ? 'Tout rouvrir (' + items.length + ')' : 'Tout rouvrir';
+    if (!items.length) { $('tidyList').innerHTML = '<div class="empty">Aucun onglet rangé. Les onglets oubliés arriveront ici, prêts à être rouverts.</div>'; return; }
+    let last = '';
+    $('tidyList').innerHTML = items.map(i => {
+      const dt = new Date(Number(i.at) || Date.now()), day = histDay(dt);
+      const head = day !== last ? `<div class="hday">${day === 'Aujourd’hui' ? 'Rangés aujourd’hui' : 'Rangés ' + esc(day.charAt(0).toLowerCase() + day.slice(1))}</div>` : '';
+      last = day;
+      return head + `<div class="it" data-tidy-url="${esc(i.url)}" role="button" tabindex="0" title="Rouvrir cet onglet">${fav(i.url, i.title)}
+        <div class="tx"><b>${esc(i.title || i.url)}</b><a>${esc(i.url)}</a></div><span class="hm">${hm(dt)}</span>
+        <div class="ac"><button class="ib del" data-tidy-forget title="Retirer de la liste">&#xE711;</button></div></div>`;
+    }).join('');
+  }
+  $('tidyList').addEventListener('click', e => {
+    const it = e.target.closest('[data-tidy-url]'); if (!it) return;
+    if (e.target.closest('[data-tidy-forget]')) { tidy({ op: 'forget', url: it.dataset.tidyUrl }); toast('Retiré de la liste'); return; }
+    tidy({ op: 'open', url: it.dataset.tidyUrl });
+  });
+  $('tidyList').addEventListener('keydown', e => {
+    const it = e.target.closest('[data-tidy-url]');
+    if (it && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); tidy({ op: 'open', url: it.dataset.tidyUrl }); }
+  });
+  $('tidyAll').addEventListener('click', () => { if (items.length) { tidy({ op: 'openAll' }); toast(items.length > 1 ? items.length + ' onglets rouverts' : 'Onglet rouvert'); } });
+  $('tidyNow').addEventListener('click', () => tidy({ op: 'now' }));
+  document.querySelector('[data-tidy-hours]').addEventListener('change', e => { tidy({ op: 'hours', hours: +e.target.value }); toast('Enregistré'); });
+  chrome.webview.addEventListener('message', e => { if (e.data && e.data.type === 'tidyData') render(e.data); });
+  tidy({ op: 'get' });
+})();
+</script>
+<script>
+// ---------- Bulle Focus et porte de la journée (données envoyées par Features/Focus.cs) ----------
+(() => {
+  if (!(window.chrome && chrome.webview)) return;
+  let got = false;
+  const hint = $('focusHint');
+  const fs = m => post(Object.assign({ type: 'focusSettings' }, m));
+  // zone de texte à la hauteur de son contenu (2 lignes au moins)
+  const fitArea = el => { if (el.tagName !== 'TEXTAREA') return; el.style.height = 'auto'; el.style.height = el.scrollHeight + 2 + 'px'; };
+  document.querySelectorAll('textarea[data-focus]').forEach(el => el.addEventListener('input', () => fitArea(el)));
+  addEventListener('resize', () => document.querySelectorAll('textarea[data-focus]').forEach(fitArea));
+  setTimeout(() => { if (!got) { hint.textContent = 'Réglages de la Bulle Focus indisponibles. Relance LiteBrowser pour les retrouver.'; hint.classList.add('err'); } }, 5000);
+  chrome.webview.addEventListener('message', e => {
+    const d = e.data;
+    if (!d || d.type !== 'focusData') return;
+    got = true; hint.classList.remove('err');
+    hint.textContent = d.on ? 'Une Bulle Focus est en cours : ses sites passent par la porte jusqu’à la fin.' : 'Lance une Bulle Focus depuis l’accueil, la pastille Focus ou la palette F2 (« focus »).';
+    document.querySelectorAll('[data-focus]').forEach(el => {
+      el.disabled = false;
+      if (el.type === 'checkbox') el.checked = !!d[el.dataset.focus];
+      else if (document.activeElement !== el) { el.value = d[el.dataset.focus] || ''; fitArea(el); }
+    });
+    $('focusToday').innerHTML = d.today.length
+      ? d.today.map(t => `<div class="it"><div class="tx"><b>${esc(t.name)}</b></div><span class="hm">${esc(t.text)}</span></div>`).join('')
+      : '<div class="empty">Aucune minute comptée aujourd’hui sur ces sites.</div>';
+  });
+  document.addEventListener('change', e => {
+    const el = e.target.closest('[data-focus]'); if (!el) return;
+    if (el.type === 'checkbox') fs({ op: el.dataset.focus, on: el.checked });
+    else {
+      // un site par ligne, ou séparés par des virgules : on renvoie toujours « a.com, b.com »
+      el.value = el.value.split(/[\s,;]+/).filter(Boolean).join(', '); fitArea(el);
+      fs({ op: el.dataset.focus, value: el.value });
+    }
+    toast('Enregistré');
+  });
+  fs({ op: 'get' });
 })();
 </script>
 </body>

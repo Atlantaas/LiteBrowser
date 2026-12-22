@@ -63,7 +63,7 @@ partial class BrowserForm
         if (IsReaderPage(core.Source)) { ReaderExit(core); return; } // Alt+L une 2e fois : retour à la page
         if (!core.Source.StartsWith("http", StringComparison.OrdinalIgnoreCase) || IsLocalPage(core.Source))
         {
-            ToolMessage("Mode lecture", "Ouvre d'abord un article (presse, blog, cours en ligne…).");
+            ToolMessage("Mode lecture", "Ouvre d’abord un article (presse, blog, cours en ligne…).");
             return;
         }
         string raw;
@@ -74,7 +74,7 @@ partial class BrowserForm
             using var d = JsonDocument.Parse(raw ?? "{}");
             if (!d.RootElement.TryGetProperty("ok", out var ok) || ok.ValueKind != JsonValueKind.True)
             {
-                ToolMessage("Mode lecture", "Pas d'article assez long sur cette page (il faut au moins quelques paragraphes).");
+                ToolMessage("Mode lecture", "Pas d’article assez long sur cette page (il faut au moins quelques paragraphes).");
                 return;
             }
         }

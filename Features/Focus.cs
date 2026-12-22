@@ -35,6 +35,29 @@ partial class BrowserForm
     DateTime focusHubLast;
     bool focusHubBusy;
 
+    // ---- Porte honnête et chronométrée (Zaki B) ----
+    /// « Garder la porte toute la journée » (focus.always) et ses sites (focus.alwaysSites : TikTok et Shorts par défaut), même sans bulle.
+    bool focusAlways;
+    List<string> focusAlwaysList = Bulle.DefaultAlways.ToList();
+    /// Passes de la porte de la journée (5 ou 15 min, la porte revient à la fin de chacun) et onglets qui en profitent.
+    readonly Dictionary<string, DateTime> alwaysPasses = new(StringComparer.OrdinalIgnoreCase);
+    readonly Dictionary<BrowserTab, string> alwaysPassTabs = new();
+    /// Temps du jour par site (secondes), compté ici seulement (réglage focus.temps) : rien n'est envoyé dehors.
+    Dictionary<string, int> focusTime = new(StringComparer.OrdinalIgnoreCase);
+    string focusTimeDay = "";
+    DateTime focusTimeLast = DateTime.MinValue, focusTimeSaved = DateTime.Now, focusCountAt = DateTime.MinValue;
+    bool focusTimeDirty, focusCountBusy;
+    /// Onglet et adresse vus au tic d'avant : une arrivée SANS rechargement sur les Shorts (YouTube change de page en direct) passe aussi par la porte.
+    BrowserTab focusLastTab;
+    string focusLastSrc;
+    /// Tests : durée réelle en secondes d'un passe « 5 min » (LITEBROWSER_PASS_SEC) ; « 15 min » dure 3 fois plus.
+    int focusPassTestSec = Environment.GetEnvironmentVariable("LITEBROWSER_PASS_SEC") is string ps && int.TryParse(ps, out var psv) && psv > 0 ? psv : 0;
+    /// Tests : « la fenêtre a le focus » forcé (hors écran, la fenêtre n'est jamais active).
+    bool? focusWindowTest;
+    bool focusChipPass;
+
+    TimeSpan PassLength(int minutes) => focusPassTestSec > 0 ? TimeSpan.FromSeconds(focusPassTestSec * minutes / (double)Bulle.PassMinutes) : TimeSpan.FromMinutes(minutes);
+
     const string FocusUrl = "https://litebrowser.home/focus.html";
     bool FocusOn => focusUntil > DateTime.Now;
     static bool IsFocusPage(string url) => url != null && url.StartsWith(FocusUrl, StringComparison.OrdinalIgnoreCase);
@@ -46,14 +69,14 @@ partial class BrowserForm
 
     void FocusInit()
     {
-        focusChip = new PillButton("", Polices.Mono(9f)) { Subtle = true, Visible = false, Theme = theme, BackColor = theme.Bar };
+        focusChip = new PillButton("", Polices.Ui(9f)) { Subtle = true, Visible = false, Theme = theme, BackColor = theme.Bar, MonoDigits = true }; // Jury J1 : lettres en Figtree, chiffres en Mono (comme la pastille de prière)
         focusChip.Click += (_, _) => ShowFocusMenu();
         toolbar.Controls.Add(focusChip);
-        tip.SetToolTip(focusChip, "Bulle Focus : les sites qui font fuir passent d'abord par une porte");
+        tip.SetToolTip(focusChip, "Bulle Focus : les sites qui font fuir passent d’abord par une porte");
         focusTimer = new System.Windows.Forms.Timer { Interval = 1000 };
         focusTimer.Tick += (_, _) => FocusTick();
         focusTimer.Start();
-        FormClosed += (_, _) => { try { focusTimer.Stop(); focusHttp?.Dispose(); } catch { } };
+        FormClosed += (_, _) => { try { focusTimer.Stop(); focusHttp?.Dispose(); if (focusTimeDirty) FocusSave(); } catch { } };
         UpdateFocusChip();
     }
 
@@ -73,6 +96,10 @@ partial class BrowserForm
             }
         }
         if (settings.TryGetValue("focus.hubIgnored", out var hi) && long.TryParse(hi, out var him)) focusHubIgnoredSaved = him;
+        focusAlways = settings.TryGetValue("focus.always", out var fa) && fa == "1";
+        focusAlwaysList = Bulle.ParseAlways(settings.TryGetValue("focus.alwaysSites", out var fas) ? fas : "");
+        focusTimeDay = Bulle.DayKey(DateTime.Now);
+        focusTime = Bulle.ParseTime(settings.TryGetValue("focus.temps", out var ft) ? ft : "", focusTimeDay);
     }
 
     void FocusSave()
@@ -83,6 +110,10 @@ partial class BrowserForm
         settings["focus.source"] = focusSource;
         settings["focus.started"] = FocusOn ? new DateTimeOffset(focusStartedAt).ToUnixTimeMilliseconds().ToString() : "0";
         settings["focus.hubIgnored"] = focusHubIgnoredSaved.ToString();
+        settings["focus.always"] = focusAlways ? "1" : "0";
+        settings["focus.alwaysSites"] = string.Join(",", focusAlwaysList);
+        settings["focus.temps"] = Bulle.FormatTime(focusTimeDay, focusTime);
+        focusTimeDirty = false; focusTimeSaved = DateTime.Now;
         SaveSettings();
     }
 
@@ -101,7 +132,7 @@ partial class BrowserForm
         RefreshHomeTabs();
         var left = (int)Math.Ceiling((focusUntil - DateTime.Now).TotalMinutes);
         ToolMessage("Bulle Focus lancée", (source == "sanctuary" ? "Depuis Sanctuary. " : "") +
-            $"{left} min. YouTube, Twitch, TikTok… passent d'abord par une porte. Nur Live et les pages déjà ouvertes ne bougent pas.");
+            $"{left} min. YouTube, Twitch, TikTok… passent d’abord par une porte. Nur Live et les pages déjà ouvertes ne bougent pas.");
     }
 
     void StopFocus(bool finished = false)
@@ -115,34 +146,116 @@ partial class BrowserForm
         UpdateFocusChip();
         RefreshHomeTabs();
         RefreshFocusPages(stopped: !finished);
+        FlushHeldLives(); // alertes de live gardées pendant la bulle (AlertesCalmes.cs)
         if (was) ToolMessage(finished ? "Bulle Focus terminée" : "Bulle Focus arrêtée",
-            finished ? "Bravo, tu as tenu jusqu'au bout. Les sites s'ouvrent de nouveau normalement." : "Les sites s'ouvrent de nouveau normalement.");
+            finished ? "Bravo, tu as tenu jusqu’au bout. Les sites s’ouvrent de nouveau normalement." : "Les sites s’ouvrent de nouveau normalement.",
+            null, FocusTacheBouton(finished), FocusTacheBouton(finished) != null ? OuvrirTacheDuJour : null); // Perf P3 : « Cocher ta tâche du jour ? » (Features/Recueil.cs)
     }
 
     void FocusTick()
     {
         if (IsDisposed) return;
         if (focusUntil != DateTime.MinValue && !FocusOn) { focusUntil = DateTime.MinValue; StopFocus(finished: true); }
-        // fin d'un passe « 5 min » sur la page affichée : la porte revient au prochain clic, on prévient une seule fois
-        foreach (var kv in focusPasses.Where(kv => kv.Value <= DateTime.Now).ToList())
+        // fin d'un passe (5 ou 15 min) : les onglets allés sur le site pendant le passe retrouvent la porte, on prévient une seule fois
+        PassesEnd(focusPasses, focusPassTabs, FocusOn, (src, key) => Bulle.MatchHost(src, new[] { key }) != null);
+        PassesEnd(alwaysPasses, alwaysPassTabs, focusAlways, (src, key) => Bulle.MatchAlways(src, new[] { key }) != null);
+        FocusShortsCheck();
+        if ((DateTime.Now - focusCountAt).TotalSeconds >= 5) { focusCountAt = DateTime.Now; _ = FocusCount(); }
+        if (DateTime.Now.Second % 15 == 0 || (FocusOn && (focusUntil - DateTime.Now).TotalSeconds < 70) || focusChipPass || CurrentPass() != null) UpdateFocusChip();
+        if ((DateTime.Now - focusHubLast).TotalSeconds >= 20) _ = FocusHubPoll();
+    }
+
+    void PassesEnd(Dictionary<string, DateTime> passes, Dictionary<BrowserTab, string> passTabs, bool active, Func<string, string, bool> onSite)
+    {
+        foreach (var kv in passes.Where(kv => kv.Value <= DateTime.Now).ToList())
         {
-            focusPasses.Remove(kv.Key);
-            if (!FocusOn) continue;
-            // les onglets ouverts avec ce passe et encore sur le site retrouvent la porte (c'était « 5 min, pas plus »)
+            passes.Remove(kv.Key);
+            var during = passTabs.Where(x => x.Value == kv.Key).Select(x => x.Key).ToList();
+            foreach (var tab in during) passTabs.Remove(tab);
+            if (!active) continue;
             int back = 0;
-            foreach (var (tab, site) in focusPassTabs.Where(x => x.Value == kv.Key).ToList())
+            foreach (var tab in during)
             {
-                focusPassTabs.Remove(tab);
+                if (!tabs.Contains(tab) && !detached.Any(w => w.Tab == tab)) continue; // onglet fermé entre-temps
                 var c = tab.View?.CoreWebView2;
                 string src = null;
                 try { src = c?.Source; } catch { }
-                if (c == null || Bulle.MatchHost(src, new[] { site }) == null) continue;
+                if (c == null || IsFocusPage(src) || !onSite(src, kv.Key)) continue;
                 try { c.Navigate(Bulle.GateUrl("https://" + HomeHost, src)); back++; } catch { }
             }
-            if (back > 0) ToolMessage("Tes 5 min sont finies", $"{kv.Key} repasse par la porte. Tu reprends ce que tu faisais ?");
+            if (back > 0) ToolMessage("Ton passe est fini", $"{Bulle.Nice(kv.Key)} repasse par la porte. Tu reprends ce que tu faisais ?");
         }
-        if (DateTime.Now.Second % 15 == 0 || (FocusOn && (focusUntil - DateTime.Now).TotalSeconds < 70)) UpdateFocusChip();
-        if ((DateTime.Now - focusHubLast).TotalSeconds >= 20) _ = FocusHubPoll();
+    }
+
+    /// Passe en cours sur l'onglet affiché : (site, fin). Sinon null.
+    (string Key, DateTime Until)? CurrentPass()
+    {
+        string src = null;
+        try { src = Cur is BrowserTab t && !t.Lazy ? t.View?.CoreWebView2?.Source : null; } catch { }
+        if (src == null || IsFocusPage(src)) return null;
+        var now = DateTime.Now;
+        foreach (var kv in focusPasses) if (kv.Value > now && FocusOn && Bulle.MatchHost(src, new[] { kv.Key }) != null) return (kv.Key, kv.Value);
+        foreach (var kv in alwaysPasses) if (kv.Value > now && focusAlways && Bulle.MatchAlways(src, new[] { kv.Key }) != null) return (kv.Key, kv.Value);
+        return null;
+    }
+
+    /// Site dont on compte le temps pour cette adresse (hôte de la liste de la bulle ou de la journée). null : on ne compte pas.
+    string CountKey(string url)
+    {
+        if (url == null || IsFocusPage(url) || IsLocalPage(url)) return null;
+        return Bulle.MatchHost(url, focusSites) ?? (Bulle.MatchAlways(url, focusAlwaysList) is string k ? k.Split('/')[0] : null);
+    }
+
+    /// Toutes les 5 s : l'onglet affiché est sur un site de la liste, la fenêtre n'est pas réduite, et elle a le focus ou la vidéo avance
+    /// (sonde de Features/Suivi.cs) : on ajoute le temps au compteur du jour. Onglet privé : jamais compté.
+    async Task FocusCount()
+    {
+        if (focusCountBusy || IsDisposed) return;
+        focusCountBusy = true;
+        try
+        {
+            var now = DateTime.Now;
+            int step = Bulle.Step(focusTimeLast, now);
+            focusTimeLast = now;
+            var day = Bulle.DayKey(now);
+            if (day != focusTimeDay) { focusTimeDay = day; focusTime.Clear(); focusTimeDirty = true; }
+            var t = Cur;
+            var core = t == null || t.Lazy || t.Private ? null : t.View?.CoreWebView2;
+            string src = null;
+            try { src = core?.Source; } catch { }
+            var key = CountKey(src);
+            if (step > 0 && key != null)
+            {
+                bool focused = focusWindowTest ?? ActiveForm == this;
+                bool playing = false;
+                if (!focused) try { playing = SanctuaryShare.ParseProbe(await core.ExecuteScriptAsync(SanctuaryShare.ProbeScript)).Playing; } catch { }
+                if (Bulle.ShouldCount(true, WindowState == FormWindowState.Minimized, focused, playing))
+                {
+                    focusTime[key] = Math.Min(86400, (focusTime.TryGetValue(key, out var s) ? s : 0) + step);
+                    focusTimeDirty = true;
+                }
+            }
+            if (focusTimeDirty && (now - focusTimeSaved).TotalSeconds >= 60) FocusSave();
+        }
+        catch { /* page en cours de fermeture : rien à compter */ }
+        finally { focusCountBusy = false; }
+    }
+
+    /// Porte de la journée : YouTube passe sur un Short sans recharger la page (pas de NavigationStarting). Si l'onglet affiché
+    /// ENTRE sur une adresse de la liste (il n'y était pas au tic d'avant), il passe par la porte. Une page déjà ouverte ne bouge pas.
+    void FocusShortsCheck()
+    {
+        var t = Cur;
+        string src = null;
+        try { src = t != null && !t.Lazy ? t.View?.CoreWebView2?.Source : null; } catch { }
+        bool sameTab = t == focusLastTab;
+        var prev = focusLastSrc;
+        focusLastTab = t; focusLastSrc = src;
+        if (!focusAlways || !sameTab || src == null || prev == null || src == prev || IsFocusPage(src) || t.Loading) return;
+        var d = Bulle.Decide(src, FocusOn, focusSites, focusPasses, focusAlways, focusAlwaysList, alwaysPasses, DateTime.Now, IsLocalPage(src));
+        if (!d.Gate || !d.Always || Bulle.MatchAlways(prev, new[] { d.Key }) != null) return;
+        Trace($"Porte de la journée : {src} (sans rechargement)");
+        try { t.View.CoreWebView2.Navigate(Bulle.GateUrl("https://" + HomeHost, src)); } catch { }
     }
 
     /// Relit l'état Focus de Sanctuary : un verrou en cours lance la bulle ici, sa fin l'arrête (si elle venait de Sanctuary).
@@ -185,9 +298,24 @@ partial class BrowserForm
     {
         if (focusChip == null) return;
         bool want = FocusOn;
-        focusChip.Text = want ? "Focus · " + Bulle.Left(focusUntil, DateTime.Now).Replace("encore ", "") : "";
-        focusChip.Subtle = !want || (focusUntil - DateTime.Now).TotalMinutes >= 1;
-        focusChip.Tag = want ? "on" : "off";
+        var pass = CurrentPass();
+        if (pass is (string pk, DateTime pu))
+        {
+            // passe en cours sur la page affichée : le temps qu'il reste, seconde par seconde
+            focusChip.Text = Bulle.Nice(pk) + " · " + Bulle.Clock(pu, DateTime.Now);
+            focusChip.Subtle = (pu - DateTime.Now).TotalSeconds >= 60;
+            focusChip.Tag = "on"; // visible (LayoutToolbar)
+            focusChipPass = true;
+            tip.SetToolTip(focusChip, "Temps qu’il reste à ton passe : à la fin, la porte revient");
+        }
+        else
+        {
+            focusChip.Text = want ? "Focus · " + Bulle.Left(focusUntil, DateTime.Now).Replace("encore ", "") : "";
+            focusChip.Subtle = !want || (focusUntil - DateTime.Now).TotalMinutes >= 1;
+            focusChip.Tag = want ? "on" : "off";
+            if (focusChipPass) tip.SetToolTip(focusChip, "Bulle Focus : les sites qui font fuir passent d’abord par une porte");
+            focusChipPass = false;
+        }
         focusChip.Theme = theme; focusChip.BackColor = theme.Bar;
         focusChip.Invalidate();
         LayoutToolbar();
@@ -198,6 +326,12 @@ partial class BrowserForm
         if (MenuReclick(focusChip)) return;
         var m = NewMenu(out _, out _);
         m.Tag = focusChip;
+        if (CurrentPass() is (string pk, DateTime pu))
+        {
+            m.Items.Add(new ToolStripMenuItem($"Passe sur {Bulle.Nice(pk)} · encore {Bulle.Clock(pu, DateTime.Now)}") { Enabled = false });
+            m.Items.Add(MI("Fermer la porte maintenant", () => { focusPasses.Remove(pk); alwaysPasses.Remove(pk); EndPassNow(pk); }));
+            m.Items.Add(new ToolStripSeparator());
+        }
         if (FocusOn)
         {
             m.Items.Add(new ToolStripMenuItem($"Bulle Focus · {Bulle.Left(focusUntil, DateTime.Now)} (fin à {focusUntil:HH\\:mm})") { Enabled = false });
@@ -210,7 +344,19 @@ partial class BrowserForm
             foreach (var d in Bulle.Durations) m.Items.Add(MI($"Lancer une Bulle Focus · {d} min", () => StartFocus(d)));
         m.Items.Add(new ToolStripSeparator());
         m.Items.Add(MI("Sites qui passent par la porte…", EditFocusSites));
+        m.Items.Add(MI("Porte toute la journée et temps du jour…", () => OpenSettings("focus")));
         m.Show(focusChip, new Point(focusChip.Width, focusChip.Height + S(6)), ToolStripDropDownDirection.BelowLeft);
+    }
+
+    /// « Fermer la porte maintenant » : l'onglet affiché retrouve la porte tout de suite (le passe est rendu).
+    void EndPassNow(string key)
+    {
+        var c = Cur?.View?.CoreWebView2;
+        string src = null;
+        try { src = c?.Source; } catch { }
+        focusPassTabs.Remove(Cur); alwaysPassTabs.Remove(Cur);
+        if (c != null && src != null && !IsFocusPage(src)) try { c.Navigate(Bulle.GateUrl("https://" + HomeHost, src)); } catch { }
+        UpdateFocusChip();
     }
 
     void EditFocusSites()
@@ -225,16 +371,30 @@ partial class BrowserForm
     /// Appelé au début de chaque navigation d'un onglet : vrai si elle est remplacée par la porte.
     bool FocusGate(BrowserTab t, CoreWebView2 core, CoreWebView2NavigationStartingEventArgs e)
     {
-        if (!FocusOn || e.IsRedirected && IsFocusPage(core.Source)) return false;
+        if (!FocusOn && !focusAlways || e.IsRedirected && IsFocusPage(core.Source)) return false;
+        var url = e.Uri;
+        var d = Bulle.Decide(url, FocusOn, focusSites, focusPasses, focusAlways, focusAlwaysList, alwaysPasses, DateTime.Now, IsLocalPage(url));
+        // onglet qui va sur un site pendant son passe (quelle que soit la navigation) : il retrouvera la porte à la fin
+        if (!d.Gate && d.Key != null) { if (d.Always) alwaysPassTabs[t] = d.Key; else focusPassTabs[t] = d.Key; }
         // Précédent / Suivant / Actualiser (et réveil d'un onglet libéré) : une page déjà ouverte ne passe jamais par la porte
         try { if (e.NavigationKind != CoreWebView2NavigationKind.NewDocument) return false; } catch { }
-        var url = e.Uri;
-        if (!Bulle.ShouldGate(url, true, focusSites, focusPasses, DateTime.Now, IsLocalPage(url))) return false;
+        if (!d.Gate) return false;
         e.Cancel = true;
         var gate = Bulle.GateUrl("https://" + HomeHost, url);
-        Trace($"Bulle Focus : porte devant {url}");
+        Trace((d.Always ? "Porte de la journée" : "Bulle Focus") + $" : porte devant {url}");
         // onglet de la barre OU sorti dans sa propre fenêtre (il n'est plus dans « tabs »)
-        BeginInvoke(new Action(() => { try { if (tabs.Contains(t) || detached.Any(w => w.Tab == t)) core.Navigate(gate); } catch { } }));
+        BeginInvoke(new Action(async () =>
+        {
+            try
+            {
+                if (!tabs.Contains(t) && !detached.Any(w => w.Tab == t)) return;
+                // déjà sur une porte : seule l'ancre change (pas de rechargement), on renvoie les données du nouveau site
+                bool onGate = IsFocusPage(core.Source);
+                core.Navigate(gate);
+                if (onGate) { await Task.Delay(250); if (IsFocusPage(core.Source)) SendFocusData(core); }
+            }
+            catch { }
+        }));
         return true;
     }
 
@@ -243,16 +403,27 @@ partial class BrowserForm
     {
         var target = Bulle.TargetFromGate(core.Source);
         var site = Bulle.MatchHost(target, focusSites) ?? SiteList.Host(target) ?? "";
+        bool bulleGate = FocusOn && Bulle.MatchHost(target, focusSites) != null;
+        var alwaysKey = focusAlways ? Bulle.MatchAlways(target, focusAlwaysList) : null;
+        bool always = !bulleGate && alwaysKey != null;
+        var countKey = CountKey(target) ?? site;
+        int todaySec = countKey != null && focusTime.TryGetValue(countKey, out var ts) ? ts : 0;
         var json = JsonSerializer.Serialize(new
         {
             type = "focusGate",
+            always,
+            siteName = Bulle.Nice(always ? alwaysKey : site),
+            today = countKey.Length > 0 ? Bulle.TodayLine(todaySec, countKey) : "",
+            todayShort = todaySec < 60 ? "0 min" : Bulle.Duration(todaySec),
+            todaySec,
+            passes = Bulle.PassChoices,
             theme = themeName,
             endsAt = FocusOn ? new DateTimeOffset(focusUntil).ToUnixTimeMilliseconds() : 0,
             startedAt = FocusOn ? new DateTimeOffset(focusStartedAt).ToUnixTimeMilliseconds() : 0,
             minutes = focusMinutes,
             source = focusSource,
             site,
-            passUsed = focusPassUsed.Contains(site),
+            passUsed = !always && focusPassUsed.Contains(site), // porte de la journée : pas de limite, la porte revient à chaque fin
             stopped = focusStoppedNote,
         });
         try { core.PostWebMessageAsJson(json); } catch { }
@@ -273,6 +444,7 @@ partial class BrowserForm
     bool HandleFocusMessage(CoreWebView2 core, BrowserTab t, string type, JsonElement root)
     {
         bool fromHome = IsHome(core.Source), fromGate = IsFocusPage(core.Source);
+        if (IsSettings(core.Source)) return HandleFocusSettings(core, type, root); // Réglages › Bulle Focus
         if (!fromHome && !fromGate) return false;
         string Url() => root.TryGetProperty("url", out var u) && u.ValueKind == JsonValueKind.String ? u.GetString() : null;
         switch (type)
@@ -296,16 +468,32 @@ partial class BrowserForm
             {
                 if (!fromGate) return true;
                 var target = Bulle.TargetFromGate(core.Source);
-                var site = Bulle.MatchHost(target, focusSites);
-                if (target == null || site == null) return true;
+                int minutes = Bulle.CleanPass(root.TryGetProperty("minutes", out var pm) && pm.ValueKind == JsonValueKind.Number && pm.TryGetInt32(out var pmi) ? pmi : Bulle.PassMinutes);
+                var d = Bulle.Decide(target, FocusOn, focusSites, focusPasses, focusAlways, focusAlwaysList, alwaysPasses, DateTime.Now);
+                if (target == null || d.Key == null) return true;
+                if (d.Always)
+                {
+                    // porte de la journée : un passe de 5 ou 15 min, autant de fois qu'il faut, mais la porte revient à chaque fin
+                    alwaysPasses[d.Key] = DateTime.Now + PassLength(minutes);
+                    alwaysPassTabs[t] = d.Key;
+                    Trace($"Porte de la journée : {minutes} min accordées à {d.Key}");
+                    core.Navigate(target);
+                    UpdateFocusChip();
+                    return true;
+                }
+                var site = d.Key;
                 if (focusPassUsed.Contains(site)) { SendFocusData(core); return true; } // un seul passe par site et par bulle
-                focusPasses[site] = DateTime.Now.AddMinutes(Bulle.PassMinutes);
+                focusPasses[site] = DateTime.Now + PassLength(minutes);
                 focusPassUsed.Add(site);
                 focusPassTabs[t] = site;
-                Trace($"Bulle Focus : 5 min accordées à {site}");
+                Trace($"Bulle Focus : {minutes} min accordées à {site}");
                 core.Navigate(target);
+                UpdateFocusChip();
                 return true;
             }
+            case "focusSettingsOpen":
+                OpenSettings("focus");
+                return true;
             case "focusGo":
             {
                 // bulle finie pendant que la porte était affichée : le site s'ouvre
@@ -322,6 +510,11 @@ partial class BrowserForm
     {
         try
         {
+            // porte des Shorts : la page d'avant est souvent le Short lui-même (arrivé sans rechargement) → l'accueil du site
+            var target = Bulle.TargetFromGate(core.Source);
+            var key = focusAlways ? Bulle.MatchAlways(target, focusAlwaysList) : null;
+            if (key != null && key.Contains('/') && !(FocusOn && Bulle.MatchHost(target, focusSites) != null))
+            { core.Navigate(new Uri(target).GetLeftPart(UriPartial.Authority) + "/"); return; }
             if (core.CanGoBack) core.GoBack();
             else core.Navigate(HomeUrl);
         }
@@ -334,6 +527,42 @@ partial class BrowserForm
         if (c == null) return;
         try { if (c.CanGoBack) c.GoBack(); else c.Navigate(HomeUrl); } catch { }
     }
+
+    /// Réglages › Bulle Focus : porte toute la journée, ses sites, sites de la bulle, temps du jour.
+    bool HandleFocusSettings(CoreWebView2 core, string type, JsonElement root)
+    {
+        if (type != "focusSettings") return false;
+        string Str(string n) => root.TryGetProperty(n, out var v) && v.ValueKind == JsonValueKind.String ? v.GetString() : null;
+        switch (Str("op"))
+        {
+            case "always":
+                focusAlways = root.TryGetProperty("on", out var on) && on.ValueKind == JsonValueKind.True;
+                if (!focusAlways) { alwaysPasses.Clear(); alwaysPassTabs.Clear(); }
+                FocusSave(); UpdateFocusChip(); RefreshFocusPages();
+                break;
+            case "alwaysSites":
+                focusAlwaysList = Bulle.ParseAlways(Str("value"));
+                FocusSave(); RefreshFocusPages();
+                break;
+            case "sites":
+                focusSites = Bulle.ParseSites(Str("value"));
+                FocusSave(); RefreshFocusPages();
+                break;
+        }
+        try { core.PostWebMessageAsJson(JsonSerializer.Serialize(FocusSettingsData())); } catch { }
+        return true;
+    }
+
+    object FocusSettingsData() => new
+    {
+        type = "focusData",
+        always = focusAlways,
+        alwaysSites = string.Join(", ", focusAlwaysList),
+        sites = string.Join(", ", focusSites),
+        on = FocusOn,
+        today = focusTime.Where(kv => kv.Value >= 60).OrderByDescending(kv => kv.Value)
+            .Select(kv => new { name = Bulle.Nice(kv.Key), text = Bulle.Duration(kv.Value), sec = kv.Value }).ToArray(),
+    };
 
     object FocusHomeData() => new
     {
@@ -437,6 +666,148 @@ partial class BrowserForm
         }
         catch (Exception ex) { C("le test a planté", false, ex.ToString()); }
         finally { if (FocusOn) StopFocus(); }
+        System.IO.File.WriteAllLines(System.IO.Path.Combine(ShotsDir, name + ".txt"), r);
+    }
+
+    // ================== Test hors écran : « nom=focus2 » (porte honnête et chronométrée) ==================
+
+    async Task Focus2Test(string name)
+    {
+        var r = new List<string>();
+        void C(string what, bool ok, string d = "") => r.Add((ok ? "OK    " : "ÉCHEC ") + what + (d.Length > 0 ? " · " + d : ""));
+        async Task Wait(Func<bool> cond, int ms = 10000) { for (int i = 0; i < ms / 100 && !cond(); i++) await Task.Delay(100); }
+        async Task<string> Js(CoreWebView2 c, string s) { try { return await c.ExecuteScriptAsync(s); } catch (Exception ex) { return "erreur " + ex.Message; } }
+        async Task Count(int sec) { focusTimeLast = DateTime.Now.AddSeconds(-sec); await FocusCount(); }
+        int Yt() => focusTime.TryGetValue("youtube.com", out var s) ? s : 0;
+        try
+        {
+            focusPassTestSec = 3; // un passe « 5 min » dure 3 s, « 15 min » 9 s
+            focusWindowTest = false; // hors écran : fenêtre jamais active, seul le lecteur compte
+            focusTime.Clear();
+            C("porte de la journée désactivée par défaut, TikTok et Shorts proposés", !focusAlways && focusAlwaysList.SequenceEqual(new[] { "tiktok.com", "youtube.com/shorts" }), string.Join(",", focusAlwaysList));
+
+            // ---- compteur du jour ----
+            await NewTab("https://www.youtube.com/robots.txt");
+            var tab = Cur; var core = tab.View.CoreWebView2;
+            await Wait(() => !tab.Loading && core.Source.Contains("youtube.com"));
+            C("sans bulle : YouTube s'ouvre directement", core.Source.Contains("youtube.com") && !IsFocusPage(core.Source), core.Source);
+            await Count(5);
+            C("fenêtre sans focus et rien ne joue : rien n'est compté", Yt() == 0, Yt() + " s");
+            await Js(core, "(()=>{const c=document.createElement('canvas');c.width=64;c.height=36;const g=c.getContext('2d');let n=0;" +
+                "setInterval(()=>{g.fillStyle=(n++%2)?'#D669D2':'#111';g.fillRect(0,0,64,36)},50);" +
+                "const v=document.createElement('video');v.muted=true;v.srcObject=c.captureStream(20);document.body.append(v);v.play();})()");
+            for (int i = 0; i < 30 && Yt() == 0; i++) { await Task.Delay(300); await Count(5); }
+            C("une vidéo avance sur l'onglet affiché : le temps est compté", Yt() == 5, Yt() + " s");
+            await Js(core, "document.querySelector('video').pause()"); await Task.Delay(300);
+            await Count(5);
+            C("vidéo en pause, fenêtre sans focus : le compteur s'arrête", Yt() == 5, Yt() + " s");
+            focusWindowTest = true;
+            await Count(5);
+            C("fenêtre qui a le focus : compté même sans vidéo", Yt() == 10, Yt() + " s");
+            await Count(3600);
+            C("trou de plus d'une minute (veille du PC) : rien d'ajouté", Yt() == 10, Yt() + " s");
+            await NewTab("https://example.com/");
+            await Wait(() => !Cur.Loading && (Cur.View.CoreWebView2?.Source ?? "").Contains("example.com"));
+            await Count(5);
+            C("un autre onglet affiché : YouTube n'est plus compté", Yt() == 10, Yt() + " s");
+            await NewTab("https://www.youtube.com/robots.txt", priv: true);
+            await Wait(() => !Cur.Loading && (Cur.View.CoreWebView2?.Source ?? "").Contains("youtube.com"));
+            await Count(5);
+            C("onglet privé : jamais compté", Yt() == 10, Yt() + " s");
+            CloseTab(sel);
+            FocusSave();
+            C("compteur gardé en local (réglage focus.temps, jour qui commence à 4 h)", settings.TryGetValue("focus.temps", out var ft) && ft.StartsWith(Bulle.DayKey(DateTime.Now) + ";youtube.com=10"), ft ?? "absent");
+            focusWindowTest = false;
+
+            // ---- porte de la bulle : temps du jour, passe 5 / 15 min, retour de la porte ----
+            focusTime["youtube.com"] = 47 * 60;
+            StartFocus(25); await Task.Delay(300);
+            SelectTab(tabs.IndexOf(tab));
+            core.Navigate("https://www.youtube.com/robots.txt?v=1");
+            await Wait(() => IsFocusPage(core.Source)); await Task.Delay(1500);
+            C("YouTube pendant la bulle : la porte", IsFocusPage(core.Source), core.Source);
+            var today = await Js(core, "document.getElementById('today').textContent");
+            C("la porte dit « Aujourd'hui : 47 min sur YouTube »", today.Contains("Aujourd’hui : 47 min sur YouTube"), today);
+            var btns = await Js(core, "[...document.querySelectorAll('#pass,#pass15')].filter(b=>!b.hidden).map(b=>b.innerText.replace(/\\s+/g,' ')).join(' | ')");
+            C("deux passes proposés : 5 min et 15 min", btns.Contains("5 min") && btns.Contains("15 min"), btns);
+            await ShotAsync(name + "_porte");
+            await Js(core, "document.getElementById('pass').click()");
+            await Wait(() => !IsFocusPage(core.Source) && core.Source.Contains("youtube.com"));
+            C("« 5 min » : le site s'ouvre", !IsFocusPage(core.Source) && core.Source.Contains("youtube.com"), core.Source);
+            UpdateFocusChip();
+            C("le temps restant du passe se voit dans la pastille", focusChip.Visible && focusChip.Text.StartsWith("YouTube · 0:0"), focusChip.Text);
+            await ShotAsync(name + "_pastille_passe");
+            await Task.Delay(3300);
+            FocusTick();
+            await Wait(() => IsFocusPage(core.Source)); await Task.Delay(1000);
+            C("fin du passe (raccourci à 3 s) : la porte revient toute seule", IsFocusPage(core.Source), core.Source);
+            var hidden = await Js(core, "document.getElementById('pass').hidden && document.getElementById('pass15').hidden");
+            C("… et dans la bulle, plus de passe pour YouTube", hidden == "true", hidden);
+            StopFocus(); await Task.Delay(300);
+
+            // ---- porte toute la journée, hors bulle ----
+            focusAlways = true; FocusSave();
+            core.Navigate("https://www.tiktok.com/robots.txt");
+            await Wait(() => IsFocusPage(core.Source) && Bulle.TargetFromGate(core.Source)?.Contains("tiktok") == true); await Task.Delay(1500);
+            C("mode « toute la journée », sans bulle : TikTok passe par la porte", !FocusOn && IsFocusPage(core.Source), core.Source);
+            var k = await Js(core, "document.getElementById('k').textContent + ' | ' + document.getElementById('t').textContent + ' | ' + document.getElementById('stop').hidden");
+            C("… porte « de la journée », sans lien pour arrêter une bulle", k.Contains("Porte de la journée") && k.Contains("TikTok") && k.EndsWith("true\""), k);
+            await ShotAsync(name + "_journee");
+            await Js(core, "document.getElementById('pass15').click()");
+            await Wait(() => !IsFocusPage(core.Source) && core.Source.Contains("tiktok.com"));
+            C("« 15 min » : TikTok s'ouvre", !IsFocusPage(core.Source) && core.Source.Contains("tiktok.com"), core.Source);
+            C("… passe de 15 min (9 s en test)", alwaysPasses.TryGetValue("tiktok.com", out var au) && (au - DateTime.Now).TotalSeconds is > 7 and <= 9.1, au.ToString("HH:mm:ss"));
+            await Task.Delay(9300);
+            FocusTick();
+            await Wait(() => IsFocusPage(core.Source)); await Task.Delay(1000);
+            C("fin du passe : la porte de la journée revient", IsFocusPage(core.Source), core.Source);
+            var again = await Js(core, "document.getElementById('pass').hidden");
+            C("… et on peut reprendre un passe (pas de limite hors bulle, mais la porte revient à chaque fois)", again == "false", again);
+
+            // Shorts : avec rechargement, puis sans (YouTube change de page en direct)
+            core.Navigate("https://www.youtube.com/robots.txt?v=2");
+            await Wait(() => !IsFocusPage(core.Source) && core.Source.Contains("robots.txt?v=2"));
+            C("YouTube hors Shorts : pas de porte hors bulle", !IsFocusPage(core.Source), core.Source);
+            FocusShortsCheck(); // adresse d'avant notée
+            await Js(core, "history.pushState({}, '', '/shorts/abc123')");
+            await Wait(() => core.Source.Contains("/shorts/"), 3000);
+            FocusShortsCheck();
+            await Wait(() => IsFocusPage(core.Source)); await Task.Delay(800);
+            C("arrivée sur un Short sans rechargement : la porte", IsFocusPage(core.Source) && Bulle.TargetFromGate(core.Source)?.Contains("/shorts/abc123") == true, core.Source);
+            await Js(core, "document.getElementById('back').click()");
+            await Wait(() => !IsFocusPage(core.Source));
+            C("« Revenir » depuis la porte des Shorts : l'accueil du site, pas le Short", !IsFocusPage(core.Source) && !core.Source.Contains("/shorts"), core.Source);
+
+            // Nur Live et les pages de LiteBrowser : jamais, même si on les met dans la liste
+            var old = focusAlwaysList;
+            focusAlwaysList = new List<string> { "litebrowser.home", NurLive.Host, "tiktok.com" };
+            core.Navigate(MultiUrl);
+            await Wait(() => core.Source.StartsWith(MultiUrl));
+            await Task.Delay(500);
+            C("Nur Live (multistream) passe toujours", core.Source.StartsWith(MultiUrl) && !IsFocusPage(core.Source), core.Source);
+            var nl = "https://" + NurLive.Host + "/index.html";
+            C("Nur Live : jamais de porte, même dans la liste", !Bulle.Decide(nl, true, new[] { NurLive.Host }, null, true, focusAlwaysList, null, DateTime.Now, IsLocalPage(nl)).Gate);
+            focusAlwaysList = old;
+
+            // Réglages › Bulle Focus
+            OpenSettings("focus");
+            await Wait(() => Cur != null && IsSettings(Cur.View.CoreWebView2?.Source) && !Cur.Loading);
+            var sc = Cur.View.CoreWebView2;
+            await Task.Delay(1500);
+            var row = await Js(sc, "(()=>{const i=document.querySelector('[data-focus=\"always\"]');const t=document.getElementById('focusToday');return i?(i.checked?'on':'off')+'|'+document.querySelector('[data-focus=\"alwaysSites\"]').value+'|'+t.innerText.replace(/\\s+/g,' '):'absent'})()");
+            C("Réglages : « Garder la porte toute la journée » cochée, sites et temps du jour", row.StartsWith("\"on|tiktok.com, youtube.com/shorts|") && row.Contains("YouTube") && row.Contains("47 min"), row);
+            await Js(sc, "document.getElementById('focus').scrollIntoView()"); await Task.Delay(400);
+            await ShotAsync(name + "_reglages");
+            await Js(sc, "document.querySelector('[data-focus=\"always\"]').click()");
+            await Wait(() => !focusAlways, 3000);
+            C("décocher dans les Réglages coupe la porte de la journée", !focusAlways);
+            SelectTab(tabs.IndexOf(tab));
+            core.Navigate("https://www.tiktok.com/robots.txt");
+            await Wait(() => core.Source.Contains("tiktok.com")); await Task.Delay(800);
+            C("… TikTok s'ouvre de nouveau directement", core.Source.Contains("tiktok.com") && !IsFocusPage(core.Source), core.Source);
+        }
+        catch (Exception ex) { C("le test a planté", false, ex.ToString()); }
+        finally { if (FocusOn) StopFocus(); focusAlways = false; focusPassTestSec = 0; focusWindowTest = null; }
         System.IO.File.WriteAllLines(System.IO.Path.Combine(ShotsDir, name + ".txt"), r);
     }
 

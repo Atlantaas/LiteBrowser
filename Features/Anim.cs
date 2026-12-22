@@ -1,0 +1,128 @@
+// Moteur d'animation de la barre et des fenêtres (v5.0.3).
+// Une seule horloge (~60 i/s) qui ne tourne que tant qu'une animation est en cours ; courbes « Chronographe » (sorties douces,
+// un léger dépassement pour les arrivées) ; tout est coupé quand Windows demande moins d'animations
+// (Paramètres › Accessibilité › Effets d'animation = SPI_GETCLIENTAREAANIMATION) : l'état final est alors posé d'un coup.
+using System;
+using System.Collections.Generic;
+using System.Diagnostics;
+using System.Runtime.InteropServices;
+using System.Windows.Forms;
+
+static class Anim
+{
+    [DllImport("user32.dll", SetLastError = true)]
+    static extern bool SystemParametersInfo(uint action, uint param, ref bool value, uint ini);
+    const uint SPI_GETCLIENTAREAANIMATION = 0x1042;
+
+    static bool? forced;
+    static DateTime checkedAt;
+    static bool cached = true;
+    /// Les animations sont-elles permises ? (relu au plus toutes les 5 s : l'utilisateur peut changer le réglage à chaud)
+    public static bool On
+    {
+        get
+        {
+            if (forced is bool f) return f;
+            if (DateTime.UtcNow - checkedAt > TimeSpan.FromSeconds(5))
+            {
+                checkedAt = DateTime.UtcNow;
+                bool v = true;
+                try { if (!SystemParametersInfo(SPI_GETCLIENTAREAANIMATION, 0, ref v, 0)) v = true; } catch { v = true; }
+                cached = v && SystemInformation.UIEffectsEnabled;
+            }
+            return cached;
+        }
+    }
+    /// Pour les tests hors écran : forcer avec / sans animations (null = suivre Windows).
+    public static void Force(bool? on) { forced = on; checkedAt = default; }
+
+    // ---------- Courbes ----------
+    public static float Linear(float t) => t;
+    public static float OutCubic(float t) { t = 1 - t; return 1 - t * t * t; }
+    public static float InOutCubic(float t) => t < .5f ? 4 * t * t * t : 1 - MathF.Pow(-2 * t + 2, 3) / 2;
+    public static float OutExpo(float t) => t >= 1 ? 1 : 1 - MathF.Pow(2, -10 * t);
+    /// Arrivée avec un léger dépassement (s = 1.2 : discret ; 1.7 : marqué).
+    public static float OutBack(float t, float s = 1.2f) { t -= 1; return t * t * ((s + 1) * t + s) + 1; }
+    public static float Lerp(float a, float b, float t) => a + (b - a) * t;
+    /// Courbe CSS cubic-bezier(x1, y1, x2, y2) évaluée à t (calculée, sans allocation ; Features/Recueil.Logique.cs).
+    public static float Bezier(float x1, float y1, float x2, float y2, float t) => LiteCore.Courbes.Bezier(x1, y1, x2, y2, t);
+    /// Courbe de l'aiguille (Perf P3) : léger dépassement plafonné à 3 px. s = 1,0 jusqu'à 80 px, 0,5 jusqu'à 375 px, OutCubic au-delà.
+    public static float Needle(float t, float distance) => LiteCore.Courbes.Aiguille(t, distance);
+
+    // ---------- Horloge ----------
+    public sealed class Tween
+    {
+        internal long Start;
+        internal int Duration, Delay;
+        internal Func<float, float> Ease;
+        internal Action<float> Step;
+        internal Action Done;
+        internal object Key;
+        public bool Finished { get; internal set; }
+        /// Arrête l'animation (sans appeler Done) : un nouvel état la remplace.
+        public void Cancel() { Finished = true; tweens.Remove(this); }
+    }
+
+    static readonly List<Tween> tweens = new();
+    static readonly Stopwatch watch = Stopwatch.StartNew();
+    static Timer clock;
+    public static int Running => tweens.Count;
+
+    /// Lance une animation : step(t) reçoit t de 0 à 1 déjà passé dans la courbe ; done à la fin.
+    /// key : une nouvelle animation avec la même clé remplace l'ancienne (pas d'empilement).
+    /// Sans animations (réglage Windows) : step(1) puis done, tout de suite.
+    /// fade = vrai : un fondu court, gardé même avec « réduire les animations » (seuls les déplacements sautent).
+    public static Tween Run(int ms, Action<float> step, Action done = null, Func<float, float> ease = null, int delay = 0, object key = null, bool fade = false)
+    {
+        if (key != null)
+            for (int i = tweens.Count - 1; i >= 0; i--)
+                if (Equals(tweens[i].Key, key)) { tweens[i].Finished = true; tweens.RemoveAt(i); }
+        var tw = new Tween { Start = watch.ElapsedMilliseconds, Duration = Math.Max(1, ms), Delay = Math.Max(0, delay), Ease = ease ?? OutCubic, Step = step, Done = done, Key = key };
+        if ((!On && !fade) || ms <= 0)
+        {
+            tw.Finished = true;
+            try { step?.Invoke(1); done?.Invoke(); } catch (ObjectDisposedException) { }
+            return tw;
+        }
+        try { step?.Invoke(tw.Ease(0)); } catch (ObjectDisposedException) { tw.Finished = true; return tw; }
+        tweens.Add(tw);
+        if (clock == null)
+        {
+            clock = new Timer { Interval = 15 };
+            clock.Tick += (_, _) => Tick();
+        }
+        clock.Start();
+        return tw;
+    }
+
+    /// Tests hors écran (jury J1) : avance toutes les animations à l'heure actuelle avant une capture. Sans cela, les captures
+    /// en rafale (messages prioritaires) affament le minuteur WM_TIMER et l'image montre une position périmée.
+    public static void Pump() { if (tweens.Count > 0) Tick(); }
+
+    static void Tick()
+    {
+        long now = watch.ElapsedMilliseconds;
+        foreach (var tw in tweens.ToArray())
+        {
+            if (tw.Finished) continue;
+            float t = Math.Clamp((now - tw.Start - tw.Delay) / (float)tw.Duration, 0, 1);
+            if (now - tw.Start < tw.Delay) continue;
+            try { tw.Step?.Invoke(tw.Ease(t)); }
+            catch (ObjectDisposedException) { tw.Finished = true; tweens.Remove(tw); continue; }
+            catch (Exception ex)
+            {
+                // une animation en faute s'arrête et n'est notée qu'une fois (jamais 60 fois par seconde)
+                tw.Finished = true; tweens.Remove(tw);
+                try { CrashLog.Write("animation arrêtée", ex); } catch { }
+                continue;
+            }
+            if (t >= 1)
+            {
+                tw.Finished = true;
+                tweens.Remove(tw);
+                try { tw.Done?.Invoke(); } catch (ObjectDisposedException) { }
+            }
+        }
+        if (tweens.Count == 0) clock.Stop();
+    }
+}

@@ -76,7 +76,9 @@ partial class BrowserForm
 
     // ---------- Petite notification dans la fenêtre ----------
 
-    void ToolMessage(string title, string text, Image thumb = null, string button = null, Action onButton = null)
+    /// button2 / onButton2 : second bouton, discret (ex. « Non merci ») ; lifeMs : durée d'affichage (6 s par défaut).
+    void ToolMessage(string title, string text, Image thumb = null, string button = null, Action onButton = null,
+        string button2 = null, Action onButton2 = null, int lifeMs = 0)
     {
         if (IsDisposed) { thumb?.Dispose(); return; }
         lastToolMessage = title;
@@ -117,11 +119,13 @@ partial class BrowserForm
                 thumb.Dispose();
             }
             toolToast.SetCompact(theme, title, text, small, button, onButton, slot.Size);
+            toolToast.SetLife(lifeMs);
             place = slot;
         }
         else
         {
-            toolToast.Set(theme, title, text, thumb, button, onButton);
+            toolToast.Set(theme, title, text, thumb, button, onButton, button2, onButton2);
+            toolToast.SetLife(lifeMs);
             var area = content.RectangleToScreen(content.ClientRectangle);
             place = new Rectangle(area.Right - toolToast.Width - S(16), area.Top + S(12), toolToast.Width, toolToast.Height);
         }
@@ -874,14 +878,28 @@ sealed class FindBar : Panel
 sealed class ToolToast : Form
 {
     readonly Font titleFont, textFont;
-    readonly PillButton button;
-    readonly System.Windows.Forms.Timer hideTimer = new() { Interval = 6000 };
+    readonly PillButton button, button2; // DA K2 : second bouton discret (contour), ex. « Non merci »
+    // v5.0.3 : compte à rebours visible (la « trotteuse » de la bulle), figé tant que la souris est dessus
+    readonly System.Windows.Forms.Timer hideTimer = new() { Interval = 30 };
+    const int DefaultLife = 6000;
+    int life = DefaultLife;
+    int remain = DefaultLife;
+    long lastTick;
+    public float LifeLeft => remain / (float)life;
+    /// Durée d'affichage de la prochaine bulle (0 : 6 s).
+    public void SetLife(int ms) => life = ms > 0 ? ms : DefaultLife;
     Theme theme = Theme.M8;
     Image thumb;
-    Action onButton;
+    Action onButton, onButton2;
     public string Title { get; private set; } = "";
     public string Body { get; private set; } = "";
     public string ButtonText { get; private set; }
+    public string Button2Text { get; private set; }
+    /// Tests : places des deux boutons dans la bulle.
+    public Rectangle ButtonBounds => button.Bounds;
+    public Rectangle Button2Bounds => button2.Bounds;
+    /// Tests hors écran : appuie sur le bouton (second : le bouton discret), comme un clic.
+    public void Press(bool second = false) { var a = second ? onButton2 : onButton; Hide(); a?.Invoke(); }
     public bool HasAction => onButton != null;
     const TextFormatFlags Wrap = TextFormatFlags.WordBreak | TextFormatFlags.NoPrefix | TextFormatFlags.EndEllipsis | TextFormatFlags.TextBoxControl;
 
@@ -893,13 +911,22 @@ sealed class ToolToast : Form
         StartPosition = FormStartPosition.Manual;
         SetStyle(ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer | ControlStyles.UserPaint | ControlStyles.ResizeRedraw, true);
         button = new PillButton("", Polices.Ui(9f, semi: true)) { Visible = false };
-        button.Click += (_, _) => { var a = onButton; Hide(); a?.Invoke(); };
+        button.Click += (_, _) => Press();
         Controls.Add(button);
+        button2 = new PillButton("", Polices.Ui(9f, semi: true)) { Visible = false, Subtle = true };
+        button2.Click += (_, _) => Press(true);
+        Controls.Add(button2);
         hideTimer.Tick += (_, _) =>
         {
-            // pas d’effacement sous la souris : on attend qu’elle s’en aille
+            long now = Environment.TickCount64;
+            int dt = (int)Math.Min(200, now - lastTick);
+            lastTick = now;
+            // pas d’effacement sous la souris : on attend qu’elle s’en aille (la trotteuse s’arrête)
             if (Bounds.Contains(Cursor.Position)) return;
-            Hide();
+            remain -= dt;
+            if (remain <= 0) { Hide(); return; }
+            // sans animations (réglage Windows) : même trotteuse, redessinée une fois par seconde au lieu de 30 fois
+            if (!compact && (Anim.On || remain / 1000 != (remain + dt) / 1000)) Invalidate(new Rectangle(0, Height - Sc(4), Width, Sc(4)));
         };
         VisibleChanged += (_, _) => { if (!Visible) hideTimer.Stop(); };
         Click += (_, _) => Hide();
@@ -937,7 +964,7 @@ sealed class ToolToast : Form
         return bmp;
     }
 
-    public void Set(Theme t, string title, string text, Image th, string btn, Action act)
+    public void Set(Theme t, string title, string text, Image th, string btn, Action act, string btn2 = null, Action act2 = null)
     {
         theme = t;
         Title = title ?? ""; Body = text ?? "";
@@ -959,9 +986,15 @@ sealed class ToolToast : Form
             button.BackColor = t.Bar;
             bh = Sc(26);
         }
+        onButton2 = btn != null ? act2 : null;
+        Button2Text = btn != null ? btn2 : null;
+        button2.Visible = Button2Text != null;
+        // (Visible se lit faux tant que la bulle est cachée : on teste le texte, comme pour le premier bouton)
+        if (Button2Text != null) { button2.Text = btn2; button2.Theme = t; button2.BackColor = t.Bar; }
         int h = Math.Max(thumb != null ? thumb.Height + pad * 2 : 0, pad + h1 + Sc(2) + h2 + (bh > 0 ? Sc(8) + bh : 0) + pad);
         Size = new Size(w, h);
         if (btn != null) button.Bounds = new Rectangle(tx, h - pad - bh, button.PreferredWidth, bh);
+        if (Button2Text != null) button2.Bounds = new Rectangle(button.Right + Sc(8), h - pad - bh, button2.PreferredWidth, bh);
         compact = false;
         using (var path = G.Round(new RectangleF(0, 0, w, h), Sc(12))) Region = new Region(path);
         BackColor = t.Bar;
@@ -982,6 +1015,7 @@ sealed class ToolToast : Form
         onButton = act;
         compact = true;
         ButtonText = btn;
+        Button2Text = null; onButton2 = null; button2.Visible = false; // une seule rangée : pas de second bouton
         button.Visible = btn != null;
         Size = size;
         if (btn != null)
@@ -1032,12 +1066,23 @@ sealed class ToolToast : Form
     public void Popup(IWin32Window owner)
     {
         hideTimer.Stop();
+        remain = life;
+        lastTick = Environment.TickCount64;
         if (!Visible)
         {
             Opacity = 0;
             if (Owner == null && owner is Form f) Owner = f;
             Show();
-            Fade.Start(this, 160);
+            if (IsHandleCreated) Dwm.Round(Handle);
+            Fade.Start(this, 200);
+            if (!compact && Anim.On)
+            {
+                // elle descend de la tête jusqu’à sa place (200 ms) : seule la position bouge
+                var end = Location;
+                int dy = Sc(10);
+                Anim.Run(200, k => { if (!IsDisposed && Visible) Location = new Point(end.X, end.Y - (int)Math.Round(dy * (1 - k))); },
+                    () => { if (!IsDisposed && Visible) Location = end; }, Anim.OutCubic, key: (this, "drop"));
+            }
         }
         else Invalidate();
         hideTimer.Start();
@@ -1079,6 +1124,13 @@ sealed class ToolToast : Form
         y += titleFont.Height + Sc(2);
         int h2 = Math.Min(TextRenderer.MeasureText(Body, textFont, new Size(inner, 1000), Wrap).Height, textFont.Height * 3);
         TextRenderer.DrawText(g, Body, textFont, new Rectangle(tx, y, inner, h2), theme.Sub, Wrap);
+        // trotteuse : un filet d’accent de 2 px au bas de la bulle, qui se vide de droite à gauche en 6 s
+        int th = Math.Max(2, Sc(2)), inset = Sc(10);
+        float left = Math.Clamp(remain / (float)life, 0, 1);
+        using (var rail = new SolidBrush(G.Mix(theme.Bar, theme.Hairline, .8f))) g.FillRectangle(rail, inset, Height - th - Sc(1), Width - inset * 2, th);
+        if (left > 0)
+            using (var b = new SolidBrush(theme.Accent))
+                g.FillRectangle(b, inset, Height - th - Sc(1), (Width - inset * 2) * left, th);
     }
 
     protected override void Dispose(bool disposing)

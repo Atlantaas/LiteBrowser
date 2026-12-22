@@ -8,13 +8,17 @@
 @font-face{font-family:"Figtree";src:url(fonts/Figtree-SemiBold.ttf);font-weight:600;font-display:swap}
 @font-face{font-family:"Lora";src:url(fonts/Lora-SemiBold.ttf);font-weight:600;font-display:swap}
 @font-face{font-family:"JetBrains Mono";src:url(fonts/JetBrainsMono-Regular.ttf);font-weight:400;font-display:swap}
-:root{--bg:#101214;--card:#16191c;--line:#262b30;--text:#e6e2da;--sub:#9a968e;--accent:#d669d2;--on:#101214;
+/* Jury J2 : barres de défilement aux couleurs du thème (plus de barre blanche Windows) */
+:root{color-scheme:dark;--bg:#101214;--card:#16191c;--line:#262b30;--text:#e6e2da;--sub:#9a968e;--accent:#d669d2;--on:#101214;
   --focal:#f3efe6;--ink:#101214;--fsub:#5e5a52;--faccent:#9a3a97;--warn:#d4a359}
 body.sanctuary{--accent:#5f9e84;--faccent:#3d6a55}
 body.dark{--bg:#1f2023;--card:#2d2e31;--line:#45474b;--text:#e8eaed;--sub:#9aa0a6;--accent:#8ab4f8;--on:#202124;--focal:#e8eaed;--ink:#202124;--fsub:#5f6368;--faccent:#1558b0}
-body.light{--bg:#e9e4d9;--card:#f3efe6;--line:#d6cfc1;--text:#1a1c1e;--sub:#5e5a52;--accent:#9a3a97;--on:#fff;--focal:#16191c;--ink:#e6e2da;--fsub:#9a968e;--faccent:#d669d2;--warn:#8a5a14}
+body.light{color-scheme:light;--bg:#e9e4d9;--card:#f3efe6;--line:#d6cfc1;--text:#1a1c1e;--sub:#5e5a52;--accent:#9a3a97;--on:#fff;--focal:#16191c;--ink:#e6e2da;--fsub:#9a968e;--faccent:#d669d2;--warn:#8a5a14}
 *{box-sizing:border-box}
 html,body{margin:0;height:100%}
+html{scrollbar-color:#3A4148 #101214}
+html:has(body.dark){scrollbar-color:#5F6368 #1F2023}
+html:has(body.light){scrollbar-color:#B5AC9C #E9E4D9;color-scheme:light}
 body{background:var(--bg);color:var(--text);font:15px/1.5 "Figtree","Segoe UI",system-ui,sans-serif;display:grid;place-items:center;padding:32px}
 main{width:min(560px,100%)}
 .card{background:var(--focal);color:var(--ink);border-radius:8px;padding:28px 28px 24px}
@@ -37,6 +41,18 @@ button:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
 .foot a{color:var(--sub);cursor:pointer;text-decoration:underline}
 .foot a:hover{color:var(--text)}
 .done .left{font-size:28px}
+/* tâche du jour rappelée sur la porte, et porte du couvre-feu (Features/Couvrefeu.cs) */
+.intent{margin:14px 0 0;padding-top:12px;border-top:1px solid color-mix(in srgb,var(--fsub) 30%,transparent);font-size:14px;color:var(--ink)}
+.intent span{color:var(--fsub)}
+.curfew .left{display:none}
+/* porte chronométrée : temps du jour, passes 5 / 15 min, porte de la journée */
+.today{margin:10px 0 0;font-size:13.5px;color:var(--ink)}
+.passes{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.passes button[hidden]{display:none}
+.always .left{font-size:34px}
+/* Jury J2 : chiffres en JetBrains Mono, unités « h » et « min » en Figtree plus petit ; rien compté : une phrase en petit */
+.left .u{font:400 18px/1 "Figtree","Segoe UI",system-ui,sans-serif;color:var(--fsub)}
+.left.none{font:600 18px/1.3 "Figtree","Segoe UI",system-ui,sans-serif;color:var(--fsub);margin-top:14px}
 @media (prefers-reduced-motion:reduce){.bar i{transition:none}}
 </style>
 </head>
@@ -44,32 +60,120 @@ button:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
 <main id="m">
   <div class="card">
     <p class="k" id="k">Bulle Focus en cours</p>
-    <h1 id="t">Tu allais sur <b id="site">ce site</b>. C'est vraiment le moment&nbsp;?</h1>
+    <h1 id="t">Tu allais sur <b id="site">ce site</b>. C’est vraiment le moment&nbsp;?</h1>
     <div class="left" id="left">--:--</div>
     <p class="sub" id="s">avant la fin de ta Bulle Focus</p>
+    <p class="today" id="today" hidden></p>
     <div class="bar"><i id="p"></i></div>
+    <p class="intent" id="intent" hidden></p>
   </div>
   <div class="acts">
     <button class="go" id="back">Revenir à ce que je faisais <small>Échap</small></button>
-    <button class="alt" id="pass">5 min, pas plus <small id="passS">puis la porte revient</small></button>
+    <div class="passes">
+      <button class="alt" id="pass">5 min, pas plus <small id="passS">puis la porte revient</small></button>
+      <button class="alt" id="pass15">15 min, pas plus <small>puis la porte revient</small></button>
+    </div>
   </div>
-  <div class="foot"><span id="src"></span><a id="stop">Arrêter la Bulle Focus</a></div>
+  <div class="foot"><span id="src"></span><a id="stop">Arrêter la Bulle Focus</a><a id="curfewSkip" hidden>Lever le couvre-feu ce soir</a><a id="settingsLink" hidden>Régler la porte</a></div>
 </main>
 <script>
 const $ = id => document.getElementById(id);
 const send = m => { try { chrome.webview.postMessage(m); } catch (e) {} };
-let st = null, timer = 0;
+let st = null, timer = 0, nuit = null;
 function target() { try { return decodeURIComponent(location.hash.slice(1)); } catch (e) { return ''; } }
 function pad(n) { return String(n).padStart(2, '0'); }
+const escH = t => String(t).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+// « 1 h 05 », « 47 min » : chiffres en gros, unités (et leurs espaces) en petit
+function setLeft(txt) {
+  $('left').classList.remove('none');
+  $('left').innerHTML = escH(txt).replace(/[\s\u00a0]*[a-zA-Z]+[\s\u00a0]*/g, m => '<span class="u">' + m.replace(/[\s\u00a0]+/g, '\u00a0') + '</span>');
+}
+// Jury J2 : le titre de l'onglet et de la fenêtre dit quelle porte est affichée
+function siteLabel() {
+  const c = nuit && nuit.curfew;
+  if (c && c.site) return c.site;
+  if (st && st.site) return st.site;
+  try { return new URL(target()).hostname.replace(/^www\./, ''); } catch (e) { return ''; }
+}
+function setTitle(kind) { const s = siteLabel(); document.title = s ? kind + ' · ' + s : kind; }
+const H1 = $('t').innerHTML;
+function drawIntent() {
+  const t = nuit && nuit.task;
+  $('intent').hidden = !t;
+  if (t) { $('intent').innerHTML = '<span>Tu voulais : </span>'; $('intent').append(t); }
+}
+// Couvre-feu (pas de Bulle Focus en cours) : texte du soir, « 5 min, pas plus » une fois par site, et « Lever ce soir ».
+function drawCurfew() {
+  const c = nuit.curfew;
+  document.body.classList.remove('done'); document.body.classList.add('curfew');
+  $('k').textContent = 'Il est l’heure de dormir';
+  $('t').textContent = c.text;
+  $('s').textContent = c.passUsed ? 'Tes 5 min sur ' + (c.site || 'ce site') + ' sont déjà prises cette nuit.' : 'Les sites qui distraient attendent jusqu’à ' + c.endText + '. Nur Live ne bouge pas.';
+  $('p').parentNode.hidden = true;
+  $('pass').hidden = !!c.passUsed; $('pass15').hidden = true; $('today').hidden = true;
+  $('stop').hidden = true; $('curfewSkip').hidden = false; $('settingsLink').hidden = true;
+  $('src').textContent = 'Couvre-feu de LiteBrowser';
+  $('back').firstChild.textContent = 'Revenir à ce que je faisais ';
+  $('back').onclick = () => send({ type: 'focusBack' });
+  clearInterval(timer); timer = 0;
+  setTitle('Couvre-feu');
+}
+// Porte de la journée (option « Garder la porte toute la journée », sans Bulle Focus) : temps du jour en gros, passes 5 / 15 min sans limite.
+function drawAlways() {
+  document.body.classList.remove('done'); document.body.classList.add('always');
+  $('k').textContent = 'Porte de la journée';
+  $('t').innerHTML = H1; $('site').textContent = st.siteName || st.site || 'ce site';
+  const none = !st.todayShort || st.todayShort === '0 min'; // moins d'une minute : pas de « 0 min » en héros
+  if (none) { $('left').textContent = 'Pas encore aujourd’hui'; $('left').classList.add('none'); }
+  else setLeft(st.todayShort);
+  $('s').textContent = (none ? 'sur ' : 'aujourd’hui sur ') + (st.siteName || 'ce site') + ', compté dans LiteBrowser (rien n’est envoyé)';
+  $('today').hidden = true; $('p').parentNode.hidden = true;
+  $('pass').hidden = false; $('pass15').hidden = false;
+  $('stop').hidden = true; $('curfewSkip').hidden = true; $('settingsLink').hidden = false;
+  $('src').textContent = 'Gardée toute la journée';
+  $('back').firstChild.textContent = 'Revenir à ce que je faisais ';
+  $('back').onclick = () => send({ type: 'focusBack' });
+  clearInterval(timer); timer = 0;
+  setTitle('Porte de la journée');
+}
 function draw() {
+  drawIntent();
+  if (nuit && nuit.curfew && st && !(st.endsAt > Date.now())) { drawCurfew(); return; }
+  let curfewOver = false;
+  if (document.body.classList.contains('curfew')) { // couvre-feu fini ou levé pendant l'affichage
+    document.body.classList.remove('curfew'); $('t').innerHTML = H1; $('site').textContent = (st && st.site) || 'ce site';
+    $('p').parentNode.hidden = false; $('curfewSkip').hidden = true; $('stop').hidden = false;
+    curfewOver = true;
+  }
   if (!st) return;
+  $('left').classList.remove('none');
+  if (st.always && !(st.endsAt > Date.now())) { drawAlways(); return; }
+  if (document.body.classList.contains('always')) { // porte de la journée coupée pendant l'affichage, ou bulle lancée
+    document.body.classList.remove('always'); $('t').innerHTML = H1; $('site').textContent = st.site || 'ce site';
+    $('p').parentNode.hidden = false; $('stop').hidden = false; $('settingsLink').hidden = true; $('today').hidden = !st.today;
+  }
+  if (curfewOver && !st.endsAt && !st.stopped) {
+    // il n'y avait pas de Bulle Focus : c'est le couvre-feu qui se termine (4 h, ou levé depuis l'accueil)
+    document.body.classList.add('done');
+    const h = new Date().getHours(), matin = h >= 4 && h < 12; // fin toute seule à 4 h, sinon levé le soir depuis l'accueil
+    $('k').textContent = matin ? 'Couvre-feu terminé' : 'Couvre-feu levé pour ce soir';
+    setTitle('Couvre-feu');
+    $('left').textContent = matin ? 'Bonne journée.' : h < 4 ? 'Bonne nuit.' : 'Bonne soirée.';
+    $('s').textContent = 'Le site s’ouvre normalement.';
+    $('pass').hidden = true; $('pass15').hidden = true; $('stop').hidden = true; $('p').parentNode.hidden = true;
+    $('back').firstChild.textContent = 'Ouvrir ' + (st.site || 'le site') + ' ';
+    $('back').onclick = () => send({ type: 'focusGo', url: target() });
+    clearInterval(timer); timer = 0;
+    return;
+  }
+  setTitle('Bulle Focus');
   const left = Math.max(0, st.endsAt - Date.now());
   if (left <= 0 || !st.endsAt) {
     document.body.classList.add('done');
     $('k').textContent = st.stopped ? 'Bulle Focus arrêtée' : 'Bulle Focus terminée';
     $('left').textContent = st.stopped ? 'Bulle arrêtée.' : 'Bravo, tu as tenu.';
     $('s').textContent = 'Le site s’ouvre normalement.';
-    $('pass').hidden = true; $('stop').hidden = true;
+    $('pass').hidden = true; $('pass15').hidden = true; $('stop').hidden = true;
     $('back').firstChild.textContent = 'Ouvrir ' + (st.site || 'le site') + ' ';
     $('back').onclick = () => send({ type: 'focusGo', url: target() });
     clearInterval(timer); timer = 0;
@@ -77,29 +181,40 @@ function draw() {
   }
   const s = Math.floor(left / 1000), h = Math.floor(s / 3600), m = Math.floor(s % 3600 / 60);
   const reduce = matchMedia('(prefers-reduced-motion: reduce)').matches;
-  $('left').textContent = reduce ? (h ? h + ' h ' + pad(m) : Math.ceil(left / 60000) + ' min') : (h ? h + ':' + pad(m) : pad(m)) + ':' + pad(s % 60);
+  setLeft(reduce ? (h ? h + ' h ' + pad(m) : Math.ceil(left / 60000) + ' min') : (h ? h + ':' + pad(m) : pad(m)) + ':' + pad(s % 60));
   const total = Math.max(1, st.startedAt ? st.endsAt - st.startedAt : st.minutes * 60000); // vraie durée (Sanctuary, +10 min)
   $('p').style.width = Math.min(100, Math.max(0, 100 - left / total * 100)) + '%';
 }
 function tick() { if (!document.hidden) draw(); }
 window.chrome?.webview?.addEventListener('message', ev => {
   const d = ev.data || {};
+  if (d.type === 'nuitGate') { nuit = d; draw(); return; }
   if (d.type !== 'focusGate') return;
   st = d;
+  const cf = document.body.classList.contains('curfew'), al = document.body.classList.contains('always');
   document.body.className = d.theme || 'm8';
-  $('site').textContent = d.site || 'ce site';
+  if (cf) document.body.classList.add('curfew');
+  if (al) document.body.classList.add('always');
+  if ($('site')) $('site').textContent = d.site || 'ce site';
   $('src').textContent = d.source === 'sanctuary' ? 'Lancée depuis Sanctuary' : 'Lancée dans LiteBrowser';
   $('passS').textContent = 'puis la porte revient';
-  $('pass').hidden = !!d.passUsed; // un seul passe par site et par bulle
+  $('pass').hidden = $('pass15').hidden = !!d.passUsed; // un seul passe par site et par bulle
+  $('today').textContent = d.today || ''; $('today').hidden = !d.today;
   if (d.passUsed) $('s').textContent = 'Tes 5 min sur ' + (d.site || 'ce site') + ' sont déjà prises pour cette bulle.';
   draw();
-  if (!timer) timer = setInterval(tick, 1000);
+  // le décompte ne tourne que s'il y a vraiment une bulle en cours (la porte du couvre-feu a un texte fixe)
+  if (!timer && d.endsAt > Date.now()) timer = setInterval(tick, 1000);
 });
 $('back').onclick = () => send({ type: 'focusBack' });
-$('pass').onclick = () => send({ type: 'focusPass', url: target() });
+$('pass').onclick = () => send({ type: 'focusPass', url: target(), minutes: 5 });
+$('pass15').onclick = () => send({ type: 'focusPass', url: target(), minutes: 15 });
+$('settingsLink').onclick = () => send({ type: 'focusSettingsOpen' });
 $('stop').onclick = () => send({ type: 'focusStop', url: target() });
+$('curfewSkip').onclick = () => send({ type: 'curfewSkip', url: target() });
 document.addEventListener('keydown', e => { if (e.key === 'Escape') { e.preventDefault(); send({ type: 'focusBack' }); } });
 document.addEventListener('visibilitychange', tick);
+// porte affichée puis porte d'un autre site : seule l'ancre change (pas de rechargement), on redemande les données
+window.addEventListener('hashchange', () => send({ type: 'ready' }));
 send({ type: 'ready' });
 $('back').focus();
 </script>

@@ -112,6 +112,23 @@ partial class BrowserForm
             Check("F5 : la vraie page revient toute seule", R()?.Channel == second, R()?.Channel ?? "aucune");
             await SameBox("après F5");
 
+            // Nur Live cache la tuile (prière, vue Lives) : { shown:false } → page cachée ET vidéo en pause, puis reprise
+            async Task SendReal(bool shown)
+            {
+                var b = R().View.Bounds; var sp = tab.View.PointToScreen(b.Location);
+                await JsN($"window.nur.twitchReal({{channel:'{second}', x:{b.X}, y:{b.Y}, w:{b.Width}, h:{b.Height}, muted:true, shown:{(shown ? "true" : "false")}}})");
+                await Task.Delay(2500);
+            }
+            await SendReal(false);
+            var hid = (await RealTwitchState(tab)).Replace("\\", "");
+            Check("shown:false : la vraie page est cachée", R() != null && !R().View.Visible, hid);
+            Check("shown:false : sa vidéo est en pause (pas seulement muette)", hid.Contains("\"paused\":true") && !hid.Contains("\"paused\":false"), hid);
+            var t1 = await T(); await Task.Delay(4000); var t2 = await T();
+            Check("… et le temps de la vidéo n'avance plus", t1 >= 0 && Math.Abs(t2 - t1) < 0.5, $"{t1:0.0} → {t2:0.0} s");
+            await SendReal(true);
+            Check("shown:true : la page revient sur la tuile", R() != null && R().View.Visible, await RealTwitchState(tab));
+            await RealPlays("après la pause (shown:true)");
+
             await Points(); await Task.Delay(30_000);
             Check("Points coupé : la vraie page est partie", R() == null && tab.View.Controls.Count == 0);
             Check("Points coupé : le chat de Nur Live est rouvert", await JsN("document.querySelector('.chat').hidden") == "false");

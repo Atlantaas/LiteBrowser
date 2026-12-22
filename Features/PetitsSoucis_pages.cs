@@ -117,7 +117,7 @@ partial class BrowserForm
         {
             // avant : cadenas et « Connexion sécurisée » même sur la page d'erreur du certificat ou une page pas chargée
             addr.BadgeGlyph = trouble == "cert" ? Glyphs.Warning : Glyphs.Globe;
-            tip.SetToolTip(addr, trouble == "cert" ? "Certificat du site invalide : connexion non sécurisée" : "Page inaccessible : rien n'a été chargé depuis ce site");
+            tip.SetToolTip(addr, trouble == "cert" ? "Certificat du site invalide : connexion non sécurisée" : "Page inaccessible : rien n’a été chargé depuis ce site");
         }
         bool fav = !home && favorites.Exists(f => f.Url == src);
         tip.SetToolTip(addr.Star, fav ? "Retirer des favoris (Ctrl+D)" : "Ajouter aux favoris (Ctrl+D)");
@@ -322,14 +322,14 @@ return 'ok';}catch(e){return 'erreur '+e.message;}}";
         MenuHooks(m); // comme les autres menus : clavier au menu, bouton allumé, pas de carte d'aperçu par-dessus
         foreach (var p in picks)
         {
-            string title = IsHome(p.Url) ? "Page d'accueil" : IsSettings(p.Url) ? "Réglages" : string.IsNullOrWhiteSpace(p.Title) ? Omni.Display(p.Url) : p.Title;
+            string title = IsHome(p.Url) ? "Page d’accueil" : IsSettings(p.Url) ? "Réglages" : string.IsNullOrWhiteSpace(p.Title) ? Omni.Display(p.Url) : p.Title;
             var it = MI(title.Length > 60 ? title[..60] + "…" : title, () => _ = c.CallDevToolsProtocolMethodAsync("Page.navigateToHistoryEntry", "{\"entryId\":" + p.Id + "}"));
             it.ToolTipText = IsLocalPage(p.Url) ? null : p.Url;
             if (Omni.IsWeb(p.Url) && !IsLocalPage(p.Url)) it.Image = CachedIcon(p.Url);
             m.Items.Add(it);
         }
         m.Items.Add(new ToolStripSeparator());
-        m.Items.Add(MI("Tout l'historique…", () => OpenSettings("historique"), "Ctrl+H"));
+        m.Items.Add(MI("Tout l’historique…", () => OpenSettings("historique"), "Ctrl+H"));
         return m;
     }
 
@@ -576,7 +576,7 @@ return 'ok';}catch(e){return 'erreur '+e.message;}}";
             var bm = await NavHistoryMenu(-1);
             var bItems = bm?.Items.OfType<ToolStripMenuItem>().Select(i => i.Text).ToList() ?? new();
             C("clic droit sur « Page précédente » : liste des pages précédentes, la plus proche en haut",
-                bItems.Count >= 4 && bItems[0].Contains("Example Domain") && bItems[^1] == "Tout l'historique…", string.Join(" | ", bItems));
+                bItems.Count >= 4 && bItems[0].Contains("Example Domain") && bItems[^1] == "Tout l’historique…", string.Join(" | ", bItems));
             var target = bm?.Items.OfType<ToolStripMenuItem>().FirstOrDefault(i => i.ToolTipText?.Contains("example.org") == true);
             target?.PerformClick();
             await Task.Delay(400); await Until(() => Cur?.Loading == false, 10000); await Task.Delay(300);

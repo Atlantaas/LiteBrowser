@@ -94,7 +94,7 @@ partial class BrowserForm
     }
 
     /// Texte du menu pour l'onglet actuel : ce que fait vraiment Ctrl+Maj+D (sans autre onglet, il en ouvre un nouveau).
-    string SplitToggleLabel => tabs.Count > 1 ? "Vue partagée avec l'onglet précédent" : "Vue partagée avec un nouvel onglet";
+    string SplitToggleLabel => tabs.Count > 1 ? "Vue partagée avec l’onglet précédent" : "Vue partagée avec un nouvel onglet";
 
     void SplitExit()
     {
@@ -326,7 +326,7 @@ partial class BrowserForm
         else if (t == Cur)
             m.Items.Add(MI(SplitToggleLabel, SplitToggle, "Ctrl+Maj+D"));
         else
-            m.Items.Add(MI("Afficher à côté de l'onglet actuel", () => SplitWith(t)));
+            m.Items.Add(MI("Afficher à côté de l’onglet actuel", () => SplitWith(t)));
     }
 
     // ---------- Surface : fond, liseré de la page active, séparateur ----------
@@ -555,7 +555,7 @@ partial class BrowserForm
             using (var tm = new ContextMenuStrip())
             {
                 SplitMenuItems(tm, ex);
-                var side = tm.Items.OfType<ToolStripMenuItem>().FirstOrDefault(x => x.Text == "Afficher à côté de l'onglet actuel");
+                var side = tm.Items.OfType<ToolStripMenuItem>().FirstOrDefault(x => x.Text == "Afficher à côté de l’onglet actuel");
                 C("menu de l'onglet : « Afficher à côté de l'onglet actuel »", side != null,
                     string.Join(" | ", tm.Items.OfType<ToolStripMenuItem>().Select(x => x.Text)));
                 C("… sans raccourci affiché (Ctrl+Maj+D fait autre chose)", side != null && string.IsNullOrEmpty(side.ShortcutKeyDisplayString), side?.ShortcutKeyDisplayString ?? "");
@@ -563,7 +563,7 @@ partial class BrowserForm
             using (var tm = new ContextMenuStrip())
             {
                 SplitMenuItems(tm, wiki);
-                var prev = tm.Items.OfType<ToolStripMenuItem>().FirstOrDefault(x => x.Text == "Vue partagée avec l'onglet précédent");
+                var prev = tm.Items.OfType<ToolStripMenuItem>().FirstOrDefault(x => x.Text == "Vue partagée avec l’onglet précédent");
                 C("onglet actuel : « Vue partagée avec l'onglet précédent » (Ctrl+Maj+D)", prev?.ShortcutKeyDisplayString == "Ctrl+Maj+D");
             }
 

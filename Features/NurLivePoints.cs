@@ -22,7 +22,7 @@ partial class BrowserForm
         public WebView2 View;
         public string Channel = "";
         public Rectangle Bounds;
-        public bool Muted, Shown = true, Full;
+        public bool Muted, Shown = true, Full, Paused;
         public int Load; // page chargée n°… (mode théâtre demandé une fois par page)
     }
 
@@ -158,8 +158,16 @@ partial class BrowserForm
         if (r.View.IsDisposed) return;
         if (r.Full) r.View.Bounds = t.View.ClientRectangle;
         else r.View.Bounds = r.Bounds;
-        r.View.Visible = r.Shown || r.Full;
+        bool show = r.Shown || r.Full;
+        bool hidden = !r.View.Visible;
+        r.View.Visible = show;
         r.View.BringToFront();
+        // Cachée (prière, vue Lives) : la vidéo est vraiment mise en pause, pas seulement muette ; elle repart quand la tuile revient
+        if (show == hidden && r.View.CoreWebView2 != null)
+        {
+            r.Paused = !show;
+            try { _ = r.View.CoreWebView2.ExecuteScriptAsync(show ? RealTwitchPlay : RealTwitchPause); } catch { }
+        }
         // Tuile étroite : page un peu réduite, pour garder la vidéo ET le chat (avec le coffre) visibles
         double scale = r.View.DeviceDpi / 96.0, css = r.View.Width / Math.Max(1, scale);
         try { r.View.ZoomFactor = r.Full ? 1 : Math.Clamp(css / 1150.0, 0.6, 1); } catch { }
@@ -169,7 +177,16 @@ partial class BrowserForm
     void RealTwitchSound(BrowserTab t)
     {
         if (!realTwitch.TryGetValue(t, out var r) || r.View.IsDisposed || r.View.CoreWebView2 == null) return;
-        try { r.View.CoreWebView2.IsMuted = ShotsDir != null || r.Muted || t.View.CoreWebView2?.IsMuted == true; } catch { }
+        try { r.View.CoreWebView2.IsMuted = ShotsDir != null || r.Muted || r.Paused || t.View.CoreWebView2?.IsMuted == true; } catch { }
+    }
+
+    const string RealTwitchPause = "(() => { window.__nlHidden = true; if (!window.__nlGuard) { window.__nlGuard = 1; document.addEventListener('play', e => { if (window.__nlHidden && e.target && e.target.pause) e.target.pause(); }, true); } for (const v of document.querySelectorAll('video')) { try { v.pause(); } catch (_) { } } return document.querySelectorAll('video').length; })()";
+    const string RealTwitchPlay = "(() => { window.__nlHidden = false; for (const v of document.querySelectorAll('video')) { try { v.play(); } catch (_) { } } return document.querySelectorAll('video').length; })()";
+    /// Pour les tests : la vidéo de la vraie page est-elle en pause ?
+    public async Task<string> RealTwitchState(BrowserTab t)
+    {
+        if (!realTwitch.TryGetValue(t, out var r) || r.View.CoreWebView2 == null) return "aucune";
+        try { return await r.View.CoreWebView2.ExecuteScriptAsync("JSON.stringify({vis: document.visibilityState, v: [...document.querySelectorAll('video')].map(v => ({paused: v.paused, t: Math.round(v.currentTime)}))})") + " visible=" + r.View.Visible + " muet=" + r.View.CoreWebView2.IsMuted; } catch (Exception ex) { return "erreur " + ex.Message; }
     }
 
     void RealTwitchToast(BrowserTab t, string text)
