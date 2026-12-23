@@ -3363,6 +3363,7 @@ partial class BrowserForm : Form
             try { await core.AddScriptToExecuteOnDocumentCreatedAsync(nurBridge); } catch { }
             try { await core.AddScriptToExecuteOnDocumentCreatedAsync(NurLive.SpyScript); } catch { }
             try { await core.AddScriptToExecuteOnDocumentCreatedAsync(NurLive.KeyRelayScript); } catch { } // Échap/T/C/1-9 depuis un lecteur
+            try { await core.AddScriptToExecuteOnDocumentCreatedAsync(NurLive.IframeSchemeScript); } catch { } // pas de flash blanc à l'ouverture d'un live
             Trace($"StartTab scripts Nur Live ajoutés « {t.Title} »");
         }
 
@@ -6913,6 +6914,8 @@ partial class BrowserForm : Form
                 if (parts[1] == "barre") { await BarreTest(parts[0]); continue; } // Features/BarreTest.cs
                 if (parts[1] == "nlpont") { await NlPontTest(parts[0]); continue; } // Features/BarreTest.cs (sans son)
                 if (parts[1] == "priere") { await PriereTest(parts[0]); continue; } // Features/BarreTest.cs
+                if (parts[1] == "nurlive-flash") { await NurLiveFlashTest(parts[0]); continue; } // flash blanc à l'ouverture d'un live (Features/NurLiveFlash.cs)
+                if (parts[1] == "nurlive-reel") { await NurLiveReelTest(parts[0]); continue; } // même mesure avec les vrais lecteurs Twitch, hors batterie (Internet) : Features/NurLiveReel.cs
                 if (parts[1] == "continuites") { await ContinuitesTest(parts[0]); continue; } // Zaki L3 : C7, C8, C9, M2 (Features/Continuites.Test.cs)
                 if (parts[1] == "da-k1") { await DaK1Test(parts[0]); continue; } // DA K1 : Features/DaK1Test.cs
                 if (parts[1] == "recueil") { await RecueilTest(parts[0]); continue; } // Perf P3 : Features/Recueil.cs

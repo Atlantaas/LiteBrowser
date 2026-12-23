@@ -1366,6 +1366,29 @@ namespace LiteCore
             })();
             """;
 
+        /// Flash blanc d'environ 1 s à l'ouverture d'un live (prouvé par le test hors écran « nurlive-flash ») : la page Nur Live
+        /// est en color-scheme dark (meta + « color-scheme: dark » sur l'iframe du lecteur), le document du lecteur Twitch n'en
+        /// déclare aucun. Iframe et document dans des schémas différents = le moteur peint sous le lecteur un fond OPAQUE à la
+        /// couleur de canevas du document (blanc) jusqu'à l'arrivée de la feuille de style de Twitch. Les documents chargés
+        /// directement dans Nur Live (lecteurs, chat) passent donc en schéma sombre, comme l'iframe qui les porte : plus de fond
+        /// opaque, et le lecteur voit toujours « prefers-color-scheme: dark » (passer l'iframe en clair le lui aurait retiré).
+        /// Feuille construite (adoptedStyleSheets) : posée dès la création du document, avant son premier rendu, sans toucher au DOM.
+        /// Un document qui déclare lui-même son schéma garde le sien.
+        public const string IframeSchemeScript = """
+            (() => {
+              if (window.top === window || !(location.ancestorOrigins[0] || "").startsWith("https://nurlive.home")) return;
+              try {
+                const s = new CSSStyleSheet();
+                s.replaceSync(":root { color-scheme: dark; }");
+                document.adoptedStyleSheets = [...document.adoptedStyleSheets, s];
+              } catch (_) {
+                const set = () => { if (document.documentElement && !document.documentElement.style.colorScheme) document.documentElement.style.colorScheme = "dark"; };
+                set();
+                document.addEventListener("readystatechange", set, { once: true });
+              }
+            })();
+            """;
+
         /// Touches de Nur Live quand le focus est dans un lecteur (iframe d'un autre site : la page ne les voit pas).
         /// Sans Ctrl/Alt, relayés à la page Nur Live (et à elle seule) qui appelle nlShortcut : Échap, 1-9 (par position de touche,
         /// e.code, pour que la rangée du haut AZERTY &é"… marche sans Maj) et les lettres T C P B W F M G R H par leur CARACTÈRE
