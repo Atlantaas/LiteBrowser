@@ -227,8 +227,8 @@ namespace LiteCore
             bool passeeDepuis = day != null && day.Times.Any(t => t.Key != "Sunrise" && day.Date + t.Time > pauseDepuis - Duree && day.Date + t.Time <= now);
             if (day != null && day.Times.Count > 0 && !passeeDepuis)
             {
-                var (name, at) = Prayers.Next(day, now);
-                return ($"{Icone(day, name)}{name} {at:HH\\:mm} · en pause", "Clique pour remettre le son.");
+                var pro = Prayers.Suivante(day, now); // L5 : Fajr de demain connu, sinon « Fajr ~06:58 » (heure d'aujourd'hui)
+                return ($"{Icone(day, pro.Name)}{(pro.Estimee ? Prayers.PastilleEstimee(pro.Name, pro.At) : $"{pro.Name} {pro.At:HH\\:mm}")} · en pause", "Clique pour remettre le son.");
             }
             int min = Math.Max(1, (int)(now - pauseDepuis).TotalMinutes);
             var der = day?.Times.Where(t => t.Key != "Sunrise" && day.Date + t.Time <= now).Select(t => t.Key).LastOrDefault();
@@ -260,6 +260,7 @@ namespace LiteCore
                 if (key == "Sunrise") continue;
                 var i = Icone(key);
                 l.Add($"{i}{name} 00:00 · 59 min");
+                l.Add($"{i}{name} 00:00 · < 1 min"); // L1 : dernière minute avant l'heure (Compte.Pastille)
                 l.Add($"{i}{name} · maintenant");
                 l.Add($"{i}{name} 00:00 · en pause");
             }

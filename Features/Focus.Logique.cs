@@ -201,9 +201,15 @@ namespace LiteCore
         public static string Left(DateTime until, DateTime now)
         {
             var left = until - now;
-            if (left <= TimeSpan.Zero) return "terminée";
-            int min = (int)Math.Ceiling(left.TotalMinutes);
-            return min < 60 ? $"encore {min} min" : $"encore {min / 60} h {min % 60:00}";
+            return left <= TimeSpan.Zero ? "terminée" : "encore " + Reste(left);
+        }
+
+        /// L1 · LE format du temps restant de la bulle, partout (pastille, menu, accueil, porte) : « 1 h 30 », puis « 29 min ».
+        /// Arrondi vers le haut : une bulle de 25 min lancée affiche « 25 min ». Même règle dans home.html et focus.html (focusReste).
+        public static string Reste(TimeSpan left)
+        {
+            int min = left <= TimeSpan.Zero ? 0 : (int)Math.Ceiling(left.TotalMinutes);
+            return min < 60 ? $"{min} min" : $"{min / 60} h {min % 60:00}";
         }
 
         /// Durée choisie, ramenée entre 5 min et 4 h (une valeur illisible donne 25 min).

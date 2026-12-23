@@ -48,7 +48,7 @@ partial class TabStrip
         if (closeFreezeW <= 0) return;
         curW = closeFreezeW;
         closeFreezeW = 0;
-        anim.Start();
+        Reveiller(); // Zaki L2 : ressort de la barre (Features/OngletsMatiere.cs)
     }
 }
 
@@ -241,12 +241,16 @@ partial class BrowserForm
         if (k >= 0) closedPlaces.RemoveAt(k);
         int before = tabs.Count;
         _ = NewTab(url);
-        if (k < 0 || tabs.Count != before + 1 || sel < 0 || sel >= tabs.Count) return;
+        if (tabs.Count != before + 1 || sel < 0 || sel >= tabs.Count) return;
         var nt = tabs[sel];
-        int pc = tabs.TakeWhile(x => x.Pinned).Count();
-        int to = TabPlace.InGroup(place.Index, place.Pinned, pc, tabs.Count - 1);
-        if (place.Pinned) nt.Pinned = true;
-        MoveTab(sel, to);
+        if (k >= 0)
+        {
+            int pc = tabs.TakeWhile(x => x.Pinned).Count();
+            int to = TabPlace.InGroup(place.Index, place.Pinned, pc, tabs.Count - 1);
+            if (place.Pinned) nt.Pinned = true;
+            MoveTab(sel, to);
+        }
+        strip.Retrouve(nt); // Zaki L2 · C4 : il renaît à sa place, puis le filet d'accent court sous lui
         strip.Invalidate();
     }
 

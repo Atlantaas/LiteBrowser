@@ -182,6 +182,7 @@ partial class BrowserForm
     void RecueilLancer(int ms, Action<float> stepMs, Action done, bool fade = false)
     {
         recueilT0 = Environment.TickCount64; recueilTotal = ms; recueilAnime = true;
+        FocusFinFinir(); // L3 : le recueil (M1) est prioritaire, la fin de Bulle Focus (M2) se pose tout de suite
         Anim.Run(ms, k => stepMs(k * ms), () => { recueilAnime = false; done(); }, Anim.Linear, key: (strip, "recueil"), fade: fade);
     }
     void RecueilArreter() { recueilAnime = false; Anim.Run(0, null, key: (strip, "recueil")); }
@@ -428,12 +429,15 @@ partial class BrowserForm
             await Task.Delay(450);
             C("… puis se pose à 6/15 (et la pastille reste discrète)", Math.Abs(prayerChip.Progress - .4f) < .001f && prayerChip.Subtle && !strip.Recueilli,
                 $"{prayerChip.Progress:0.000} · « {prayerChip.Text} »");
-            C("texte inchangé : « ☼  Asr HH:mm · 9 min » (soleil sobre le jour, jury 13)", prayerChip.Text.StartsWith("☼  Asr ") && prayerChip.Text.EndsWith("· 9 min"), prayerChip.Text);
+            C("texte inchangé : « ☼  Asr HH:mm · 8 min » à 8 min 30 (soleil sobre le jour, jury 13 ; L1 : arrondi vers le bas comme l'accueil)", prayerChip.Text.StartsWith("☼  Asr ") && prayerChip.Text.EndsWith("· 8 min"), prayerChip.Text);
             int w9 = prayerChip.Width;
             TeteShot(name + "_1_trait_9min");
 
             // ---- 1b · à l'heure exacte : le recueil, image par image
             var tabA = tabs.IndexOf(Cur);
+            // L1 : horloge des animations figée, avancée par pas exacts de 8 ms : le mouvement est relevé à l'identique quelle que soit
+            // la charge du PC (avant, une attente de 15 ms pouvait en durer 100 et le trait était manqué). Le départ, lui, reste en temps réel.
+            Anim.Figer();
             Jour2(TimeSpan.FromSeconds(1.2));
             var due = DateTime.Now.AddSeconds(1.2);
             var (okCible, toX) = RecueilCible();
@@ -442,20 +446,26 @@ partial class BrowserForm
             var sw = System.Diagnostics.Stopwatch.StartNew();
             DateTime startedAt = default;
             float maxTrail = -1; bool sawTrail = false, sawGateFade = false, sawPour = false;
+            int simMs = 0;
             while (sw.ElapsedMilliseconds < 4500)
             {
-                await Task.Delay(15);
-                if (strip.Recueilli && startedAt == default) startedAt = DateTime.Now;
-                if (startedAt == default) continue;
+                if (startedAt == default)
+                {
+                    await Task.Delay(15);
+                    if (strip.Recueilli) startedAt = DateTime.Now;
+                    continue;
+                }
+                Anim.Avancer(8); simMs += 8;
                 var st = strip.RecueilEtat;
                 if (st.TrailA > 0 && st.TrailW >= RecueilSeg - .01f) sawTrail = true; // trait entier (temps 2)
                 if (st.TrailA > 0 && st.TrailW > 0) maxTrail = Math.Max(maxTrail, st.TrailX + st.TrailW / 2 - RecueilSeg / 2f); // centre du trait (il se résorbe sur la pastille)
                 if (st.GateA > 0 && st.GateA < 1) sawGateFade = true;
                 if (st.Pour > 0 && st.Pour < 1) sawPour = true;
-                if (frames.Count < 60 && (frames.Count == 0 || (DateTime.Now - startedAt).TotalMilliseconds - frames[^1].Ms >= 12)) // jury J1 : images aussi serrées que la capture le permet
-                { Anim.Pump(); frames.Add(((int)(DateTime.Now - startedAt).TotalMilliseconds, TeteBitmap(), strip.RecueilEtat)); }
-                if ((DateTime.Now - startedAt).TotalMilliseconds > 1300) break;
+                if (frames.Count < 60 && (frames.Count == 0 || simMs - frames[^1].Ms >= 12)) // jury J1 : une image tous les 16 ms d'animation
+                    frames.Add((simMs, TeteBitmap(), strip.RecueilEtat));
+                if (simMs > 1300) break;
             }
+            Anim.Liberer();
             C("le recueil part à l'heure exacte (minuteur calé, pas la minute suivante)", startedAt != default && Math.Abs((startedAt - due).TotalMilliseconds) < 400,
                 startedAt == default ? "jamais parti" : $"écart {(startedAt - due).TotalMilliseconds:0} ms");
             C("temps 1 : l'aiguille du haut s'efface en passant la porte", sawGateFade);
@@ -479,26 +489,31 @@ partial class BrowserForm
             await Task.Delay(100);
             C("pause pendant le recueil : rien ne rebouge, le texte reste « maintenant »", strip.Recueilli && prayerChip.Pour == 1 && prayerChip.Text.Contains("maintenant"), prayerChip.Text);
             int tabB = tabA == 0 ? 1 : 0;
+            Anim.Figer(); // L1 : 60 ms d'animation exactement (une attente de 60 ms pouvait durer plus que le glissement entier)
             SelectTab(tabB);
-            await Task.Delay(60);
+            await Task.Delay(30);
+            Anim.Avancer(60);
             C("changement d'onglet : la porte se déplace, sans aiguille", strip.Recueilli && strip.RecueilEtat.GateA == 0 && !strip.NeedleSettled);
             TeteShot(name + "_4_onglet_change_en_route");
-            await Task.Delay(400);
+            Anim.Avancer(400);
+            Anim.Liberer();
             C("… le nouvel onglet actif reste en Sub, l'aiguille ne quitte pas la pastille", strip.Recueilli && strip.RecueilEtat.Dim == 1 && prayerChip.Pour == 1);
             TeteShot(name + "_5_onglet_change");
 
             // ---- 1c · reprise : la pastille se vide, puis Wind depuis la pastille jusqu'à la porte du nouvel onglet
-            var sw2 = System.Diagnostics.Stopwatch.StartNew();
+            Anim.Figer(); // L1 : reprise relevée pas à pas (8 ms d'animation par pas)
             ResumePrayerPause();
+            await Task.Delay(20); // ce que la reprise lance plus tard (BeginInvoke) part à l'instant figé
             var back = new List<(int Ms, Bitmap Img)>();
             float firstWindX = -1; bool sawEmpty = false; int firstWindAt = -1;
-            while (sw2.ElapsedMilliseconds < 1200)
+            for (int simR = 8; simR <= 1200; simR += 8)
             {
-                await Task.Delay(15);
+                Anim.Avancer(8);
                 if (prayerChip.Pour > 0 && prayerChip.Pour < 1) sawEmpty = true;
-                if (!strip.Recueilli && firstWindX < 0 && !strip.NeedleSettled) { firstWindX = strip.NeedleBounds.X; firstWindAt = (int)sw2.ElapsedMilliseconds; }
-                if (back.Count < 60 && sw2.ElapsedMilliseconds < 900 && (back.Count == 0 || sw2.ElapsedMilliseconds - back[^1].Ms >= 12)) { Anim.Pump(); back.Add(((int)sw2.ElapsedMilliseconds, TeteBitmap())); }
+                if (!strip.Recueilli && firstWindX < 0 && !strip.NeedleSettled) { firstWindX = strip.NeedleBounds.X; firstWindAt = simR; }
+                if (back.Count < 60 && simR < 900 && (back.Count == 0 || simR - back[^1].Ms >= 12)) back.Add((simR, TeteBitmap()));
             }
+            Anim.Liberer();
             for (int i = 0; i < back.Count; i++) { back[i].Img.Save(System.IO.Path.Combine(ShotsDir, $"{name}_6_retour_{i:00}_{back[i].Ms:0000}ms.png"), ImageFormat.Png); back[i].Img.Dispose(); }
             C("reprise : la pastille se vide (200 ms)", sawEmpty && prayerChip.Pour == 0);
             C("jury D2 · l'aiguille repart pendant le vidage (dès 100 ms)", firstWindAt is > 0 and < 200, $"{firstWindAt} ms");
@@ -594,24 +609,31 @@ partial class BrowserForm
             await Task.Delay(800);
 
             // ---- interruption : reprise au milieu de l'aller, la nouvelle animation repart de la position courante
+            Anim.Figer(); // L1 : 330 ms puis 30 ms d'animation exactement
             StartPrayerPause();
-            await Task.Delay(330);
+            await Task.Delay(20);
+            Anim.Avancer(330);
             var mid = strip.RecueilEtat;
             ResumePrayerPause();
-            await Task.Delay(30);
+            await Task.Delay(20);
+            Anim.Avancer(30);
             var after = strip.RecueilEtat;
+            Anim.Liberer();
             C("animation interruptible : la reprise part de l'image courante (pas de saut)", Math.Abs(after.Dim - mid.Dim) < .25f && after.Pour <= mid.Pour + .01f, $"tête {mid.Dim:0.00}→{after.Dim:0.00}");
             await Task.Delay(900);
             C("… et retombe sur l'état normal", !strip.Recueilli && strip.NeedleSettled && strip.RecueilEtat.Dim == 0 && prayerChip.Pour == 0);
 
             // ---- « réduire les animations » : saut direct
             Anim.Force(false);
+            Anim.Figer(); // L1 : 60 ms puis 200 ms de fondu exactement
             StartPrayerPause();
             C("réduire les animations : l'aiguille saute (plus sur la porte, aucun trait)", strip.Recueilli && strip.RecueilEtat.GateA == 0 && strip.RecueilEtat.TrailA == 0 && prayerChip.Pour == 1);
-            await Task.Delay(60);
+            await Task.Delay(20);
+            Anim.Avancer(60);
             C("… mais la pastille et les libellés gardent un fondu court (120 / 150 ms)", prayerChip.PourAlpha > 0 && prayerChip.PourAlpha < 1 && strip.RecueilEtat.Dim > 0 && strip.RecueilEtat.Dim < 1,
                 $"pastille {prayerChip.PourAlpha:0.00} · tête {strip.RecueilEtat.Dim:0.00}");
-            await Task.Delay(200);
+            Anim.Avancer(200);
+            Anim.Liberer();
             C("… puis l'état final", prayerChip.PourAlpha == 1 && strip.RecueilEtat.Dim == 1);
             TeteShot(name + "_8_sans_animation");
             ResumePrayerPause();
@@ -639,6 +661,7 @@ partial class BrowserForm
         catch (Exception ex) { C("test du recueil sans exception", false, ex.Message); }
         finally
         {
+            Anim.Liberer(); // L1 : jamais d'horloge figée après le test
             if (PrayerPaused) ResumePrayerPause();
             Anim.Force(null);
             prayerDay = savedDay; lastPrayerTry = savedTry; UpdatePrayerChip();
@@ -753,6 +776,7 @@ partial class BrowserForm
             // ---- fin de Bulle Focus : « Cocher ta tâche du jour ? »
             StartFocus(25);
             StopFocus(finished: true);
+            await Wait(() => toolToast?.ButtonText == "Cocher ta tâche du jour ?", 3000); // L3 · M2 : proposée à la fin du moment (1,2 s)
             C("fin de Bulle Focus : « Cocher ta tâche du jour ? » proposé", toolToast?.ButtonText == "Cocher ta tâche du jour ?" && toolToast.HasAction, toolToast?.ButtonText ?? "(aucun bouton)");
             int before = tabs.Count;
             SelectTab(0);
@@ -762,8 +786,10 @@ partial class BrowserForm
             C("… le clic ouvre l'accueil sur la carte de la tâche", homeReadyFor(Cur) && tabs.Count == before && focused == "oui", $"onglets {before}→{tabs.Count} · coche focalisée : {focused}");
             await ShotAsync(name + "_3_focus_tache");
             dayDone = true;
+            lastToolMessage = null;
             StartFocus(25);
             StopFocus(finished: true);
+            await Wait(() => lastToolMessage == "Bulle Focus terminée", 3000); // L3 · M2
             C("tâche déjà faite : pas de bouton", toolToast?.ButtonText == null || toolToast.ButtonText == "", toolToast?.ButtonText ?? "");
         }
         catch (Exception ex) { C("test de l'accueil de nuit sans exception", false, ex.Message); }

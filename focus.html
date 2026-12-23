@@ -54,6 +54,23 @@ button:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
 .left .u{font:400 18px/1 "Figtree","Segoe UI",system-ui,sans-serif;color:var(--fsub)}
 .left.none{font:600 18px/1.3 "Figtree","Segoe UI",system-ui,sans-serif;color:var(--fsub);margin-top:14px}
 @media (prefers-reduced-motion:reduce){.bar i{transition:none}}
+/* L3 · C9 : le chiffre du temps restant qui change roule (l'ancien monte de 6 px et s'efface, le nouveau arrive d'en dessous,
+   220 ms) ; l'ancien n'est qu'un dessin (data-o) : le texte lu reste le nouveau. Réduire les animations : changement direct. */
+.d.roll{position:relative;display:inline-block}
+.d.roll i{font-style:normal;display:inline-block}
+@media (prefers-reduced-motion:no-preference){
+  .d.roll i{animation:roll .22s cubic-bezier(.2,0,0,1) both}
+  .d.roll::before{content:attr(data-o);position:absolute;left:0;top:0;pointer-events:none;animation:roll-o .22s cubic-bezier(.2,0,0,1) both}
+  @keyframes roll{from{transform:translateY(6px);opacity:0}}
+  @keyframes roll-o{to{transform:translateY(-6px);opacity:0}}
+}
+/* Passe « Inégalable », lot 2 · R4 : la réponse au toucher, une seule règle pour tous les boutons (et tout élément .press).
+   L'action part au clic, sans attendre : seul le dessin bouge (1 px vers le bas, fond teinté d'accent, 80 ms).
+   Réduire les animations : le fond seulement, sans déplacement. */
+@keyframes press-in{to{translate:0 1px;box-shadow:inset 0 0 0 100vmax color-mix(in srgb,var(--accent) 16%,transparent)}}
+@keyframes press-fond{to{box-shadow:inset 0 0 0 100vmax color-mix(in srgb,var(--accent) 16%,transparent)}}
+:is(button,.press):not(:disabled):active{animation:press-in 80ms cubic-bezier(.2,0,0,1) both}
+@media (prefers-reduced-motion:reduce){:is(button,.press):not(:disabled):active{animation-name:press-fond}}
 </style>
 </head>
 <body class="m8">
@@ -82,11 +99,23 @@ const send = m => { try { chrome.webview.postMessage(m); } catch (e) {} };
 let st = null, timer = 0, nuit = null;
 function target() { try { return decodeURIComponent(location.hash.slice(1)); } catch (e) { return ''; } }
 function pad(n) { return String(n).padStart(2, '0'); }
+// L1 : LE format du temps restant de la bulle, partout (Bulle.Reste en C#, focusLeftText de l'accueil) : arrondi vers le haut
+function focusReste(ms) { const m = Math.max(0, Math.ceil(ms / 60000)); return m < 60 ? m + ' min' : Math.floor(m / 60) + ' h ' + pad(m % 60); }
 const escH = t => String(t).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 // « 1 h 05 », « 47 min » : chiffres en gros, unités (et leurs espaces) en petit
+// L3 · C9 : seul le chiffre qui change roule (même longueur de texte, pas en mouvement réduit, texte pas changé par ailleurs)
+const RM = window.matchMedia ? matchMedia('(prefers-reduced-motion: reduce)') : { matches: false };
 function setLeft(txt) {
-  $('left').classList.remove('none');
-  $('left').innerHTML = escH(txt).replace(/[\s\u00a0]*[a-zA-Z]+[\s\u00a0]*/g, m => '<span class="u">' + m.replace(/[\s\u00a0]+/g, '\u00a0') + '</span>');
+  const el = $('left');
+  el.classList.remove('none');
+  const old = el.textContent === el.__s ? el.__t || '' : '';
+  if (el.__t === txt && old) return;
+  el.__t = txt;
+  const roll = !RM.matches && old.length === txt.length;
+  el.innerHTML = txt.replace(/[\s\u00a0]*[a-zA-Z]+[\s\u00a0]*|\d/g, (m, i) => /^\d$/.test(m)
+    ? (roll && old[i] !== m && /\d/.test(old[i]) ? '<span class="d roll" data-o="' + old[i] + '"><i>' + m + '</i></span>' : m)
+    : '<span class="u">' + escH(m.replace(/[\s\u00a0]+/g, '\u00a0')) + '</span>');
+  el.__s = el.textContent;
 }
 // Jury J2 : le titre de l'onglet et de la fenêtre dit quelle porte est affichée
 function siteLabel() {
@@ -179,9 +208,7 @@ function draw() {
     clearInterval(timer); timer = 0;
     return;
   }
-  const s = Math.floor(left / 1000), h = Math.floor(s / 3600), m = Math.floor(s % 3600 / 60);
-  const reduce = matchMedia('(prefers-reduced-motion: reduce)').matches;
-  setLeft(reduce ? (h ? h + ' h ' + pad(m) : Math.ceil(left / 60000) + ' min') : (h ? h + ':' + pad(m) : pad(m)) + ':' + pad(s % 60));
+  setLeft(focusReste(left)); // L1 : le même texte que la pastille et l'accueil (« 1 h 30 », puis « 29 min »)
   const total = Math.max(1, st.startedAt ? st.endsAt - st.startedAt : st.minutes * 60000); // vraie durée (Sanctuary, +10 min)
   $('p').style.width = Math.min(100, Math.max(0, 100 - left / total * 100)) + '%';
 }

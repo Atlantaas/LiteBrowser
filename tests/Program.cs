@@ -46,6 +46,10 @@ static class Program
         PausePriereTests(); // Zaki C
         RecueilTests(); // Perf P3
         SuggestionsAvisTests(); // DA K1
+        FiabiliteTests(); // L1 (passe Inégalable)
+        LendemainTests(); // L5 : Fajr de demain après ʿIshāʾ
+        RessortTests(); // L2 (passe Inégalable)
+        FocusFinTests(); // L3 (passe Inégalable)
         DesignGuard();
         await SuiviTests();
         WindowAndTabPlaceTests();
@@ -1001,7 +1005,7 @@ static class Program
         Check("sans horaires, en pause : « Pause prière · N min » (pas d'icône)", Recueil.Pastille(null, d.AddMinutes(7), true, true, d)?.Text == "Pause prière · 7 min");
         Check("jury 13 · lune seulement pour Fajr, Maghrib et ʿIshāʾ ; soleil sobre pour Dhuhr et ʿAṣr ; rien pour le lever", Recueil.Icone("Fajr") == "☾  " && Recueil.Icone("Maghrib") == "☾  " && Recueil.Icone("Isha") == "☾  " && Recueil.Icone("Dhuhr") == "☼  " && Recueil.Icone("Asr") == "☼  " && Recueil.Icone("Sunrise") == "" && Recueil.Icone(day, "Maghrib") == "☾  " && Recueil.Icone(day, "Asr") == "☼  ");
         var ech = Recueil.Echantillons(day);
-        Check("jury 13 · largeur fixe : mesurée sur les textes les plus longs (compte à rebours, maintenant, en pause, pause prière)", ech.Count == 2 + 5 * 3 && ech.Contains("☾  Maghrib 00:00 · 59 min") && ech.Contains("☼  Dhuhr 00:00 · en pause") && ech.Contains("☾  Pause prière · 99 min") && !ech.Any(x => x.Contains("Lever")), ech.Count.ToString());
+        Check("jury 13 · largeur fixe : mesurée sur les textes les plus longs (compte à rebours, maintenant, en pause, pause prière)", ech.Count == 2 + 5 * 4 && ech.Contains("☾  Maghrib 00:00 · 59 min") && ech.Contains("☾  Maghrib 00:00 · < 1 min") /* L1 : dernière minute */ && ech.Contains("☼  Dhuhr 00:00 · en pause") && ech.Contains("☾  Pause prière · 99 min") && !ech.Any(x => x.Contains("Lever")), ech.Count.ToString());
         Check("clé : une fois par prière et par jour", Recueil.Cle(d.AddHours(13), "Dhuhr") == "20261222-Dhuhr");
     }
 
@@ -1711,5 +1715,196 @@ static class Program
         Check("après « Les remettre » : allumées, le bandeau ne revient pas", SuggestionsAvis.Choose(true) == (true, "1") && SuggestionsAvis.Decide(true, "1", "1") == (true, "1") && !SuggestionsAvis.Ask("1"));
         Check("après « Garder coupées » : coupées pour toujours", SuggestionsAvis.Choose(false) == (false, "1") && SuggestionsAvis.Decide(true, "0", "1") == (false, "1"));
         Check("valeur d'avis inconnue : traitée comme absente", SuggestionsAvis.Decide(true, "1", "x") == (false, "0"));
+    }
+    static void FiabiliteTests() // L1
+    {
+        Section("Fiabilité (passe Inégalable, L1)");
+        var d = new DateTime(2026, 12, 23);
+        PrayerDay Day(DateTime date) => new PrayerDay
+        {
+            Date = date, City = "Ville de test",
+            Times = new() { ("Fajr", "Fajr", new TimeSpan(7, 7, 0)), ("Sunrise", "Lever du soleil", new TimeSpan(8, 26, 0)), ("Dhuhr", "Dhuhr", new TimeSpan(13, 0, 0)),
+                ("Asr", "Asr", new TimeSpan(14, 21, 0)), ("Maghrib", "Maghrib", new TimeSpan(16, 43, 0)), ("Isha", "Isha", new TimeSpan(19, 0, 0)) },
+        };
+        // 1 · Next part d'aujourd'hui, même avec un jour d'horaires daté d'hier ou d'il y a 3 jours
+        var now = d.AddHours(14).AddMinutes(24);
+        foreach (var age in new[] { 0, 1, 3 })
+        {
+            var n = Prayers.Next(Day(d.AddDays(-age)), now);
+            Check($"Next avec un jour vieux de {age} j : Maghrib d'aujourd'hui, jamais une heure passée", n.Name == "Maghrib" && n.At == d.AddHours(16).AddMinutes(43), $"{n.Name} {n.At:dd/MM HH:mm}");
+        }
+        var late = Prayers.Next(Day(d.AddDays(-1)), d.AddHours(23));
+        Check("Next après Isha avec le jour d'hier : Fajr de demain", late.Name == "Fajr" && late.At == d.AddDays(1).AddHours(7).AddMinutes(7), $"{late.At:dd/MM HH:mm}");
+        Check("jour d'hier : périmé, « horaires d’hier »", Prayers.Perime(Day(d.AddDays(-1)), now) && Prayers.LibelleAncien(Day(d.AddDays(-1)), now) == "horaires d’hier");
+        Check("jour d'il y a 3 jours : « horaires du 20/12 » ; aujourd'hui : pas périmé", Prayers.LibelleAncien(Day(d.AddDays(-3)), now) == "horaires du 20/12" && !Prayers.Perime(Day(d), now));
+
+        // 4 · une seule règle d'arrondi (vers le bas), la même que until() de home.html
+        Check("compte : 31 min 30 s → « dans 31 min » / « 31 min »", Compte.Dans(TimeSpan.FromSeconds(31 * 60 + 30)) == "dans 31 min" && Compte.Pastille(TimeSpan.FromSeconds(31 * 60 + 30)) == "31 min");
+        Check("compte : 3 min 27 s → 3 (comme « 3:27 » de l'accueil)", Compte.Minutes(TimeSpan.FromSeconds(207)) == 3 && Compte.Dans(TimeSpan.FromSeconds(207)) == "dans 3 min");
+        Check("compte : dernière minute → « maintenant » / « < 1 min »", Compte.Dans(TimeSpan.FromSeconds(42)) == "maintenant" && Compte.Pastille(TimeSpan.FromSeconds(42)) == "< 1 min");
+        Check("compte : 1 h 05 et 1 h pile, 2 jours", Compte.Dans(TimeSpan.FromMinutes(65.5)) == "dans 1 h 05" && Compte.Dans(TimeSpan.FromMinutes(60)) == "dans 1 h" && Compte.Dans(TimeSpan.FromHours(49)) == "dans 2 jours");
+        Check("compte : jamais négatif (heure passée → « maintenant », 0 min)", Compte.Minutes(TimeSpan.FromMinutes(-5)) == 0 && Compte.Dans(TimeSpan.FromMinutes(-5)) == "maintenant");
+        Check("compte : prochain changement de minute (3 min 27 s → dans 27 s)", Math.Abs(Compte.ProchainChangement(TimeSpan.FromSeconds(207)).TotalSeconds - 27) < .01);
+
+        // 8 · un seul format pour la Bulle Focus
+        Check("bulle : « 1 h 30 », « 1 h 00 », « 29 min », « 1 min »", Bulle.Reste(TimeSpan.FromMinutes(90)) == "1 h 30" && Bulle.Reste(TimeSpan.FromMinutes(59.2)) == "1 h 00"
+            && Bulle.Reste(TimeSpan.FromMinutes(28.5)) == "29 min" && Bulle.Reste(TimeSpan.FromSeconds(20)) == "1 min");
+        Check("bulle : Left = « encore » + Reste", Bulle.Left(d.AddMinutes(90), d) == "encore 1 h 30" && Bulle.Left(d, d) == "terminée");
+
+        // 2 · horaires gardés sur le disque
+        var cle = PrieresCache.Cle(48.8566, 2.3522, 12);
+        Check("cache : clé = position à 4 décimales + méthode", cle == "48.8566,2.3522,12", cle);
+        var j1 = PrieresCache.Ajouter("", Day(d), "calc", cle, d);
+        var j2 = PrieresCache.Ajouter(j1, Day(d.AddDays(1)), "calc", cle, d);
+        var lu = PrieresCache.Lire(j2, d.AddDays(1), "calc", cle);
+        Check("cache : demain relu tel quel (6 heures, noms, ville)", lu != null && lu.Times.Count == 6 && lu.Times[3] == ("Asr", "Asr", new TimeSpan(14, 21, 0)) && lu.City == "Ville de test" && lu.Date == d.AddDays(1));
+        Check("cache : une autre ville ou méthode ne lit rien", PrieresCache.Lire(j2, d, "calc", PrieresCache.Cle(45.76, 4.83, 12)) == null && PrieresCache.Lire(j2, d, "calc", PrieresCache.Cle(48.8566, 2.3522, 3)) == null);
+        Check("cache : le hub et le calcul sont séparés", PrieresCache.Lire(j2, d, "hub", "") == null);
+        var j3 = PrieresCache.Ajouter(j2, Day(d.AddDays(3)), "calc", cle, d.AddDays(3));
+        Check("cache : les jours d'avant hier sont retirés", PrieresCache.Lire(j3, d, "calc", cle) == null && PrieresCache.Lire(j3, d.AddDays(3), "calc", cle) != null);
+        var j4 = PrieresCache.Ajouter(j2, Day(d), "calc", cle, d);
+        Check("cache : un jour réécrit n'est pas doublé", System.Text.RegularExpressions.Regex.Matches(j4, "2026-12-23").Count == 1, j4);
+        Check("cache : fichier illisible ou jour incomplet → rien d'inventé", PrieresCache.Lire("pas du json", d, "calc", cle) == null
+            && PrieresCache.Lire("{\"jours\":[{\"date\":\"2026-12-23\",\"sorte\":\"calc\",\"cle\":\"" + cle + "\",\"heures\":{\"Fajr\":\"07:07\",\"Asr\":\"14:21\"}}]}", d, "calc", cle) == null);
+
+        // 10 · hub lent ou muet
+        var hubDay = Day(d); hubDay.Source = "Sanctuary (UOIF)";
+        Check("hub muet : ses horaires du jour sont gardés", HubPrieres.Garder(hubDay, d.AddHours(15)));
+        Check("hub muet : pas ceux d'hier, pas ceux du calcul", !HubPrieres.Garder(Day(d), d.AddHours(15)) && !HubPrieres.Garder(new PrayerDay { Date = d.AddDays(-1), Source = "Sanctuary", Times = hubDay.Times }, d.AddHours(15)));
+        Check("repli : « fermé » seulement si la connexion est refusée", HubPrieres.Repli("ferme").StartsWith("Sanctuary fermé") && HubPrieres.Repli("lent").StartsWith("Sanctuary ne répond pas") && !HubPrieres.Repli(null).Contains("fermé"));
+
+        // 5 · pause prière : double clic
+        Check("pause : 1er clic « Pause prière » → lance", PausePriereClic.Decider(true, false, 10_000, 0) == true);
+        Check("pause : 2e clic à 150 ms → ignoré", PausePriereClic.Decider(false, true, 10_150, 10_000) == null && PausePriereClic.Decider(null, true, 10_150, 10_000) == null);
+        Check("pause : « Reprendre le son » 1 s plus tard → reprend", PausePriereClic.Decider(false, true, 11_000, 10_000) == false);
+        Check("pause : intention déjà faite (déjà en pause) → rien", PausePriereClic.Decider(true, true, 20_000, 10_000) == null);
+
+        // 3 · Ctrl+W en rafale, onglets fermés gardés
+        Check("rafale : Ctrl+W isolé sur le dernier onglet → la fenêtre se ferme comme avant", !FermetureRafale.GarderFenetre(1, false, 50_000, 10_000) && !FermetureRafale.GarderFenetre(1, false, 50_000, 0));
+        Check("rafale : 40 ms après le précédent, ou touche répétée → la fenêtre reste", FermetureRafale.GarderFenetre(1, false, 50_040, 50_000) && FermetureRafale.GarderFenetre(1, true, 90_000, 0));
+        Check("rafale : plusieurs onglets → on ferme normalement", !FermetureRafale.GarderFenetre(3, true, 50_040, 50_000));
+        var sess = Session.Serialize(new[] { new SessionTab("https://example.org/", "Org", false) }, 0, new[] { "https://example.com/?a=1", "https://litebrowser.home/index.html#x", "javascript:alert(1)", "https://example.com/?a=2" });
+        var (ouverts, _) = Session.Parse(sess);
+        Check("session : les onglets fermés sont gardés (pages web seulement), les ouverts inchangés", Session.ParseClosed(sess).Contains("https://example.com/?a=1")
+            && Session.ParseClosed(sess).Contains("https://example.com/?a=2") && !Session.ParseClosed(sess).Any(u => u.StartsWith("javascript")) && ouverts.Count == 1 && ouverts[0].Url == "https://example.org/", sess);
+        Check("session : une ancienne version ignore les lignes « closed= »", !Session.Parse("selected=0\nclosed=https://example.com/\n").Tabs.Any());
+        var beaucoup = Session.Serialize(Array.Empty<SessionTab>(), 0, Enumerable.Range(0, 40).Select(i => "https://example.com/?n=" + i));
+        Check("session : au plus 25 onglets fermés, les plus récents", Session.ParseClosed(beaucoup).Count == Session.MaxFermes && Session.ParseClosed(beaucoup)[^1].EndsWith("n=39"));
+    }
+    // ---------- L5 · après ʿIshāʾ, le vrai Fajr de demain (Core.cs Prayers.Suivante, PrieresCache.Demain) ----------
+    static void LendemainTests()
+    {
+        Section("Fajr de demain après ʿIshāʾ (L5)");
+        PrayerDay J(DateTime date, int fajrMin) => new PrayerDay
+        {
+            Date = date, City = "Ville de test",
+            Times = new() { ("Fajr", "Fajr", new TimeSpan(6, fajrMin, 0)), ("Sunrise", "Lever du soleil", new TimeSpan(8, 30, 0)), ("Dhuhr", "Dhuhr", new TimeSpan(12, 52, 0)),
+                ("Asr", "Asr", new TimeSpan(14, 41, 0)), ("Maghrib", "Maghrib", new TimeSpan(16, 59, 0)), ("Isha", "Isha", new TimeSpan(18, 35, 0)) },
+        };
+        var d = new DateTime(2026, 12, 23);
+        var cle = PrieresCache.Cle(48.8566, 2.3522, 12);
+        var cache = PrieresCache.Ajouter(PrieresCache.Ajouter("", J(d, 58), "calc", cle, d), J(d.AddDays(1), 59), "calc", cle, d);
+        // 1 · après ʿIshāʾ, lendemain connu (cache) : l'heure exacte du lendemain
+        var jour = PrieresCache.Lire(cache, d, "calc", cle); jour.Lendemain = PrieresCache.Demain(cache, d.AddHours(21), "calc", cle);
+        var s21 = Prayers.Suivante(jour, d.AddHours(21));
+        Check("21 h, lendemain gardé : Fajr de demain à 06:59 (pas 06:58 d'aujourd'hui)", s21.Name == "Fajr" && s21.At == d.AddDays(1).Add(new TimeSpan(6, 59, 0)) && s21.Demain && !s21.Estimee, $"{s21.Name} {s21.At:dd/MM HH:mm} estimée={s21.Estimee}");
+        var n21 = Prayers.Next(jour, d.AddHours(21));
+        Check("… Next (tête, menu, recueil) donne la même heure", n21.At == s21.At, $"{n21.At:dd/MM HH:mm}");
+        // 2 · minuit : 23 h 59 puis 0 h 01, même prochaine prière à la même heure
+        var a = Prayers.Suivante(jour, d.Add(new TimeSpan(23, 59, 0)));
+        var apres = d.AddDays(1).AddMinutes(1);
+        var jourApres = Prayers.DuMoment(jour, apres);
+        var b = Prayers.Suivante(jourApres, apres);
+        Check("23 h 59 puis 0 h 01 : même prière, même heure (Fajr 06:59)", a.Name == "Fajr" && b.Name == "Fajr" && a.At == b.At && b.At == d.AddDays(1).Add(new TimeSpan(6, 59, 0)) && !b.Estimee,
+            $"23:59 → {a.Name} {a.At:dd/MM HH:mm} · 00:01 → {b.Name} {b.At:dd/MM HH:mm}");
+        Check("0 h 01 : le lendemain gardé devient le jour (pas « horaires d’hier »)", jourApres.Date == apres.Date && !Prayers.Perime(jourApres, apres), $"{jourApres.Date:dd/MM}");
+        Check("0 h 01 sans lendemain gardé : le jour d'hier reste (dit « horaires d’hier », rien d'inventé)", Prayers.DuMoment(J(d, 58), apres).Date == d && Prayers.Perime(Prayers.DuMoment(J(d, 58), apres), apres));
+        // 3 · 31 décembre → 1er janvier : le cache est lu avec la date du 01/01 de l'année suivante
+        var sy = new DateTime(2026, 12, 31);
+        var cacheAn = PrieresCache.Ajouter(PrieresCache.Ajouter("", J(sy, 58), "calc", cle, sy), J(new DateTime(2027, 1, 1), 59), "calc", cle, sy);
+        var dem = PrieresCache.Demain(cacheAn, sy.AddHours(21), "calc", cle);
+        Check("31/12 : le cache du lendemain est celui du 01/01/2027", dem != null && dem.Date == new DateTime(2027, 1, 1), $"{dem?.Date:dd/MM/yyyy}");
+        var j31 = PrieresCache.Lire(cacheAn, sy, "calc", cle); j31.Lendemain = dem;
+        var s31 = Prayers.Suivante(j31, sy.AddHours(21));
+        Check("31/12 à 21 h : Fajr du 01/01/2027 à 06:59", s31.At == new DateTime(2027, 1, 1, 6, 59, 0) && !s31.Estimee, $"{s31.At:dd/MM/yyyy HH:mm}");
+        Check("31/12 : un lendemain daté d'un autre jour n'est jamais pris", Prayers.Suivante(new PrayerDay { Date = sy, Times = J(sy, 58).Times, Lendemain = J(new DateTime(2026, 1, 1), 59) }, sy.AddHours(21)).Estimee);
+        // 4 · lendemain inconnu : heure d'aujourd'hui, dite comme telle
+        var seul = J(d, 58);
+        var e = Prayers.Suivante(seul, d.AddHours(21));
+        Check("lendemain inconnu : Estimee, heure d'aujourd'hui reportée", e.Estimee && e.At == d.AddDays(1).Add(new TimeSpan(6, 58, 0)), $"{e.At:dd/MM HH:mm}");
+        Check("… le libellé dit « heure d’aujourd’hui »", Prayers.LibelleEstime(e.Name, e.At) == "Fajr ~ 06:58 (heure d’aujourd’hui)", Prayers.LibelleEstime(e.Name, e.At));
+        Check("… forme courte de la pastille « Fajr ~06:58 »", Prayers.PastilleEstimee(e.Name, e.At) == "Fajr ~06:58", Prayers.PastilleEstimee(e.Name, e.At));
+        Check("avant ʿIshāʾ : rien n'est estimé", !Prayers.Suivante(seul, d.AddHours(15)).Estimee && !Prayers.Suivante(seul, d.AddHours(3)).Demain);
+        // 5 · hub : « at » lu après ʿIshāʾ = Fajr de demain de Sanctuary
+        var hubJson = "{\"ok\":true,\"date\":\"2026-12-23\",\"key\":\"Fajr\",\"name\":\"Fajr\",\"at\":\"06:59\",\"times\":{\"Fajr\":\"06:58\",\"Sunrise\":\"08:30\",\"Dhuhr\":\"12:52\",\"Asr\":\"14:41\",\"Maghrib\":\"16:59\",\"Isha\":\"18:35\"}}";
+        var hubSoir = Prayers.ParseSanctuary(hubJson, d, d.AddHours(21));
+        var sh = Prayers.Suivante(hubSoir, d.AddHours(22));
+        Check("hub lu après ʿIshāʾ : son Fajr de demain (06:59) est pris", sh.At == d.AddDays(1).Add(new TimeSpan(6, 59, 0)) && !sh.Estimee, $"{sh.At:dd/MM HH:mm}");
+        var hubMatin = Prayers.ParseSanctuary(hubJson.Replace("06:59", "06:58"), d, d.AddHours(3));
+        Check("hub lu avant Fajr : son « at » n'est pas pris pour demain", hubMatin.FajrLendemain == null && Prayers.Suivante(hubMatin, d.AddHours(21)).Estimee);
+        Check("calendrier gardé : pris pour demain seulement s'il donne aujourd'hui les heures du hub", Prayers.MemesHeures(J(d, 58), J(d, 58)) && !Prayers.MemesHeures(J(d, 58), J(d, 57)));
+    }
+
+    // ---------- L2 · le ressort de la barre d'onglets (Features/Ressort.Logique.cs) ----------
+    static void RessortTests()
+    {
+        // une trajectoire simulée à cadence fixe : valeurs affichées, position à t, temps d'arrêt
+        (float Fin, float Max, float Min, float At96, int ArretMs) Suivre(ReglageRessort reg, float de, float a, float v0, float pas, int dureeMs = 1500)
+        {
+            var r = new Ressort(reg, de); r.Viser(a); if (v0 != 0) r.Lancer(v0);
+            float max = r.Valeur, min = r.Valeur, at96 = float.NaN; int arret = -1;
+            for (float t = 0; t < dureeMs; )
+            {
+                bool bouge = r.Avancer(pas); t += pas;
+                max = Math.Max(max, r.Valeur); min = Math.Min(min, r.Valeur);
+                if (float.IsNaN(at96) && t >= 96 - .001f) at96 = r.Position;
+                if (!bouge && arret < 0) arret = (int)t;
+            }
+            return (r.Valeur, max, min, at96, arret);
+        }
+        var c8 = Suivre(Ressort.Vif, 0, 200, 0, 8); var c16 = Suivre(Ressort.Vif, 0, 200, 0, 16); var c33 = Suivre(Ressort.Vif, 0, 200, 0, 33);
+        var c32 = Suivre(Ressort.Vif, 0, 200, 0, 32);
+        Check("ressort : même position finale en 8, 16 ou 33 ms par image", c8.Fin == 200 && c16.Fin == 200 && c33.Fin == 200, $"{c8.Fin} {c16.Fin} {c33.Fin}");
+        Check("ressort : même position au même instant (96 ms) en 8, 16 ou 32 ms par image", Math.Abs(c8.At96 - c16.At96) < .01f && Math.Abs(c16.At96 - c32.At96) < .01f, $"{c8.At96:0.000} {c16.At96:0.000} {c32.At96:0.000}");
+        Check("ressort vif : 200 px posés en 220 à 320 ms, quelle que soit la cadence", c8.ArretMs is >= 200 and <= 320 && Math.Abs(c8.ArretMs - c16.ArretMs) <= 16, $"{c8.ArretMs} / {c16.ArretMs} / {c33.ArretMs} ms");
+        Check("ressort vif : aucun dépassement (départ arrêté)", c8.Max <= 200 && c16.Max <= 200 && c33.Max <= 200 && c8.Min >= 0, $"max {c8.Max}");
+        var lance = Suivre(Ressort.Vif, 0, 120, 6000, 16);
+        var lanceBas = Suivre(Ressort.Vif, 300, 120, -6000, 16);
+        Check("ressort vif : aucun dépassement même lancé fort vers la cible", lance.Max <= 120 && lanceBas.Min >= 120 && lance.Fin == 120, $"max {lance.Max:0.00}, min {lanceBas.Min:0.00}");
+        var pose = Suivre(Ressort.Pose, 0, 100, 2500, 16);
+        var poseFort = Suivre(Ressort.Pose, 0, 40, 9000, 8);
+        var poseRetour = Suivre(Ressort.Pose, 160, 0, -4000, 16);
+        Check("ressort posé : léger rebond visible, dépassement ≤ 3 px avec une vitesse de départ", pose.Max > 100.2f && pose.Max <= 103 && poseFort.Max <= 43 && poseRetour.Min >= -3, $"{pose.Max - 100:0.00} px, fort {poseFort.Max - 40:0.00} px, retour {-poseRetour.Min:0.00} px");
+        Check("ressort posé : se pose exactement sur sa cible", pose.Fin == 100 && poseFort.Fin == 40 && poseRetour.Fin == 0);
+        var a1 = new Ressort(Ressort.Vif, 0); a1.Viser(200); a1.Avancer(100);
+        var a2 = new Ressort(Ressort.Vif, 0); a2.Viser(200); a2.Avancer(32);
+        Check("ressort : une image perdue (100 ms) n'avance que de 32 ms (pas de saut)", a1.Position == a2.Position, $"{a1.Position} / {a2.Position}");
+        var rv = new Ressort(Ressort.Vif, 0); rv.Viser(200); rv.Avancer(16); rv.Avancer(16); float avant = rv.Valeur, vAvant = rv.Vitesse; rv.Viser(50);
+        Check("ressort : nouvelle cible en route → repart de la position et de la vitesse actuelles", rv.Valeur == avant && rv.Vitesse == vAvant && !rv.AuRepos);
+        var arret = new Ressort(Ressort.Vif, 0); arret.Viser(.4f);
+        var arret2 = new Ressort(Ressort.Vif, 0); arret2.Viser(.6f);
+        Check("ressort : arrêt sous 0,5 px et 5 px/s", arret.AuRepos && arret.Position == .4f && !arret2.AuRepos && !arret.Avancer(16));
+        var frac = new Ressort(Ressort.Vif, 0, unite: 200); frac.Viser(1); int pasF = 0; while (frac.Avancer(16) && pasF < 200) pasF++;
+        Check("ressort d'une fraction (0 → 1 d'une largeur de 200 px) : seuils comptés en pixels", frac.AuRepos && frac.Position == 1 && pasF * 16 is >= 200 and <= 320, $"{pasF * 16} ms");
+        var repos = new Ressort(Ressort.Vif, 50);
+        Check("ressort au repos : rien ne bouge, Avancer rend faux", repos.AuRepos && !repos.Avancer(16) && repos.Valeur == 50);
+    }
+    // ---------- L3 · M2, fin de la Bulle Focus (Features/FocusFin.Logique.cs) ----------
+    static void FocusFinTests()
+    {
+        Section("Fin de Bulle Focus (M2)");
+        Check("durée tenue : 25 min", FocusFin.Texte(TimeSpan.FromMinutes(25)) == "25 min tenues");
+        Check("durée tenue : arrondie à la minute (24 min 40 s → 25 min)", FocusFin.Texte(TimeSpan.FromSeconds(24 * 60 + 40)) == "25 min tenues");
+        Check("durée tenue : singulier (1 min, 1 h)", FocusFin.Texte(TimeSpan.FromMinutes(1)) == "1 min tenue" && FocusFin.Texte(TimeSpan.FromMinutes(60)) == "1 h tenue");
+        Check("durée tenue : heures et minutes (1 h 30, 2 h)", FocusFin.Texte(TimeSpan.FromMinutes(90)) == "1 h 30 tenues" && FocusFin.Texte(TimeSpan.FromMinutes(120)) == "2 h tenues", FocusFin.Texte(TimeSpan.FromMinutes(90)));
+        Check("moins d'une minute : pas de « 0 min »", FocusFin.Texte(TimeSpan.FromSeconds(20)) == "Bulle tenue" && FocusFin.Texte(TimeSpan.FromSeconds(-5)) == "Bulle tenue");
+        var a0 = FocusFin.A(0); var a250 = FocusFin.A(250); var a500 = FocusFin.A(500); var a700 = FocusFin.A(700); var a900 = FocusFin.A(900);
+        Check("t = 0 : vide, rien d'écrit", a0.Pour == 0 && a0.Ecrit == 0);
+        Check("remplissage d'abord (250 ms : plus de la moitié, texte pas encore écrit)", a250.Pour > .5f && a250.Pour < 1 && a250.Ecrit == 0, $"{a250.Pour:0.00} {a250.Ecrit:0.00}");
+        Check("à 500 ms : pleine, puis le texte s'écrit (700 ms : en cours)", a500.Pour == 1 && a500.Ecrit == 0 && a700.Ecrit > 0 && a700.Ecrit < 1, $"{a700.Ecrit:0.00}");
+        Check("à 900 ms : tout est écrit ; la proposition arrive à 1,2 s (total du moment)", a900.Pour == 1 && a900.Ecrit == 1 && FocusFin.Proposer == 1200);
+        bool monte = true; float pp = 0, pe = 0; string ou = "";
+        for (int ms = 0; ms <= 1200; ms += 4) { var x = FocusFin.A(ms); if (x.Pour < pp - 1e-5f || x.Ecrit < pe - 1e-5f) { monte = false; ou += $" {ms}ms:{pp}->{x.Pour}/{pe}->{x.Ecrit}"; } pp = x.Pour; pe = x.Ecrit; }
+        Check("remplissage et écriture ne reculent jamais (image par image)", monte, ou);
     }
 }

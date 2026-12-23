@@ -41,7 +41,10 @@ static class PetitsSoucis
         float k = Math.Max(1f, lbl.Top / 14f); // l'échelle déjà appliquée (125 %, 150 %…)
         int need = NeededHeight(lbl);
         if (lbl.Height != need) lbl.Height = need;
-        int boxTop = Math.Max((int)(60 * k), lbl.Bottom + (int)(6 * k));
+        // L3 : avec le cadre du thème (CadreChamp, 32 px), c'est le champ qu'il porte qui garde sa place d'origine (60 px) ;
+        // le cadre déborde de la même marge au-dessus et au-dessous, et la fenêtre d'une ligne garde ses 150 px
+        int inset = box is CadreChamp c ? (c.Height - c.Champ.Height) / 2 : 0;
+        int boxTop = Math.Max((int)(60 * k) - inset, lbl.Bottom + (int)(6 * k));
         if (box.Top != boxTop) box.Top = boxTop;
         int btnTop = Math.Max((int)(104 * k), box.Bottom + (int)(20 * k));
         if (ok.Top != btnTop) ok.Top = btnTop;
@@ -53,8 +56,8 @@ static class PetitsSoucis
     public static int NeededHeight(Label lbl) =>
         TextRenderer.MeasureText(lbl.Text, lbl.Font, new Size(lbl.Width, int.MaxValue), TextFormatFlags.WordBreak | TextFormatFlags.TextBoxControl).Height + 2;
 
-    /// « 1 bloquée », « 12 bloquées ».
-    public static string Blocked(long n) => n > 1 ? $"{n} bloquées" : $"{n} bloquée";
+    /// L1 : « 37 depuis le lancement » (le menu dit enfin lequel des deux compteurs il montre ; le total est sur l'accueil).
+    public static string Blocked(long n) => n.ToString("#,0", System.Globalization.CultureInfo.InvariantCulture).Replace(",", "\u202f") + " depuis le lancement"; // l'appli tourne sans cultures (mode invariant) : séparateur posé à la main
 }
 
 partial class BrowserForm
@@ -434,7 +437,7 @@ partial class BrowserForm
             }
 
             // 8. Texte du menu ☰
-            C("menu ☰ : « 1 bloquée », « 12 bloquées »", PetitsSoucis.Blocked(0) == "0 bloquée" && PetitsSoucis.Blocked(1) == "1 bloquée" && PetitsSoucis.Blocked(12) == "12 bloquées",
+            C("menu ☰ : « 12 depuis le lancement » (L1 : le compteur dit lequel)", PetitsSoucis.Blocked(1) == "1 depuis le lancement" && PetitsSoucis.Blocked(12) == "12 depuis le lancement" && PetitsSoucis.Blocked(12400).Replace('\u202f', ' ').Replace('\u00a0', ' ') == "12 400 depuis le lancement",
                 $"{PetitsSoucis.Blocked(1)} / {PetitsSoucis.Blocked(12)}");
             C("aucun menu compté ouvert à la fin", menusOpen == 0, $"{menusOpen}");
             await ShotAsync(name + "_fin");

@@ -119,6 +119,7 @@ partial class BrowserForm
 
     void StartFocus(int minutes, string source = "local", DateTime? until = null)
     {
+        FocusFinFinir(); // L3 · M2 : une nouvelle bulle pose tout de suite la fin de la précédente
         minutes = Bulle.CleanMinutes(minutes);
         focusMinutes = source == "local" ? minutes : focusMinutes;
         focusUntil = until ?? DateTime.Now.AddMinutes(minutes);
@@ -140,6 +141,7 @@ partial class BrowserForm
         if (focusSource == "sanctuary" && !finished && focusHubEnds > 0)
             focusHubIgnoredSaved = focusHubEnds; // arrêtée ici : pas relancée par le prochain relevé ni au redémarrage
         bool was = FocusOn || finished;
+        bool m2 = finished && was && FocusFinPreparer(DateTime.Now - focusStartedAt); // L3 · M2 : la durée réellement tenue (Features/Continuites.cs)
         focusUntil = DateTime.MinValue;
         focusPasses.Clear(); focusPassUsed.Clear(); focusPassTabs.Clear();
         FocusSave();
@@ -147,9 +149,11 @@ partial class BrowserForm
         RefreshHomeTabs();
         RefreshFocusPages(stopped: !finished);
         FlushHeldLives(); // alertes de live gardées pendant la bulle (AlertesCalmes.cs)
-        if (was) ToolMessage(finished ? "Bulle Focus terminée" : "Bulle Focus arrêtée",
+        void Proposer() => ToolMessage(finished ? "Bulle Focus terminée" : "Bulle Focus arrêtée",
             finished ? "Bravo, tu as tenu jusqu’au bout. Les sites s’ouvrent de nouveau normalement." : "Les sites s’ouvrent de nouveau normalement.",
             null, FocusTacheBouton(finished), FocusTacheBouton(finished) != null ? OuvrirTacheDuJour : null); // Perf P3 : « Cocher ta tâche du jour ? » (Features/Recueil.cs)
+        if (m2) FocusFinJouer(Proposer); // L3 · M2 : la pastille se remplit, « 25 min tenues » s'écrit, puis la proposition (1,2 s)
+        else if (was) Proposer();
     }
 
     void FocusTick()
@@ -297,6 +301,7 @@ partial class BrowserForm
     void UpdateFocusChip()
     {
         if (focusChip == null) return;
+        if (FocusFinPastille()) return; // L3 · M2 : la pastille du moment de fin (Features/Continuites.cs)
         bool want = FocusOn;
         var pass = CurrentPass();
         if (pass is (string pk, DateTime pu))

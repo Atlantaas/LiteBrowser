@@ -527,8 +527,19 @@ class IconButton : Control
     /// Petit compteur en bas à droite (ex. nombre de pubs bloquées sur la page).
     public string Badge { get => badge; set { if (badge != value) { badge = value; Invalidate(); } } }
 
+    // Zaki L2 · R1 : réponse à l'appui (fond vers l'accent doux, icône enfoncée de 1 px) ; pinceau, tracé et police gardés
+    readonly Presse presse;
+    public float PresseK => presse.K;
+    SolidBrush paintBrush;
+    GraphicsPath shape, badgePath;
+    Font badgeFont;
+    protected override void OnResize(EventArgs e) { base.OnResize(e); shape?.Dispose(); shape = null; }
+    protected override void OnDpiChangedAfterParent(EventArgs e) { base.OnDpiChangedAfterParent(e); shape?.Dispose(); shape = null; badgeFont?.Dispose(); badgeFont = null; }
+    protected override void Dispose(bool disposing) { if (disposing) { paintBrush?.Dispose(); shape?.Dispose(); badgePath?.Dispose(); badgeFont?.Dispose(); } base.Dispose(disposing); }
+
     public IconButton(string glyph, Font font)
     {
+        presse = new Presse(this);
         this.glyph = glyph;
         Font = font;
         Cursor = Cursors.Hand;
@@ -542,9 +553,9 @@ class IconButton : Control
     float hoverK;
     void FadeHover(bool on) { float from = hoverK; Anim.Run(120, k => { hoverK = Anim.Lerp(from, on ? 1 : 0, k); Invalidate(); }, null, Anim.Linear, key: (this, "hov")); }
     protected override void OnMouseEnter(EventArgs e) { hover = true; FadeHover(true); base.OnMouseEnter(e); }
-    protected override void OnMouseLeave(EventArgs e) { hover = down = false; FadeHover(false); base.OnMouseLeave(e); }
-    protected override void OnMouseDown(MouseEventArgs e) { down = true; Invalidate(); base.OnMouseDown(e); }
-    protected override void OnMouseUp(MouseEventArgs e) { down = false; Invalidate(); base.OnMouseUp(e); }
+    protected override void OnMouseLeave(EventArgs e) { hover = down = false; presse.Relache(); FadeHover(false); base.OnMouseLeave(e); }
+    protected override void OnMouseDown(MouseEventArgs e) { down = true; if (e.Button == MouseButtons.Left) presse.Appui(); Invalidate(); base.OnMouseDown(e); }
+    protected override void OnMouseUp(MouseEventArgs e) { down = false; presse.Relache(); Invalidate(); base.OnMouseUp(e); }
     protected override void OnEnabledChanged(EventArgs e) { Invalidate(); base.OnEnabledChanged(e); }
     // Windows signale aussi les clics droit / du milieu comme un « clic » : seul le clic gauche actionne le bouton
     protected override void OnClick(EventArgs e) { if (e is MouseEventArgs m && m.Button != MouseButtons.Left) return; base.OnClick(e); }
@@ -555,26 +566,28 @@ class IconButton : Control
         g.SmoothingMode = SmoothingMode.AntiAlias;
         g.Clear(BackColor);
         // Chronographe : carré arrondi (rayon 8) au lieu d'un cercle, icône grise au repos, claire au survol
-        float hk = Enabled ? (down || open ? 1 : hoverK) : 0;
+        float pk = Enabled ? presse.K : 0;
+        float hk = Enabled ? Math.Max(down || open ? 1 : hoverK, pk) : 0;
+        var b = paintBrush ??= new SolidBrush(Theme.Hover);
         if (hk > 0.01f)
         {
-            var fill = down || open ? G.Mix(Theme.Hover, Theme.Text, .08f) : Theme.Hover;
-            using var b = new SolidBrush(G.Mix(BackColor, fill, hk));
-            using var rp = G.Round(new RectangleF(.5f, .5f, Width - 1.5f, Height - 1.5f), LogicalToDeviceUnits(8));
-            g.FillPath(b, rp);
+            // Zaki L2 · R1 : à l'appui, le fond passe du survol à l'accent doux (80 ms), retour en 140 ms
+            var fill = open && pk <= 0 ? G.Mix(Theme.Hover, Theme.Text, .08f) : presse.Fond(Theme.Hover, Theme.AccentSoft);
+            b.Color = G.Mix(BackColor, fill, hk);
+            g.FillPath(b, shape ??= G.Round(new RectangleF(.5f, .5f, Width - 1.5f, Height - 1.5f), LogicalToDeviceUnits(8)));
         }
         var col = !Enabled || Dim ? G.Mix(BackColor, Theme.Sub, .45f) : Highlight ? Theme.Accent : G.Mix(Theme.Sub, Theme.Text, Math.Max(hk, open ? 1 : 0));
         var gr = ClientRectangle;
-        if (down) gr.Offset(0, 1); // l'icône s'enfonce d'un pixel quand on appuie
+        gr.Offset(0, presse.Decalage); // l'icône s'enfonce d'un pixel à l'appui (pas avec « réduire les animations »)
         TextRenderer.DrawText(g, glyph, Font, gr, col, G.Center);
         if (!string.IsNullOrEmpty(badge))
         {
-            using var f = Polices.Mono(7.5f);
+            var f = badgeFont ??= Polices.Mono(7.5f);
             var sz = TextRenderer.MeasureText(badge, f, Size.Empty, TextFormatFlags.NoPadding);
             int h = Math.Max(sz.Height, LogicalToDeviceUnits(14)), w = Math.Max(h, sz.Width + LogicalToDeviceUnits(6));
             var r = new RectangleF(Width - w, 0, w, h);
-            using var p = G.Round(r, h / 2f);
-            using (var b = new SolidBrush(Theme.Accent)) g.FillPath(b, p);
+            var p = G.Round(badgePath ??= new GraphicsPath(), r, h / 2f);
+            b.Color = Theme.Accent; g.FillPath(b, p);
             var fg = Theme.Accent.GetBrightness() > .6f ? Color.FromArgb(10, 10, 12) : Color.White;
             TextRenderer.DrawText(g, badge, f, Rectangle.Round(r), fg, G.Center);
         }
@@ -597,6 +610,8 @@ class PillButton : Control
     // Perf P3 : trait des 15 dernières minutes avant la prière (−1 = aucun, sinon part faite de 0 à 1) et remplissage
     // du recueil (0 = vide, 1 = pleine, versé de haut en bas). Forme arrondie et pinceaux gardés : rien n'est créé à chaque image.
     public float Progress = -1, Pour, PourAlpha = 1; // PourAlpha : fondu de la pastille quand Windows réduit les animations
+    public bool PourGauche; public float Ecrit = 1; // Zaki L3 · M2 : remplissage de gauche à droite, texte qui s'écrit (Features/FocusFin.cs)
+    Rectangle PourRect(float p) => PourGauche ? new Rectangle(0, 0, (int)Math.Ceiling(Width * p), Height) : new Rectangle(0, 0, Width, (int)Math.Ceiling(Height * p));
     GraphicsPath shape;
     SolidBrush paintBrush;
     Pen edgePen;
@@ -631,8 +646,13 @@ class PillButton : Control
     public IReadOnlyList<string> WidthSamples { set { widthSamples = value; minWidth = -1; } }
     int MinWidth => minWidth >= 0 ? minWidth : minWidth = widthSamples == null || widthSamples.Count == 0 ? 0 : widthSamples.Max(s => MonoDigits ? PartsWidth(s) + LogicalToDeviceUnits(10) : TextRenderer.MeasureText(s, Font).Width);
 
+    // Zaki L2 · R1 : réponse à l'appui (fond, texte enfoncé de 1 px)
+    readonly Presse presse;
+    public float PresseK => presse.K;
+
     public PillButton(string text, Font font)
     {
+        presse = new Presse(this);
         Text = text;
         Font = font;
         Cursor = Cursors.Hand;
@@ -644,7 +664,9 @@ class PillButton : Control
 
     public int PreferredWidth => Math.Max(MinWidth, MonoDigits ? PartsWidth() + LogicalToDeviceUnits(10) : TextRenderer.MeasureText(Text, Font).Width) + LogicalToDeviceUnits(28);
     protected override void OnMouseEnter(EventArgs e) { hover = true; Invalidate(); base.OnMouseEnter(e); }
-    protected override void OnMouseLeave(EventArgs e) { hover = false; Invalidate(); base.OnMouseLeave(e); }
+    protected override void OnMouseLeave(EventArgs e) { hover = false; presse.Relache(); Invalidate(); base.OnMouseLeave(e); }
+    protected override void OnMouseDown(MouseEventArgs e) { if (e.Button == MouseButtons.Left) presse.Appui(); base.OnMouseDown(e); }
+    protected override void OnMouseUp(MouseEventArgs e) { presse.Relache(); base.OnMouseUp(e); }
     protected override void OnClick(EventArgs e) { if (e is MouseEventArgs m && m.Button != MouseButtons.Left) return; base.OnClick(e); }
 
     protected override void OnPaint(PaintEventArgs e)
@@ -655,14 +677,15 @@ class PillButton : Control
         var p = Shape;
         var b = paintBrush ??= new SolidBrush(Theme.Accent);
         var accent = hover ? G.Mix(Theme.Accent, Theme.Text, .15f) : Theme.Accent;
-        b.Color = Subtle ? (hover ? Theme.Hover : Theme.Field) : accent;
+        // Zaki L2 · R1 : pastille discrète → accent doux ; pastille d'accent → accent assombri (comme l'appui de BoutonTheme)
+        b.Color = Subtle ? presse.Fond(hover ? Theme.Hover : Theme.Field, Theme.AccentSoft) : presse.Fond(accent, G.Mix(Theme.Accent, Theme.Text, .25f));
         g.FillPath(b, p);
         if (Subtle) { var pen = edgePen ??= new Pen(Theme.FieldBorder); pen.Color = Theme.FieldBorder; g.DrawPath(pen, p); }
         if (Subtle && Pour > 0)
         {
             // Perf P3 · recueil : l'accent se verse de haut en bas dans la forme gardée
             b.Color = Color.FromArgb((int)(255 * Math.Clamp(PourAlpha, 0, 1)), accent);
-            g.SetClip(new Rectangle(0, 0, Width, (int)Math.Ceiling(Height * Math.Min(1, Pour))));
+            g.SetClip(PourRect(Math.Min(1, Pour))); // Zaki L3 : de haut en bas, ou de gauche à droite (fin de Bulle Focus)
             g.FillPath(b, p);
             g.ResetClip();
         }
@@ -680,10 +703,10 @@ class PillButton : Control
         {
             // Jury J1 · la pastille se remplit ou se vide : le texte est dessiné deux fois, sombre (OnAccent) dans la partie rose,
             // encre / gris ailleurs (découpe au pixel, aucune allocation : rectangles en valeur, clip GDI+ gardé par TextRenderer)
-            int ph = (int)Math.Ceiling(Height * Pour);
-            g.SetClip(new Rectangle(0, 0, Width, ph));
+            var pr = PourRect(Pour); // Zaki L3 : même découpe dans les deux sens
+            g.SetClip(pr);
             DrawLabel(g, true);
-            g.SetClip(new Rectangle(0, ph, Width, Height - ph));
+            g.SetClip(PourGauche ? new Rectangle(pr.Right, 0, Width - pr.Right, Height) : new Rectangle(0, pr.Bottom, Width, Height - pr.Bottom));
             DrawLabel(g, false);
             g.ResetClip();
         }
@@ -693,6 +716,7 @@ class PillButton : Control
     void DrawLabel(Graphics g, bool onAccent)
     {
         var fg = onAccent ? Theme.OnAccent : Theme.Text; // texte posé sur l'accent : sombre sur le rose et la sauge (contraste 6:1)
+        if (Ecrit < 1) { int tw = MonoDigits ? PartsWidth() : TextRenderer.MeasureText(Text, Font).Width; g.SetClip(new Rectangle((Width - tw) / 2, 0, (int)(tw * Math.Max(0, Ecrit)), Height), CombineMode.Intersect); } // Zaki L3 · M2 : le texte s'écrit
         if (MonoDigits)
         {
             // lettres en Figtree (gris discret), chiffres en Mono (encre) : on lit l'heure d'un coup d'œil
@@ -702,11 +726,11 @@ class PillButton : Control
                 var f = isMono ? Mono : Font;
                 int w = TextRenderer.MeasureText(t, f, Size.Empty, PartFlags).Width;
                 var col = isMono || onAccent ? fg : Theme.Sub;
-                TextRenderer.DrawText(g, t, f, new Rectangle(x, 0, w + 2, Height), col, PartFlags | TextFormatFlags.PreserveGraphicsClipping);
+                TextRenderer.DrawText(g, t, f, new Rectangle(x, presse.Decalage, w + 2, Height), col, PartFlags | TextFormatFlags.PreserveGraphicsClipping);
                 x += w;
             }
         }
-        else TextRenderer.DrawText(g, Text, Font, ClientRectangle, fg, G.Center | TextFormatFlags.PreserveGraphicsClipping);
+        else TextRenderer.DrawText(g, Text, Font, new Rectangle(0, presse.Decalage, Width, Height), fg, G.Center | TextFormatFlags.PreserveGraphicsClipping); // Zaki L2 : enfoncé de 1 px à l'appui
     }
 }
 
@@ -800,7 +824,7 @@ static class Fade
         m.Opening += (_, _) => m.Opacity = 0;
         m.Opened += (_, _) =>
         {
-            Run(() => m.IsDisposed || !m.Visible, v => m.Opacity = v, ms);
+            Apparition.MenuOuvert(m); // Zaki L3 · C7 : le menu naît de son bouton (Features/Apparition.cs)
             // Un clic dans la page (moteur web à part) n'est jamais signalé au menu : on regarde le vrai bouton de la souris,
             // seulement tant que le menu est ouvert.
             Stop();
@@ -821,7 +845,7 @@ static class Fade
             };
             watch.Start();
         };
-        m.Closed += (_, _) => Stop();
+        m.Closed += (_, _) => { Stop(); Apparition.MenuFerme(m); }; // Zaki L3 · C7 : fermeture en 120 ms, opacité seule
     }
 }
 
@@ -915,35 +939,42 @@ static class AdjustDialog
 {
     public static Dictionary<string, int> Show(IWin32Window owner, Theme t, Dictionary<string, int> current)
     {
+        using var f = Create(t, current, out var boxes);
+        if (f.ShowDialog(owner) != DialogResult.OK) return null;
+        return boxes.ToDictionary(kv => kv.Key, kv => kv.Value.Value);
+    }
+
+    /// Zaki L3 : la fenêtre seule (test hors écran « saisie » : capture en sombre et en clair).
+    public static Form Create(Theme t, Dictionary<string, int> current, out Dictionary<string, PasMinutes> boxes)
+    {
         var keys = new[] { ("Fajr", "Fajr"), ("Dhuhr", "Dhuhr"), ("Asr", "Asr"), ("Maghrib", "Maghrib"), ("Isha", "Isha") };
-        using var f = new Form
+        var f = new Form
         {
             Text = "Ajuster les horaires de prière", FormBorderStyle = FormBorderStyle.FixedDialog, MaximizeBox = false, MinimizeBox = false,
             StartPosition = FormStartPosition.CenterParent, ShowInTaskbar = false, BackColor = t.Bar, ForeColor = t.Text,
             Font = Polices.Ui(9.5f), AutoScaleMode = AutoScaleMode.Dpi, ClientSize = new Size(360, 330)
         };
         f.Controls.Add(new Label { Text = "Décale chaque prière de quelques minutes\n(ex. pour coller aux horaires de ta mosquée) :", Left = 16, Top = 12, Width = 330, Height = 42 });
-        var boxes = new Dictionary<string, NumericUpDown>();
+        var bx = boxes = new Dictionary<string, PasMinutes>();
         int y = 62;
         foreach (var (k, label) in keys)
         {
-            f.Controls.Add(new Label { Text = label, Left = 24, Top = y + 4, Width = 120 });
-            var n = new NumericUpDown { Left = 160, Top = y, Width = 80, Minimum = -120, Maximum = 120, Value = current.TryGetValue(k, out var v) ? v : 0, BackColor = t.Field, ForeColor = t.Text };
+            f.Controls.Add(new Label { Text = label, Left = 24, Top = y + 4, Width = 108 }); // Zaki L3 : s'arrête avant le champ
+            var n = new PasMinutes(t, current.TryGetValue(k, out var v) ? v : 0) { Left = 138, Top = y - 5, Width = 104, Height = 32, TabIndex = f.Controls.Count }; // Zaki L3 : champ du thème (Features/ChampMinutes.cs)
             f.Controls.Add(n);
             f.Controls.Add(new Label { Text = "min", Left = 248, Top = y + 4, Width = 40 });
             boxes[k] = n;
             y += 38;
         }
         var reset = new BoutonTheme(t, false) { Text = "Tout remettre à 0", Left = 16, Top = 282, Width = 130, Height = 30 }; // Zaki K2 : boutons du thème (Features/Saisie.cs)
-        reset.Click += (_, _) => { foreach (var b in boxes.Values) b.Value = 0; };
+        reset.Click += (_, _) => { foreach (var b in bx.Values) b.Value = 0; };
         var ok = new BoutonTheme(t, true) { Text = "Valider", DialogResult = DialogResult.OK, Left = 168, Top = 282, Width = 84, Height = 30 }; // Zaki K2
         var cancel = new BoutonTheme(t, false) { Text = "Annuler", DialogResult = DialogResult.Cancel, Left = 260, Top = 282, Width = 84, Height = 30 }; // Zaki K2
         f.Controls.AddRange(new Control[] { reset, ok, cancel });
         f.AcceptButton = ok; f.CancelButton = cancel;
         Saisie.Habiller(f, t); // Zaki K2 : barre de titre aux couleurs du thème
         Fade.In(f);
-        if (f.ShowDialog(owner) != DialogResult.OK) return null;
-        return boxes.ToDictionary(kv => kv.Key, kv => (int)kv.Value.Value);
+        return f;
     }
 }
 
@@ -969,9 +1000,10 @@ static class Prompt
         var ok = new BoutonTheme(t, true) { Text = okText, DialogResult = DialogResult.OK, Left = 268, Top = 104, Width = 84, Height = 30 }; // Zaki K2 : boutons du thème (Features/Saisie.cs)
         var cancel = new BoutonTheme(t, false) { Text = "Annuler", DialogResult = DialogResult.Cancel, Left = 360, Top = 104, Width = 84, Height = 30 }; // Zaki K2
         f.Controls.AddRange(new Control[] { lbl, box, ok, cancel });
+        var cadre = Saisie.Cadre(f, box, t); // L1 : filet du thème de 1 px (accent au focus) à la place de la bordure blanche (Features/Saisie.cs)
         f.AcceptButton = ok;
         f.CancelButton = cancel;
-        f.Layout += (_, _) => PetitsSoucis.FitPrompt(f, lbl, box, ok, cancel); // explication sur plusieurs lignes : rien de coupé
+        f.Layout += (_, _) => PetitsSoucis.FitPrompt(f, lbl, cadre, ok, cancel); // explication sur plusieurs lignes : rien de coupé
         Saisie.Habiller(f, t); // Zaki K2 : barre de titre aux couleurs du thème
         Fade.In(f);
         return f;
@@ -1024,7 +1056,7 @@ partial class TabStrip : Control
         get => selected;
         set
         {
-            if (value != selected && selected >= 0 && IsHandleCreated) StartNeedle(); // l'aiguille glisse de l'ancien onglet au nouveau
+            if (value != selected && selected >= 0 && IsHandleCreated && !NaissanceAffichee(value)) StartNeedle(); // l'aiguille glisse de l'ancien onglet au nouveau (Zaki L2 : sauf s'il naît, elle naît avec lui)
             selected = value; EnsureVisible(value);
         }
     }
@@ -1054,7 +1086,7 @@ partial class TabStrip : Control
     public float ScrollOffset => scrollX;
     public int MinTabWidth => MinTabW;
     public int CurrentTabWidth => (int)CurWidth();
-    public bool Animating => anim.Enabled;
+    // Zaki L2 : Animating (ressorts en mouvement) est dans Features/OngletsMatiere.cs
     /// L'onglet i est-il entièrement visible (pas coupé par un bord ni caché sous une flèche) ?
     public bool IsFullyVisible(int i)
     {
@@ -1070,17 +1102,14 @@ partial class TabStrip : Control
     int hover = -1;
     bool hoverClose, hoverPlus, hoverAudio, hoverList, hoverLeft, hoverRight;
     // Animation : la largeur des onglets glisse vers sa cible, le trou d'un onglet fermé se referme, la barre défile en douceur.
-    // Le minuteur ne tourne que pendant un mouvement.
-    readonly System.Windows.Forms.Timer anim = new() { Interval = 15 };
-    float curW, gapW;
-    int gapIndex = -1;
+    // Zaki L2 : des ressorts au temps réel sur l'horloge d'Anim, qui ne tourne que pendant un mouvement (Features/OngletsMatiere.cs).
+    float curW;
     float scrollX, scrollTarget;
 
     public TabStrip(List<BrowserTab> tabs, Font icons)
     {
         Tabs = tabs;
         this.icons = icons;
-        anim.Tick += (_, _) => AnimStep();
         SetStyle(ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer |
                  ControlStyles.UserPaint | ControlStyles.ResizeRedraw, true);
         SetStyle(ControlStyles.Selectable, false);
@@ -1117,7 +1146,7 @@ partial class TabStrip : Control
 
     float CurWidth()
     {
-        if (!anim.Enabled || curW <= 0) curW = TabWidth();
+        if (!Animating || curW <= 0) curW = TabWidth();
         return curW;
     }
     /// Bord gauche de l'onglet i (pour i = Tabs.Count : fin des onglets), défilement compris.
@@ -1126,14 +1155,14 @@ partial class TabStrip : Control
         int p = PinnedCount();
         float x = ViewLeft - scrollX, w = CurWidth();
         for (int k = p; k < i && k < Tabs.Count; k++) x += w * Tabs[k].Grow;
-        if (gapIndex >= 0 && i >= gapIndex) x += gapW;
+        x += FantomesAvant(i); // Zaki L2 : pastilles qui se replient (C3)
         return x;
     }
     Rectangle TabRect(int i)
     {
         int p = PinnedCount();
         if (i < p) return new Rectangle(Sc(8) + i * PinW, Sc(6), PinW, Height - Sc(6));
-        return new Rectangle((int)TabLeft(i), Sc(6), (int)(CurWidth() * Tabs[i].Grow), Height - Sc(6));
+        return new Rectangle((int)(TabLeft(i) + DecalDe(i)), Sc(6), (int)(CurWidth() * Tabs[i].Grow), Height - Sc(6)); // Zaki L2 : décalage (C5)
     }
 
     // ---------- Défilement ----------
@@ -1145,7 +1174,7 @@ partial class TabStrip : Control
     {
         scrollTarget += dx;
         ClampTarget();
-        if (scrollTarget != scrollX) anim.Start();
+        if (scrollTarget != scrollX) Reveiller(); // Zaki L2
     }
 
     /// Amène l'onglet i dans la zone visible (sans le laisser sous une flèche).
@@ -1161,7 +1190,7 @@ partial class TabStrip : Control
         else if (cx + w + m > scrollTarget + ViewW) scrollTarget = cx + w + m - ViewW;
         ClampTarget();
         if (instant || !SystemInformation.UIEffectsEnabled) { scrollX = scrollTarget; Invalidate(); }
-        else if (scrollTarget != scrollX) anim.Start();
+        else if (scrollTarget != scrollX) Reveiller(); // Zaki L2
     }
 
     protected override void OnResize(EventArgs e)
@@ -1171,6 +1200,7 @@ partial class TabStrip : Control
         ClampTarget();
         EnsureVisible(selected, instant: true);
         scrollX = scrollTarget;
+        largeurPeinte = -1; // Zaki L2 : la largeur vue avant ne vaut plus
     }
 
     protected override void OnMouseWheel(MouseEventArgs e)
@@ -1181,44 +1211,8 @@ partial class TabStrip : Control
         ScrollBy(-e.Delta / 120f * Sc(110));
     }
 
-    /// Un onglet vient d'être ajouté : il s'ouvre en glissant.
-    public void AnimateOpen(BrowserTab t)
-    {
-        EndCloseFreeze();
-        t.Grow = 0;
-        CurWidth();
-        anim.Start();
-    }
-    /// À appeler juste avant de retirer l'onglet i : les suivants glissent à sa place.
-    public void AnimateClose(int i)
-    {
-        if (i < PinnedCount() || i >= Tabs.Count) return;
-        gapW = TabRect(i).Width;
-        gapIndex = i;
-        anim.Start();
-    }
-    void AnimStep()
-    {
-        float target = TabWidth();
-        curW += (target - curW) * .35f;
-        if (Math.Abs(target - curW) < .5f) curW = target;
-        bool busy = curW != target;
-        foreach (var t in Tabs)
-            if (t.Grow < 1) { t.Grow = Math.Min(1, t.Grow + .16f); busy = true; }
-        if (gapW > 0)
-        {
-            gapW *= .65f;
-            if (gapW < .5f) { gapW = 0; gapIndex = -1; } else busy = true;
-        }
-        ClampTarget();
-        if (scrollX != scrollTarget)
-        {
-            scrollX += (scrollTarget - scrollX) * .3f;
-            if (Math.Abs(scrollTarget - scrollX) < .5f) scrollX = scrollTarget; else busy = true;
-        }
-        if (!busy) anim.Stop();
-        Invalidate();
-    }
+    // Zaki L2 : AnimateOpen (C1, C2), AnimateClose (C3, C6) et le pas du moteur (ressorts au temps réel au lieu de 35 % / 16 %
+    // par tic) sont dans Features/OngletsMatiere.cs
 
     bool HasClose(int i) => !Tabs[i].Pinned && (i == Selected || i == hover);
     Rectangle CloseRect(Rectangle r) { int s = Sc(20); return new Rectangle(r.Right - s - Sc(8), r.Top + (r.Height - s) / 2, s, s); }
@@ -1258,18 +1252,21 @@ partial class TabStrip : Control
         g.Clear(Theme.Deep);
         g.SmoothingMode = SmoothingMode.AntiAlias;
         int isz = Sc(16);
-        if (scrollTarget > MaxScroll() + .5f) { ClampTarget(); anim.Start(); } // onglets fermés ou épinglés : la barre revient en place
+        if (scrollTarget > MaxScroll() + .5f) { ClampTarget(); Reveiller(); } // onglets fermés ou épinglés : la barre revient en place
         int pc = PinnedCount();
         var view = new Rectangle(ViewLeft, 0, ViewW, Height);
         const TextFormatFlags cf = G.Center | TextFormatFlags.PreserveGraphicsClipping; // le texte respecte la zone qui défile
-        using (var bl = new Pen(Theme.Hairline)) g.DrawLine(bl, 0, Height - 1, Width, Height - 1); // bord de la bande ; la porte le coupe
-        DrawDoor(g, view);
+        g.DrawLine(J1Pen(Theme.Hairline), 0, Height - 1, Width, Height - 1); // bord de la bande ; la porte le coupe
+        int tenu = IndexDessus(); // Zaki L2 : onglet glissé au pixel (C5), dessiné devant ses voisins jusqu'à ce qu'il soit posé
+        largeurPeinte = CurWidth(); // Zaki L2 : départ du prochain mouvement
+        if (tenu < 0 || tenu != Selected) DrawDoor(g, view);
 
-        for (int i = 0; i < Tabs.Count; i++)
+        // Zaki L2 : le corps de la boucle devient une fonction locale, pour dessiner l'onglet tenu (C5) par-dessus ses voisins
+        void Onglet(int i)
         {
             var r = TabRect(i);
             var t = Tabs[i];
-            if (i >= pc && (r.Right < view.Left || r.Left > view.Right)) continue; // hors de la zone visible : rien à dessiner
+            if (i >= pc && (r.Right < view.Left || r.Left > view.Right)) return; // hors de la zone visible : rien à dessiner
             bool sel = i == Selected, hov = i == hover;
             g.ResetClip();
             if (i >= pc)
@@ -1280,26 +1277,23 @@ partial class TabStrip : Control
             }
 
             var pill = PillOf(r);
+            DessinerNaissance(g, i, r, sel); // Zaki L2 : C2, la pastille d'un onglet de fond qui naît
             if (hov && !sel)
             {
                 // survol d'un onglet de la bande : pastille discrète (l'onglet actif, lui, est la porte dessinée plus haut)
                 var fill = G.Mix(Theme.Deep, Theme.Bar, .55f);
                 if (t.Private) fill = G.Mix(fill, Theme.AccentSoft, .5f);
-                using var b = new SolidBrush(G.Mix(Theme.Deep, fill, hoverK));
-                using var pp = G.Round(pill, Sc(8));
-                g.FillPath(b, pp);
+                g.FillPath(J1Brush(G.Mix(Theme.Deep, fill, hoverK)), Rond(pill, Sc(8))); // Zaki L2 : pinceau et tracé gardés
             }
             else if (i + 1 < Tabs.Count && i + 1 != Selected && i + 1 != hover && !(t.Pinned && !Tabs[i + 1].Pinned))
             {
-                using var pen = new Pen(Theme.Hairline);
                 int cy0 = r.Top + r.Height / 2;
-                g.DrawLine(pen, r.Right, cy0 - Sc(7), r.Right, cy0 + Sc(7));
+                g.DrawLine(J1Pen(Theme.Hairline), r.Right, cy0 - Sc(7), r.Right, cy0 + Sc(7));
             }
             if (t.Pinned && i + 1 < Tabs.Count && !Tabs[i + 1].Pinned)
             {
-                using var pen = new Pen(Theme.Hairline); // fin des épinglés
-                int cy0 = r.Top + r.Height / 2;
-                g.DrawLine(pen, r.Right, cy0 - Sc(7), r.Right, cy0 + Sc(7));
+                int cy0 = r.Top + r.Height / 2; // fin des épinglés
+                g.DrawLine(J1Pen(Theme.Hairline), r.Right, cy0 - Sc(7), r.Right, cy0 + Sc(7));
             }
 
             int x = t.Pinned ? r.X + (r.Width - isz) / 2 : r.X + Sc(12), cy = r.Top + r.Height / 2;
@@ -1308,13 +1302,11 @@ partial class TabStrip : Control
             {
                 // petit cadran : un cercle de filet et une aiguille d'accent qui fait le tour
                 var dial = Rectangle.Inflate(ir, -1, -1);
-                using (var dp = new Pen(RecueilGlyphe(G.Mix(Theme.Deep, Theme.Sub, .5f), sel))) g.DrawEllipse(dp, dial);
+                g.DrawEllipse(J1Pen(RecueilGlyphe(G.Mix(Theme.Deep, Theme.Sub, .5f), sel)), dial); // Zaki L2 : crayons et pinceau gardés
                 float cxd = dial.X + dial.Width / 2f, cyd = dial.Y + dial.Height / 2f, len = dial.Width / 2f - Sc(1);
                 double ang = (SpinAngle - 90) * Math.PI / 180;
-                using var np = new Pen(RecueilGlyphe(Theme.Accent, sel), Math.Max(1.5f, Sc(2) * .75f)) { StartCap = LineCap.Round, EndCap = LineCap.Round };
-                g.DrawLine(np, cxd, cyd, cxd + (float)Math.Cos(ang) * len, cyd + (float)Math.Sin(ang) * len);
-                using var cb = new SolidBrush(RecueilGlyphe(Theme.Accent, sel));
-                g.FillEllipse(cb, cxd - Sc(1), cyd - Sc(1), Sc(2), Sc(2));
+                g.DrawLine(PenAiguille(RecueilGlyphe(Theme.Accent, sel), Math.Max(1.5f, Sc(2) * .75f)), cxd, cyd, cxd + (float)Math.Cos(ang) * len, cyd + (float)Math.Sin(ang) * len);
+                g.FillEllipse(J1Brush(RecueilGlyphe(Theme.Accent, sel)), cxd - Sc(1), cyd - Sc(1), Sc(2), Sc(2));
             }
             else if (t.Private) TextRenderer.DrawText(g, Glyphs.Private, icons, ir, RecueilGlyphe(Theme.Text, sel), cf); // Jury J1 : toutes les icônes à 50 % pendant le recueil
             else if (t.IsHome) TextRenderer.DrawText(g, Glyphs.Home, icons, ir, RecueilGlyphe(Theme.Sub, sel), cf);
@@ -1324,18 +1316,16 @@ partial class TabStrip : Control
             if (t.Lazy && !sel)
             {
                 // onglet restauré pas encore chargé : petit point discret
-                using var db = new SolidBrush(Theme.Sub);
-                g.FillEllipse(db, ir.Right - Sc(3), ir.Bottom - Sc(3), Sc(5), Sc(5));
+                g.FillEllipse(J1Brush(Theme.Sub), ir.Right - Sc(3), ir.Bottom - Sc(3), Sc(5), Sc(5));
             }
 
             if (t.Pinned)
             {
                 if (HasAudio(t))
                 {
-                    using var db = new SolidBrush(t.Muted ? Theme.Sub : Theme.Accent);
-                    g.FillEllipse(db, ir.Right - Sc(2), ir.Top - Sc(3), Sc(6), Sc(6));
+                    g.FillEllipse(J1Brush(t.Muted ? Theme.Sub : Theme.Accent), ir.Right - Sc(2), ir.Top - Sc(3), Sc(6), Sc(6));
                 }
-                continue;
+                return;
             }
 
             var cr = CloseRect(r);
@@ -1344,41 +1334,48 @@ partial class TabStrip : Control
             if (audio)
             {
                 var ar = AudioRect(i, r);
-                if (hov && hoverAudio) { using var hb = new SolidBrush(Theme.Hover); using var hp = G.Round(ar, Sc(6)); g.FillPath(hb, hp); }
+                if (hov && hoverAudio) g.FillPath(J1Brush(Theme.Hover), Rond(ar, Sc(6)));
                 DrawAudio(g, ar, t.Muted);
                 textRight = ar.Left - Sc(4);
             }
             int tx = ir.Right + Sc(8);
             var textRect = new Rectangle(tx, r.Top, Math.Max(0, textRight - tx), r.Height);
-            TextRenderer.DrawText(g, t.Title, sel ? SemiFont : Font, textRect, RecueilTexte(sel || hov ? Theme.Text : Theme.Sub), // Perf P3 : Sub pendant le recueil ; onglet libéré : marqué par son point, titre lisible
+            if (TitreK(t) > 0) TextRenderer.DrawText(g, t.Title, sel ? SemiFont : Font, textRect, TitreCouleur(i, RecueilTexte(sel || hov ? Theme.Text : Theme.Sub), sel), // Zaki L2 : fondu de naissance (C1) · Perf P3 : Sub pendant le recueil ; onglet libéré : marqué par son point, titre lisible
                 TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix |
                 TextFormatFlags.SingleLine | TextFormatFlags.NoPadding | TextFormatFlags.PreserveGraphicsClipping);
 
             if (sel || hov)
             {
-                if (hov && hoverClose) { using var hb = new SolidBrush(Theme.Hover); using var hp = G.Round(cr, Sc(6)); g.FillPath(hb, hp); }
+                // Zaki L2 · R2 : à l'appui, le fond de la croix se remplit d'accent doux (80 ms) et la croix s'enfonce de 1 px
+                bool presse = croixTab == t && CroixK > 0;
+                if (hov && hoverClose || presse) g.FillPath(J1Brush(presse ? CroixPresse.Fond(Theme.Hover, Theme.AccentSoft) : Theme.Hover), Rond(cr, Sc(6)));
+                if (presse) cr.Offset(0, CroixPresse.Decalage);
                 TextRenderer.DrawText(g, Glyphs.Close, icons, cr, RecueilTexte(Theme.Text), cf); // Jury J1 : la croix s'atténue avec la tête
             }
         }
+        for (int i = 0; i < Tabs.Count; i++) if (i != tenu) Onglet(i);
+        g.ResetClip();
+        DessinerFantomes(g, view); // Zaki L2 : C3 et C6
+        if (tenu >= 0) { if (tenu == Selected) DrawDoor(g, view); Onglet(tenu); } // Zaki L2 : C5, l'onglet tenu passe devant
 
         g.ResetClip();
         DrawNeedle(g, view, pc);
+        DessinerFilets(g, view); // Zaki L2 : C4, le filet qui court sous l'onglet retrouvé
         PaintExtra?.Invoke(g); // repères dessinés par la fenêtre (vue partagée)
         // Bords qui débordent : fondu discret + petite flèche
         if (LeftArrowShown) DrawArrow(g, LeftArrow(), true, hoverLeft);
         if (RightArrowShown) DrawArrow(g, RightArrow(), false, hoverRight);
 
         var pr = PlusRect();
-        if (hoverPlus) { using var hb = new SolidBrush(Theme.Hover); using var hp = G.Round(pr, Sc(8)); g.FillPath(hb, hp); }
+        if (hoverPlus) g.FillPath(J1Brush(Theme.Hover), Rond(pr, Sc(8))); // Zaki L2 : rien de créé à chaque image
         TextRenderer.DrawText(g, Glyphs.Add, icons, pr, hoverPlus ? Theme.Text : Theme.Sub, G.Center);
         var lr = ListRect();
-        if (hoverList) { using var hb = new SolidBrush(Theme.Hover); using var hp = G.Round(lr, Sc(8)); g.FillPath(hb, hp); }
+        if (hoverList) g.FillPath(J1Brush(Theme.Hover), Rond(lr, Sc(8)));
         var lc = hoverList ? Theme.Text : Theme.Sub;
         if (Tabs.Count >= 2)
         {
             // puce à filet : le nombre ne flotte plus à côté du +
-            using (var lp = G.Round(new RectangleF(lr.X + .5f, lr.Y + Sc(3) + .5f, lr.Width - 1, lr.Height - Sc(6) - 1), Sc(6)))
-            using (var lpen = new Pen(Theme.Hairline)) g.DrawPath(lpen, lp);
+            g.DrawPath(J1Pen(Theme.Hairline), Rond(new RectangleF(lr.X + .5f, lr.Y + Sc(3) + .5f, lr.Width - 1, lr.Height - Sc(6) - 1), Sc(6)));
             // « 12 ⌄ » : le nombre d'onglets ouverts, en chiffres Mono, puis le chevron
             var num = Tabs.Count > 99 ? "99+" : Tabs.Count.ToString();
             var nr = new Rectangle(lr.X + Sc(4), lr.Y, lr.Width - Sc(20), lr.Height);
@@ -1401,7 +1398,7 @@ partial class TabStrip : Control
         if (selected < 0 || selected >= Tabs.Count) return (-1, 0);
         var tr = TabRect(selected);
         float dw = tr.Width - Sc(4);
-        float w = Tabs[selected].Pinned ? Sc(16) : Math.Max(Sc(12), dw - Sc(28));
+        float w = Tabs[selected].Pinned ? Sc(16) : Math.Max(Sc(12) * Tabs[selected].Grow, dw - Sc(28)); // Zaki L2 : l'aiguille grandit avec l'onglet qui naît
         return (tr.X + Sc(2) + (dw - w) / 2, w);
     }
 
@@ -1453,7 +1450,7 @@ partial class TabStrip : Control
         fillPath.CloseFigure();
         var fill = t.Private ? G.Mix(Theme.Bar, Theme.AccentSoft, .6f) : Theme.Bar;
         g.FillPath(J1Brush(fill), fillPath);
-        g.DrawPath(J1Pen(Theme.Hairline), edge); // filet sur le haut et les côtés, jamais en bas : la porte s'ouvre sur la barre
+        g.DrawPath(J1Pen(BordPorte()), edge); // Zaki L2 : plus clair quand l'onglet est tenu (C5) · filet sur le haut et les côtés, jamais en bas : la porte s'ouvre sur la barre
         g.ResetClip();
     }
 
@@ -1524,23 +1521,19 @@ partial class TabStrip : Control
         if (loading)
         {
             // la page charge : l'aiguille se remplit comme une trotteuse (rail à 30 %, partie faite pleine)
-            using (var tb = new SolidBrush(Color.FromArgb(77, col))) g.FillPath(tb, p);
+            g.FillPath(J1Brush(Color.FromArgb(77, col)), p); // Zaki L2 : pinceau et tracé gardés
             var done = new RectangleF(r.X, r.Y, Math.Max(h, r.Width * t.Progress), h);
-            using var dp = G.Round(done, h / 2f);
-            using var db = new SolidBrush(col);
-            g.FillPath(db, dp);
+            g.FillPath(J1Brush(col), Rond(done, h / 2f));
         }
         else g.FillPath(J1Brush(col), p);
         if (sheenK >= 0)
         {
             // page chargée : un reflet clair parcourt l'aiguille
             float sw = Sc(24), sx = r.X - sw + (r.Width + sw) * sheenK;
-            var old = g.Clip;
             g.SetClip(p, CombineMode.Intersect);
-            using var lg = new LinearGradientBrush(new RectangleF(sx, r.Y, sw, h), Color.FromArgb(0, 255, 255, 255), Color.FromArgb(0, 255, 255, 255), 0f);
-            lg.InterpolationColors = new ColorBlend { Colors = new[] { Color.FromArgb(0, 255, 255, 255), Color.FromArgb(150, 255, 255, 255), Color.FromArgb(0, 255, 255, 255) }, Positions = new[] { 0f, .5f, 1f } };
+            var lg = SheenBrush(sw, h); // Zaki L2 : dégradé gardé, déplacé (avant : un pinceau neuf à chaque image du reflet)
+            lg.ResetTransform(); lg.TranslateTransform(sx, r.Y);
             g.FillRectangle(lg, sx, r.Y, sw, h);
-            g.Clip = old;
         }
         g.ResetClip();
     }
@@ -1551,18 +1544,13 @@ partial class TabStrip : Control
         int bw = Math.Max(2, Sc(2)), gap = Sc(2);
         int[] hs = { Sc(6), Sc(10), Sc(7) };
         int total = bw * 3 + gap * 2, x0 = ar.X + (ar.Width - total) / 2, cy = ar.Y + ar.Height / 2;
-        using var b = new SolidBrush(muted ? Theme.Sub : Theme.Accent);
+        var b = J1Brush(muted ? Theme.Sub : Theme.Accent); // Zaki L2 : pinceau, tracé et crayon gardés
         for (int k = 0; k < 3; k++)
         {
             var br = new RectangleF(x0 + k * (bw + gap), cy - hs[k] / 2f, bw, hs[k]);
-            using var bp = G.Round(br, 1);
-            g.FillPath(b, bp);
+            g.FillPath(b, Rond(br, 1));
         }
-        if (muted)
-        {
-            using var pen = new Pen(Theme.Sub, Math.Max(1, Sc(1)));
-            g.DrawLine(pen, x0 - Sc(2), cy + Sc(6), x0 + total + Sc(2), cy - Sc(6));
-        }
+        if (muted) g.DrawLine(PenLarge(Theme.Sub, Math.Max(1, Sc(1))), x0 - Sc(2), cy + Sc(6), x0 + total + Sc(2), cy - Sc(6));
     }
 
     Font semiFont, monoFont;
@@ -1579,15 +1567,12 @@ partial class TabStrip : Control
     {
         // sous la flèche : fond plein ; puis fondu vers les onglets
         int fade = Sc(28);
-        using (var sb = new SolidBrush(Theme.Deep)) g.FillRectangle(sb, a.Left, 0, a.Width, Height);
+        g.FillRectangle(J1Brush(Theme.Deep), a.Left, 0, a.Width, Height);
         var fr = left ? new Rectangle(a.Right, 0, fade, Height) : new Rectangle(a.Left - fade, 0, fade, Height);
-        var solid = Theme.Deep; var clear = Color.FromArgb(0, Theme.Deep);
-        using (var lg = left ? new LinearGradientBrush(new Point(fr.Left - 1, 0), new Point(fr.Right + 1, 0), solid, clear)
-                             : new LinearGradientBrush(new Point(fr.Left - 1, 0), new Point(fr.Right + 1, 0), clear, solid))
-            g.FillRectangle(lg, fr);
+        g.FillRectangle(ArrowFade(fr, left), fr); // Zaki L2 : dégradé gardé tant que la zone ne change pas
         int s = Sc(22);
         var c = new Rectangle(a.Left + (a.Width - s) / 2, a.Top + (a.Height - s) / 2, s, s);
-        if (hot) { using var hb = new SolidBrush(G.Mix(Theme.Deep, Theme.Bar, .7f)); g.FillEllipse(hb, c); }
+        if (hot) g.FillEllipse(J1Brush(G.Mix(Theme.Deep, Theme.Bar, .7f)), c);
         TextRenderer.DrawText(g, left ? "" : "", icons, c, hot ? Theme.Accent : Theme.Text, G.Center);
     }
 
@@ -1596,7 +1581,7 @@ partial class TabStrip : Control
         base.OnMouseMove(e);
         if (dragIndex >= 0 && (MouseButtons & MouseButtons.Left) != 0 && dragIndex < Tabs.Count)
         {
-            if (!dragging && Math.Abs(e.X - dragStart.X) + Math.Abs(e.Y - dragStart.Y) > LogicalToDeviceUnits(6)) dragging = true;
+            if (!dragging && Math.Abs(e.X - dragStart.X) + Math.Abs(e.Y - dragStart.Y) > LogicalToDeviceUnits(6)) { dragging = true; MatiereSaisir(dragIndex, dragStart.X); } // Zaki L2 : C5
             if (!dragging) return;
             // tiré hors de la barre (vers le haut ou vers la page) : l'onglet part dans sa propre fenêtre
             if (e.Y < -LogicalToDeviceUnits(28) || e.Y > Height + LogicalToDeviceUnits(36))
@@ -1605,6 +1590,7 @@ partial class TabStrip : Control
                 dragIndex = -1; dragging = false;
                 Capture = false;
                 Cursor = Cursors.Default;
+                MatiereAbandon(); // Zaki L2
                 TabTearOff?.Invoke(k, PointToScreen(e.Location));
                 return;
             }
@@ -1617,15 +1603,18 @@ partial class TabStrip : Control
             }
             // glissé de côté : il prend la place de l'onglet survolé (les épinglés restent entre eux)
             int over = -1, pc = PinnedCount();
-            for (int i = 0; i < Tabs.Count; i++)
+            if (tenuTab != null) { MatiereTenir(e.X); over = MatiereCase(e.X); } // Zaki L2 : C5, il suit le pointeur au pixel et change de case par son centre
+            else for (int i = 0; i < Tabs.Count; i++)
             {
                 if (i >= pc && (e.X < ViewLeft || e.X >= ViewRight)) break;
                 var tr = TabRect(i); if (e.X >= tr.Left && e.X < tr.Right) { over = i; break; }
             }
             if (over >= 0 && over != dragIndex && Tabs[over].Pinned == Tabs[dragIndex].Pinned)
             {
+                MatiereAvant(); // Zaki L2
                 TabMove?.Invoke(dragIndex, over);
                 dragIndex = over;
+                MatiereApres(e.X); // Zaki L2 : les voisins glissent en ressort au lieu de sauter
             }
             return;
         }
@@ -1654,6 +1643,7 @@ partial class TabStrip : Control
     {
         base.OnMouseLeave(e);
         hover = -1; hoverClose = hoverPlus = hoverAudio = hoverList = hoverLeft = hoverRight = false;
+        CroixAnnule(); // Zaki L2
         EndCloseFreeze(); // la souris quitte la barre : les onglets reprennent leur largeur, en glissant
         HoverTab?.Invoke(-1);
         Invalidate();
@@ -1684,7 +1674,7 @@ partial class TabStrip : Control
         var r = TabRect(h);
         dragIndex = h; dragStart = e.Location; dragging = false;
         if (Tabs[h].Pinned) TabSelect?.Invoke(h);
-        else if (CloseRect(r).Contains(e.Location)) { FreezeForClose(h); TabClose?.Invoke(h); }
+        else if (CloseRect(r).Contains(e.Location)) { dragIndex = -1; CroixAppui(Tabs[h]); } // Zaki L2 · R2 : la croix répond à l'appui, la fermeture part au relâcher
         else if (HasAudio(Tabs[h]) && AudioRect(h, r).Contains(e.Location)) TabMute?.Invoke(h);
         else TabSelect?.Invoke(h);
     }
@@ -1692,8 +1682,9 @@ partial class TabStrip : Control
     protected override void OnMouseUp(MouseEventArgs e)
     {
         base.OnMouseUp(e);
-        if (dragging) Cursor = Cursors.Default;
+        if (dragging) { Cursor = Cursors.Default; MatiereLacher(); } // Zaki L2 : C5, il rejoint sa case avec la vitesse du geste
         dragIndex = -1; dragging = false;
+        CroixRelache(e); // Zaki L2 · R2
     }
 
     protected override void OnMouseDoubleClick(MouseEventArgs e)
@@ -3049,6 +3040,7 @@ partial class BrowserForm : Form
             }
             try
             {
+                ChargerFermesAuDemarrage(); // L1 : onglets fermés gardés dans la session → Ctrl+Maj+T après relance (Features/Fiabilite.cs)
                 bool restored = RestoreSession();
                 if (Program.StartUrl != null) await NewTab(Program.StartUrl);
                 else if (!restored) await NewTab();
@@ -3223,29 +3215,27 @@ partial class BrowserForm : Form
     {
         if (SmokeReport != null || ShotsDir != null) return;
         sessionTimer?.Stop();
-        if (tabs.Count == 0 && detached.Count == 0)
+        // L1 : dernier onglet fermé : la prochaine fois, LiteBrowser s'ouvre sur l'accueil, pas sur les anciens onglets ; mais la
+        // session n'est plus effacée : elle garde les onglets fermés, que Ctrl+Maj+T rend après la relance
+        try { File.WriteAllText(sessionPath, SessionTexte()); } catch { }
+    }
+
+    /// Texte de la session (session.txt) : onglets ouverts (hors privés) et onglets fermés récents (L1).
+    string SessionTexte()
+    {
+        var keep = tabs.Concat(detached.Select(w => w.Tab)).Where(t => !t.Private).ToList();
+        var list = keep.Select(t =>
         {
-            // dernier onglet fermé : la prochaine fois, LiteBrowser s'ouvre sur l'accueil, pas sur les anciens onglets
-            try { File.Delete(sessionPath); } catch { }
-            return;
-        }
-        try
-        {
-            var keep = tabs.Concat(detached.Select(w => w.Tab)).Where(t => !t.Private).ToList();
-            var list = keep.Select(t =>
-            {
-                var src = t.View.CoreWebView2?.Source ?? t.PendingUrl ?? "";
-                bool Web(string u) => u != null && (u.StartsWith("http://") || u.StartsWith("https://"));
-                // page restée blanche (chargement coupé, erreur) : on garde la dernière vraie page, jamais l'accueil à sa place
-                if (!Web(src) && Web(t.LastUrl ?? t.RetryUrl)) src = t.LastUrl ?? t.RetryUrl;
-                // Nur Live est rouvert tel quel ; les autres pages intégrées (accueil, réglages…) comme page d'accueil
-                var url = !Web(src) ? "" : IsNurLivePage(src) ? NurLive.Url : IsLocalPage(src) ? "" : src;
-                return new SessionTab(url, t.Title, t.Pinned);
-            });
-            int s = Cur != null && !Cur.Private ? Math.Max(0, keep.IndexOf(Cur)) : 0;
-            File.WriteAllText(sessionPath, Session.Serialize(list, Math.Max(0, s)));
-        }
-        catch { }
+            var src = t.View.CoreWebView2?.Source ?? t.PendingUrl ?? "";
+            bool Web(string u) => u != null && (u.StartsWith("http://") || u.StartsWith("https://"));
+            // page restée blanche (chargement coupé, erreur) : on garde la dernière vraie page, jamais l'accueil à sa place
+            if (!Web(src) && Web(t.LastUrl ?? t.RetryUrl)) src = t.LastUrl ?? t.RetryUrl;
+            // Nur Live est rouvert tel quel ; les autres pages intégrées (accueil, réglages…) comme page d'accueil
+            var url = !Web(src) ? "" : IsNurLivePage(src) ? NurLive.Url : IsLocalPage(src) ? "" : src;
+            return new SessionTab(url, t.Title, t.Pinned);
+        });
+        int s = Cur != null && !Cur.Private ? Math.Max(0, keep.IndexOf(Cur)) : 0;
+        return Session.Serialize(list, Math.Max(0, s), closedTabs);
     }
 
     /// Recrée les onglets de la dernière session, sans les charger (sauf celui affiché). false = rien à rouvrir.
@@ -3689,27 +3679,31 @@ partial class BrowserForm : Form
                 core.MemoryUsageTargetLevel = CoreWebView2MemoryUsageTargetLevel.Normal;
                 _ = core.ExecuteScriptAsync("window.__nlUnder = true"); // la page ne peut pas le voir : Nur Live évite d'y arrêter ses lecteurs
             }
-            else
-            {
-                t.View.Visible = false;
-                if (core != null) core.MemoryUsageTargetLevel = CoreWebView2MemoryUsageTargetLevel.Low; // RAM réduite tout de suite
-                if (core != null && t.SuspendTimer == null && tabSleepSec > 0)
-                {
-                    // puis gel complet après le délai choisi dans les réglages
-                    var timer = new System.Windows.Forms.Timer { Interval = tabSleepSec * 1000 };
-                    timer.Tick += async (_, _) =>
-                    {
-                        StopSuspend(t);
-                        t.HasInput = await HasTypedText(core); // un formulaire en cours ne sera jamais libéré
-                        try { await core.TrySuspendAsync(); } catch { /* ex : vidéo ou musique en cours */ }
-                    };
-                    t.SuspendTimer = timer;
-                    timer.Start();
-                }
-                ScheduleDiscard(t);
-            }
+            else if (!DiffererMasquage(t)) MasquerVue(t); // Zaki L2 : l'ancienne vue, déjà couverte, est cachée une image plus tard
         }
         SplitLayout();
+    }
+
+    /// Cache la vue d'un onglet qui n'est plus affiché, réduit sa mémoire et prépare son gel puis sa libération.
+    void MasquerVue(BrowserTab t)
+    {
+        var core = t.View.CoreWebView2;
+        t.View.Visible = false;
+        if (core != null) core.MemoryUsageTargetLevel = CoreWebView2MemoryUsageTargetLevel.Low; // RAM réduite tout de suite
+        if (core != null && t.SuspendTimer == null && tabSleepSec > 0)
+        {
+            // puis gel complet après le délai choisi dans les réglages
+            var timer = new System.Windows.Forms.Timer { Interval = tabSleepSec * 1000 };
+            timer.Tick += async (_, _) =>
+            {
+                StopSuspend(t);
+                t.HasInput = await HasTypedText(core); // un formulaire en cours ne sera jamais libéré
+                try { await core.TrySuspendAsync(); } catch { /* ex : vidéo ou musique en cours */ }
+            };
+            t.SuspendTimer = timer;
+            timer.Start();
+        }
+        ScheduleDiscard(t);
     }
 
     static bool KeepsPlaying(CoreWebView2 core) =>
@@ -4045,6 +4039,7 @@ partial class BrowserForm : Form
         suggestSet.Clear();
         foreach (var f in favorites) AddSuggestion(f.Url);
         closedTabs.Clear();
+        SaveSession(); // L1 : la session ne garde plus les onglets fermés effacés
         RangementClear(); // Zaki B : la liste des onglets rangés part avec l'historique
         var c = MainCore();
         try { if (c != null) await c.Profile.ClearBrowsingDataAsync(); } catch { }
@@ -4296,7 +4291,6 @@ partial class BrowserForm : Form
         font = Polices.Ui(9.5f);
         var m = new ContextMenuStrip { Renderer = r, Font = font, ShowItemToolTips = true };
         Fade.In(m);
-        SlideIn(m); // Features/Tete.cs : arrive en glissant de quelques pixels
         MenuHooks(m); // Features/PetitsSoucis_menus.cs : clavier au menu, bouton allumé
         lastMenu = m;
         return m;
@@ -4698,7 +4692,7 @@ partial class BrowserForm : Form
     {
         tabCardTimer.Stop();
         if (i >= 0 && FloatingBusy) i = -1; // jamais par-dessus un menu, la recherche d'onglets ou Lens
-        if (i < 0 || i >= tabs.Count) { tabCard?.Hide(); tabCardFor = -1; return; }
+        if (i < 0 || i >= tabs.Count) { if (tabCard is { Visible: true }) Apparition.Fermer(tabCard, this); tabCard?.Hide(); tabCardFor = -1; return; } // Zaki L3 · C7
         if (tabCard is { Visible: true }) { ShowTabCard(i); return; } // déjà ouverte : elle suit la souris d'un onglet à l'autre
         tabCardFor = i;
         tabCardTimer.Start();
@@ -4726,12 +4720,9 @@ partial class BrowserForm : Form
         if (!tabCard.Visible)
         {
             tabCard.Location = pt;
-            tabCard.Opacity = 0; tabCard.Show(this); Fade.Start(tabCard, 120);
+            tabCard.Opacity = 0; tabCard.Show(this);
             Dwm.Round(tabCard.Handle);
-            // il descend de 4 px sous l'onglet
-            var end = pt; int dy = S(4);
-            Anim.Run(120, k => { if (!tabCard.IsDisposed && tabCard.Visible) tabCard.Location = new Point(end.X, end.Y - (int)Math.Round(dy * (1 - k))); },
-                () => { if (!tabCard.IsDisposed && tabCard.Visible) tabCard.Location = end; }, Anim.OutCubic, key: (tabCard, "move"));
+            Apparition.Ouvrir(tabCard, strip.RectangleToScreen(r), this, S(8)); // Zaki L3 · C7 : la carte naît de son onglet (Features/Apparition.cs)
         }
         else
         {
@@ -4848,13 +4839,13 @@ partial class BrowserForm : Form
         omni.SetRows(rows, keepSelection);
         var p = addr.PointToScreen(new Point(0, addr.Height + S(4)));
         omni.Bounds = new Rectangle(p.X, p.Y, addr.Width, omni.PreferredHeight);
-        if (!omni.Visible) omni.Show(this);
+        if (!omni.Visible) PaletteOuvrir(); else Apparition.Finir(omni); // Zaki L3 · C7 : la palette naît de la barre, jamais animée pendant qu'on tape
     }
 
     void HideOmni()
     {
         omniCts?.Cancel();
-        if (omni != null && omni.Visible) omni.Hide();
+        if (omni != null && omni.Visible) { PaletteFermer(); omni.Hide(); } // Zaki L3 · C7
     }
 
     void OmniMove(int d)
@@ -5073,9 +5064,23 @@ partial class BrowserForm : Form
         if (PrayerAdjust.ParseOffsets(prayerOffsets).Count > 0) methodName += " · ajustés";
         if (prayerDay == null)
             return new { city = mosque ? prayerMosqueName : prayerCity, error = prayerError, methodName, jumua = (string)null, times = Array.Empty<object>(),
-                notify = prayerNotify, reminder = prayerReminder };
+                notify = prayerNotify, reminder = prayerReminder, offline = prayersHorsLigne && prayerError?.StartsWith("Hors ligne") == true }; // L1 : ville connue, réseau coupé
+        var now = PrieresMaintenant;
+        PrieresMinuit(now); // L5 : minuit passé, le lendemain gardé devient le jour
+        var lendemain = prayerDay.Lendemain?.Date.Date == prayerDay.Date.Date.AddDays(1) ? prayerDay.Lendemain : null;
         return new
         {
+            stale = Prayers.Perime(prayerDay, now) ? Prayers.LibelleAncien(prayerDay, now) : null, // L1 : horaires d'un jour passé
+            // L5 : la page calcule la prochaine prière comme Prayers.Suivante : date du jour, lendemain connu (jour entier, ou Fajr du hub)
+            date = prayerDay.Date.ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture),
+            demain = lendemain != null
+                ? new { date = lendemain.Date.ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture),
+                    times = lendemain.Times.Select(t => new { key = t.Key, name = t.Name, time = t.Time.ToString(@"hh\:mm") }).ToArray() }
+                : prayerDay.FajrLendemain is TimeSpan fh
+                    ? new { date = prayerDay.Date.AddDays(1).ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture),
+                        times = new[] { new { key = "Fajr", name = prayerDay.Times.FirstOrDefault(t => t.Key == "Fajr").Name ?? "Fajr", time = fh.ToString(@"hh\:mm") } } }
+                    : null,
+            decalage = prieresHorloge != null ? (long)(now - DateTime.Now).TotalMilliseconds : 0L, // L5 : 0 hors test (horloge du PC)
             city = prayerDay.City,
             hijri = prayerDay.Hijri,
             methodName,
@@ -5142,9 +5147,7 @@ partial class BrowserForm : Form
             stats = new { on = adblock, blocked = blockedTotal }, // Zaki C : plus de « temps gagné » inventé
             focus = FocusHomeData(), // Bulle Focus (Features/Focus.cs)
             vendredi = VendrediHome(), // Zaki C : Al-Kahf et Jumu'a (Features/Vendredi.cs)
-            prayerSource = prayerDay == null ? null : prayerDay.Source?.StartsWith("Sanctuary") == true ? prayerDay.Source
-                : prayerSource == "mosque" ? "Mosquée" + (string.IsNullOrEmpty(prayerMosqueName) ? "" : " · " + prayerMosqueName)
-                : (prayerSource == "sanctuary" ? "Sanctuary fermé, calcul en attendant · " : "Calcul · ") + (Prayers.Methods.FirstOrDefault(x => x.Id == prayerMethod).Name ?? "méthode " + prayerMethod),
+            prayerSource = PrieresSourceLibelle(), // L1 : « Sanctuary ne répond pas » / « Hors ligne : … » (Features/Fiabilite.cs)
             defaultAsk = !defaultLater && !DefaultBrowser.IsDefault(),
             suggestAsk = SuggestNoticeAsk, // DA K1 : bandeau des suggestions (Features/SuggestionsAvis.cs)
             currentBrowser = DefaultBrowser.CurrentName(),
@@ -5185,7 +5188,7 @@ partial class BrowserForm : Form
             switch (Str("type"))
             {
                 case "nlInit": SendNlInit(core); break;
-                case "prayerPause": if (isHome) { if (PrayerPaused) ResumePrayerPause(); else StartPrayerPause(); } break;
+                case "prayerPause": if (isHome) PausePriereDepuisAccueil(root); break; // L1 : intention explicite, double clic ignoré (Features/Fiabilite.cs)
                 case "nlSave":
                     if (root.TryGetProperty("state", out var nlst)) OnNlSave(nlst.GetRawText());
                     break;
@@ -6910,6 +6913,7 @@ partial class BrowserForm : Form
                 if (parts[1] == "barre") { await BarreTest(parts[0]); continue; } // Features/BarreTest.cs
                 if (parts[1] == "nlpont") { await NlPontTest(parts[0]); continue; } // Features/BarreTest.cs (sans son)
                 if (parts[1] == "priere") { await PriereTest(parts[0]); continue; } // Features/BarreTest.cs
+                if (parts[1] == "continuites") { await ContinuitesTest(parts[0]); continue; } // Zaki L3 : C7, C8, C9, M2 (Features/Continuites.Test.cs)
                 if (parts[1] == "da-k1") { await DaK1Test(parts[0]); continue; } // DA K1 : Features/DaK1Test.cs
                 if (parts[1] == "recueil") { await RecueilTest(parts[0]); continue; } // Perf P3 : Features/Recueil.cs
                 if (parts[1] == "accueilnuit") { await AccueilNuitTest(parts[0]); continue; } // Perf P3 : Features/Recueil.cs
@@ -6919,6 +6923,9 @@ partial class BrowserForm : Form
                 if (parts[1] == "ranger") { await RangerTest(parts[0]); continue; } // Zaki B : Features/Rangement.cs
                 if (parts[1] == "saisie") { await SaisieTest(parts[0]); continue; } // Zaki K2 : Features/Saisie.cs
                 if (parts[1] == "focus2") { await Focus2Test(parts[0]); continue; } // Zaki B : Features/Focus.cs (porte chronométrée)
+                if (parts[1].StartsWith("fiabilite")) { await FiabiliteTest(parts[0], parts[1]); continue; } // L1 : Features/Fiabilite.cs
+                if (parts[1] == "onglets-mesures") { await OngletsMesuresTest(parts[0]); continue; } // Zaki L2 : Features/OngletsMatiere.Mesures.cs
+                if (parts[1] == "onglets-matiere") { await OngletsMatiereTest(parts[0]); continue; } // Zaki L2 : Features/OngletsMatiere.Test.cs
                 if (parts[1] == "youtube")
                 {
                     var yr = new List<string>();
@@ -7366,8 +7373,10 @@ partial class BrowserForm : Form
                 {
                     prayerDay = hub; // déjà les horaires de Sanctuary : les décalages de LiteBrowser ne s'ajoutent pas par-dessus
                     prayerError = null;
+                    CacheGarder(hub, "hub", ""); // L1
                     return;
                 }
+                if (HubGarde()) return; // L1 : hub lent ou muet → ses horaires du jour restent (mémoire, puis disque), pas le calcul
             }
             if (prayerSource == "mosque" && !string.IsNullOrEmpty(prayerMosque))
             {
@@ -7419,14 +7428,15 @@ partial class BrowserForm : Form
                 }
             }
             if (double.IsNaN(prayerLat)) { prayerError = "Choisis ta ville pour afficher les horaires."; return; }
-            prayerDay = PrayerAdjust.Apply(await Prayers.FetchAsync(DateTime.Today, prayerLat, prayerLon, prayerMethod, prayerCity),
-                PrayerAdjust.ParseOffsets(prayerOffsets));
+            prayerDay = PrayerAdjust.Apply(await PrieresCalcul(), PrayerAdjust.ParseOffsets(prayerOffsets)); // L1 : cache sur le disque (Features/Fiabilite.cs)
             prayerError = null;
         }
+        catch (HorsLigneException ex) { prayerError = ex.Message; }
         catch { prayerError = "Impossible de récupérer les horaires (connexion ?)."; }
         finally
         {
             prayerBusy = false;
+            PrieresLendemain(); // L5 : horaires du lendemain déjà connus (Features/Fiabilite.cs)
             UpdatePrayerChip();
             RefreshHomeTabs();
             if (prayerPending) { prayerPending = false; _ = RefreshPrayers(); }
@@ -7453,15 +7463,19 @@ partial class BrowserForm : Form
             string json;
             if (src.StartsWith("http", StringComparison.OrdinalIgnoreCase))
             {
-                using var http = new System.Net.Http.HttpClient { Timeout = TimeSpan.FromSeconds(3) };
+                // L1 : 8 s pour répondre (un hub occupé n'est pas un hub fermé) ; ensuite, ses horaires du jour sont gardés
+                using var http = new System.Net.Http.HttpClient { Timeout = TimeSpan.FromSeconds(8) };
                 json = await http.GetStringAsync(src);
             }
             else json = File.Exists(src) ? await File.ReadAllTextAsync(src) : "";
             // appli Sanctuary fermée depuis la veille (ou depuis longtemps) : ses horaires ne sont plus ceux d'aujourd'hui
-            if (!Prayers.SanctuaryFresh(json, DateTime.Now)) return null;
-            return Prayers.ParseSanctuary(json, DateTime.Today);
+            if (!Prayers.SanctuaryFresh(json, PrieresMaintenant)) { hubEtat = "perime"; return null; } // L4 : horloge réglable par le test
+            var day = Prayers.ParseSanctuary(json, PrieresMaintenant.Date, PrieresMaintenant); // L5 : lu après ʿIshāʾ, son « at » = Fajr de demain
+            hubEtat = day != null ? "ok" : "perime";
+            return day;
         }
-        catch { return null; }
+        catch (TaskCanceledException) { hubEtat = "lent"; return null; }
+        catch { hubEtat = src.StartsWith("http", StringComparison.OrdinalIgnoreCase) ? "ferme" : "perime"; return null; }
     }
 
     void UpdatePrayerChip()
@@ -7472,20 +7486,28 @@ partial class BrowserForm : Form
             LayoutToolbar();
             return;
         }
-        var (name, at) = Prayers.Next(prayerDay, DateTime.Now);
-        var left = at - DateTime.Now;
+        var now = PrieresMaintenant; // L5 : horloge des horaires (l'heure du PC, réglable par le test hors écran)
+        if (PrieresMinuit(now)) RefreshHomeTabs(); // L5 : minuit passé, le lendemain gardé devient le jour
+        if (Prayers.Perime(prayerDay, now)) { PastillePerimee(); return; } // L1 : jour passé, jamais « prochaine prière »
+        var pro = Prayers.Suivante(prayerDay, now); // L5 : après ʿIshāʾ, le vrai Fajr de demain (ou l'heure d'aujourd'hui, dite comme telle)
+        var (name, at) = (pro.Name, pro.At);
+        var left = at - now;
         // à moins d'une heure : compte à rebours visible directement dans la barre
         var ico = Recueil.Icone(prayerDay, name); // Jury J1 : lune la nuit (Fajr, Maghrib, ʿIshāʾ), soleil sobre le jour
         if (prayerChip.WidthDay != prayerDay) { prayerChip.WidthDay = prayerDay; prayerChip.WidthSamples = Recueil.Echantillons(prayerDay); } // Jury J1 : largeur fixe
+        var heure = pro.Estimee ? Prayers.PastilleEstimee(name, at) : $"{name} {at:HH\\:mm}";
         prayerChip.Text = left.TotalMinutes < 60
-            ? $"{ico}{name} {at:HH\\:mm} · {Math.Max(1, (int)Math.Ceiling(left.TotalMinutes))} min"
-            : $"{ico}{name} {at:HH\\:mm}";
+            ? $"{ico}{heure} · {Compte.Pastille(left)}" // L1 : même arrondi que l'accueil (vers le bas)
+            : $"{ico}{heure}";
         prayerChip.Subtle = true; // Perf P3 : discrète jusqu'à l'heure, le trait du bas annonce les 15 dernières minutes
-        tip.SetToolTip(prayerChip, $"Prochaine prière : {name} à {at:HH\\:mm} (dans {(left.TotalHours >= 1 ? $"{(int)left.TotalHours} h {left.Minutes:00}" : $"{Math.Max(0, (int)left.TotalMinutes)} min")})\n{prayerDay.City}");
+        tip.SetToolTip(prayerChip, pro.Estimee // L5 : heure de demain inconnue, jamais annoncée comme telle
+            ? $"Prochaine prière : {Prayers.LibelleEstime(name, at)}, {Compte.Dans(left)} environ\nHoraires de demain pas encore connus · {prayerDay.City}"
+            : $"Prochaine prière : {name}{(pro.Demain ? " demain" : "")} à {at:HH\\:mm} ({Compte.Dans(left)})\n{prayerDay.City}"); // L1 : until() de l'accueil
         RecueilPastille(left); // Perf P3 : trait des 15 min, textes du recueil, heure exacte (Features/Recueil.cs)
         prayerChip.Tag = "on";
         prayerChip.Invalidate();
         LayoutToolbar();
+        PastilleAuChangement(left); // L1 : remise à jour pile au changement de minute, calée sur l'accueil
     }
 
     void MinuteTick()
@@ -7497,10 +7519,11 @@ partial class BrowserForm : Form
             _ = HealTab(t, "chargement sans fin");
         }
         if (blockedTotal - blockedSaved >= 50) { blockedSaved = blockedTotal; SaveSettings(); } // compteur gardé même en cas de plantage
+        PrieresMinuit(PrieresMaintenant); // L5 : minuit passé, le lendemain gardé prend le relais tout de suite (relu ensuite)
         // Nouveau jour → nouveaux horaires ; échec précédent → nouvel essai toutes les 10 min
         if (prayerDay != null && prayerDay.Date != DateTime.Today && DateTime.Now - lastPrayerTry > TimeSpan.FromMinutes(2)) { _ = RefreshPrayers(); return; }
         // « Suivre Sanctuary » mais hub injoignable (lancé après LiteBrowser) : on le réessaie toutes les 2 min
-        if (prayerSource == "sanctuary" && prayerDay?.Source?.StartsWith("Sanctuary") != true && !prayerBusy && DateTime.Now - lastPrayerTry > TimeSpan.FromMinutes(2)) { _ = RefreshPrayers(); return; }
+        if (prayerSource == "sanctuary" && (prayerDay?.Source?.StartsWith("Sanctuary") != true || hubEtat != "ok") && !prayerBusy && DateTime.Now - lastPrayerTry > TimeSpan.FromMinutes(2)) { _ = RefreshPrayers(); return; }
         // v5.0.1 : même quand tout va bien, on relit le hub toutes les 15 min (appli fermée entre-temps, nouveau jour sans date côté hub)
         if ((prayerSource == "sanctuary" || prayerDay?.Source?.StartsWith("Sanctuary") == true) && !prayerBusy && DateTime.Now - lastPrayerTry > TimeSpan.FromMinutes(15)) { _ = RefreshPrayers(); return; }
         if (prayerDay == null && !prayerBusy && DateTime.Now - lastPrayerTry > TimeSpan.FromMinutes(10)) { _ = RefreshPrayers(); return; }
@@ -7510,7 +7533,8 @@ partial class BrowserForm : Form
             var now = DateTime.Now;
             // v5.0.1 : horaires venus de Sanctuary = l'appli tourne et affiche déjà sa carte « Moment de la prière » :
             // LiteBrowser ne double pas (ni l'heure, ni le rappel). Repli sur le calcul (Sanctuary fermé) → il notifie lui-même.
-            bool sanctuaryNotifies = prayerDay.Source?.StartsWith("Sanctuary") == true;
+            // L1 : seulement si le hub répond ; horaires d'un jour passé : aucune notification (rien d'inventé)
+            bool sanctuaryNotifies = prayerDay.Source?.StartsWith("Sanctuary") == true && hubEtat == "ok" || Prayers.Perime(prayerDay, now);
             foreach (var (key, name, time) in prayerDay.Times)
             {
                 if (key == "Sunrise" || sanctuaryNotifies) continue;
@@ -7526,7 +7550,7 @@ partial class BrowserForm : Form
                 if (prayerReminder > 0 && now >= before && now < before.AddMinutes(5) && now < at && lastReminded != id)
                 {
                     lastReminded = id;
-                    Notify($"{name} dans {Math.Max(1, (int)Math.Ceiling((at - now).TotalMinutes))} min",
+                    Notify($"{name} {Compte.Dans(at - now)}", // L1 : même arrondi partout
                         $"{name} à {time:hh\\:mm} · {prayerDay.City}");
                 }
             }
@@ -7549,12 +7573,19 @@ partial class BrowserForm : Form
 
         if (prayerDay != null)
         {
-            var next = Prayers.Next(prayerDay, DateTime.Now).Name;
-            m.Items.Add(new ToolStripMenuItem($"{prayerDay.City}  ·  {prayerDay.Hijri}") { Enabled = false });
+            var maintenant = PrieresMaintenant;
+            PrieresMinuit(maintenant); // L5
+            bool perime = Prayers.Perime(prayerDay, maintenant); // L1 : jour passé : aucune « prochaine » en gras, et le menu le dit
+            Prochaine? pro = perime ? null : Prayers.Suivante(prayerDay, maintenant);
+            var next = pro?.Name;
+            m.Items.Add(new ToolStripMenuItem(perime ? $"{prayerDay.City}  ·  {Prayers.LibelleAncien(prayerDay, maintenant)}, en attente" : $"{prayerDay.City}  ·  {prayerDay.Hijri}") { Enabled = false });
             m.Items.Add(new ToolStripSeparator());
             foreach (var (key, name, time) in prayerDay.Times)
             {
-                var it = new ToolStripMenuItem(name) { ShortcutKeyDisplayString = time.ToString(@"hh\:mm"), Padding = new Padding(0, S(3), 0, S(3)) };
+                // L5 : après ʿIshāʾ, la ligne du Fajr donne l'heure de demain (ou celle d'aujourd'hui marquée « ~ », dite dans la bulle)
+                var shown = pro is { Demain: true } p && name == next ? (p.Estimee ? "~" + time.ToString(@"hh\:mm") : "demain " + p.At.ToString("HH:mm")) : time.ToString(@"hh\:mm");
+                var it = new ToolStripMenuItem(name) { ShortcutKeyDisplayString = shown, Padding = new Padding(0, S(3), 0, S(3)) };
+                if (pro is { Demain: true, Estimee: true } && name == next) it.ToolTipText = Prayers.LibelleEstime(name, pro.Value.At) + " : les horaires de demain ne sont pas encore connus.";
                 if (name == next) it.Font = new Font(font, FontStyle.Bold);
                 if (key == "Sunrise") it.Enabled = false;
                 m.Items.Add(it);
@@ -7652,7 +7683,7 @@ partial class BrowserForm : Form
     async void ChangeCity()
     {
         var text = Prompt.Show(this, "Ville pour les horaires de prière",
-            "Tape le nom de ta ville (ex. Creutzwald, Metz, Paris…)", theme, "Valider");
+            "Tape le nom de ta ville (ex. Metz, Paris, Lyon…)", theme, "Valider");
         if (string.IsNullOrWhiteSpace(text)) return;
         try
         {
@@ -8049,7 +8080,7 @@ partial class BrowserForm : Form
         m.Items.Add(FocusOn ? MI($"Bulle Focus · {Bulle.Left(focusUntil, DateTime.Now)} — arrêter", () => StopFocus())
                             : MI($"Lancer une Bulle Focus · {focusMinutes} min", () => StartFocus(focusMinutes)));
         m.Items.Add(MI("Afficher la barre de favoris", ToggleFavBar, "Ctrl+Maj+B", showFavBar));
-        m.Items.Add(MI($"Bloquer les pubs, y compris YouTube  ({PetitsSoucis.Blocked(blockedCount)})", () => SetAdblock(!adblock), null, adblock));
+        m.Items.Add(MI($"Bloquer les pubs et pisteurs, YouTube compris  ({PetitsSoucis.Blocked(blockedCount)})", () => SetAdblock(!adblock), null, adblock)); // L1 : « 37 depuis le lancement »
         m.Items.Add(MI("Plein écran", ToggleF11, "F11"));
         m.Items.Add(ZoomMenuRow());
         m.Items.Add(new ToolStripSeparator());
@@ -8271,7 +8302,7 @@ partial class BrowserForm : Form
             case Keys.Control | Keys.Shift | Keys.Delete: ClearData(); return true;
             case Keys.Control | Keys.Shift | Keys.T: ReopenClosed(); return true;
             case Keys.Control | Keys.W:
-            case Keys.Control | Keys.F4: BeginInvoke(new Action(() => CloseTab(sel))); return true;
+            case Keys.Control | Keys.F4: FermerParClavier(((long)msg.LParam & (1L << 30)) != 0); return true; // L1 : rafale sur le dernier onglet (Features/Fiabilite.cs)
             case Keys.Control | Keys.L:
             case Keys.Control | Keys.K:
             case Keys.Control | Keys.E:

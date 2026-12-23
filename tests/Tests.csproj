@@ -21,6 +21,9 @@
     <Compile Include="../Features/PausePriere.Logique.cs" Link="PausePriere.Logique.cs" />
     <Compile Include="../Features/Recueil.Logique.cs" Link="Recueil.Logique.cs" /> <!-- Perf P3 -->
     <Compile Include="../Features/SuggestionsAvis.Logique.cs" Link="SuggestionsAvis.Logique.cs" /> <!-- DA K1 -->
+    <Compile Include="../Features/Fiabilite.Logique.cs" Link="Fiabilite.Logique.cs" /> <!-- L1 -->
+    <Compile Include="../Features/Ressort.Logique.cs" Link="Ressort.Logique.cs" /> <!-- L2 -->
+    <Compile Include="../Features/FocusFin.Logique.cs" Link="FocusFin.Logique.cs" /> <!-- L3 -->
     <None Include="fixtures/**" CopyToOutputDirectory="PreserveNewest" />
     <None Include="youtube_test.js" CopyToOutputDirectory="PreserveNewest" />
     <None Include="../Features/mobilic-prefill.js" Link="mobilic-prefill.js" CopyToOutputDirectory="PreserveNewest" />

@@ -66,7 +66,47 @@ static class Anim
     static readonly List<Tween> tweens = new();
     static readonly Stopwatch watch = Stopwatch.StartNew();
     static Timer clock;
-    public static int Running => tweens.Count;
+    public static int Running => tweens.Count + moteurs.Count;
+
+    // ---------- Moteurs au temps réel (L2 : ressorts de la barre d'onglets) ----------
+    // Un moteur reçoit à chaque image le temps écoulé depuis sa dernière image (ms, mesuré sur la même horloge que les
+    // animations, donc figé / avancé avec elle dans les tests) et rend vrai tant qu'il bouge. Une seule horloge pour tout :
+    // elle s'arrête quand plus rien ne bouge.
+    sealed class Moteur { internal object Key; internal Func<float, bool> Pas; internal long Dernier; }
+    static readonly List<Moteur> moteurs = new();
+    /// Lance (ou garde) le moteur de clé key. Sans effet s'il tourne déjà.
+    public static void Mouvoir(object key, Func<float, bool> pas)
+    {
+        foreach (var m in moteurs) if (Equals(m.Key, key)) return;
+        moteurs.Add(new Moteur { Key = key, Pas = pas, Dernier = Maintenant });
+        Demarrer();
+    }
+    public static bool Meut(object key) { foreach (var m in moteurs) if (Equals(m.Key, key)) return true; return false; }
+    /// Arrête le moteur de clé key (l'état posé par l'appelant reste).
+    public static void Arreter(object key) { moteurs.RemoveAll(m => Equals(m.Key, key)); if (tweens.Count == 0 && moteurs.Count == 0) clock?.Stop(); }
+    static void Demarrer()
+    {
+        if (clock == null)
+        {
+            clock = new Timer { Interval = 15 };
+            clock.Tick += (_, _) => Tick();
+        }
+        clock.Start();
+    }
+
+    // ---------- Horloge simulée (tests hors écran, L1) ----------
+    // Un test qui mesure une animation avec des Task.Delay dépend de la charge du PC (une attente de 60 ms peut durer 200 ms) :
+    // le test « recueil » échouait une fois sur deux. Figer() arrête le temps des animations, Avancer(ms) le fait avancer d'un pas
+    // exact, Liberer() le rend au temps réel sans saut (l'écart est gardé). Rien de tout ça ne sert hors des tests.
+    static long? fige;
+    static long decalage;
+    static long Maintenant => fige ?? watch.ElapsedMilliseconds + decalage;
+    public static bool Fige => fige != null;
+    /// Heure des animations (ms) : réelle, ou simulée pendant un test figé.
+    public static long Ms => Maintenant;
+    public static void Figer() { fige ??= Maintenant; }
+    public static void Avancer(int ms) { if (fige is long f) { fige = f + Math.Max(0, ms); if (tweens.Count + moteurs.Count > 0) Tick(); } }
+    public static void Liberer() { if (fige is long f) { decalage = f - watch.ElapsedMilliseconds; fige = null; } }
 
     /// Lance une animation : step(t) reçoit t de 0 à 1 déjà passé dans la courbe ; done à la fin.
     /// key : une nouvelle animation avec la même clé remplace l'ancienne (pas d'empilement).
@@ -77,7 +117,7 @@ static class Anim
         if (key != null)
             for (int i = tweens.Count - 1; i >= 0; i--)
                 if (Equals(tweens[i].Key, key)) { tweens[i].Finished = true; tweens.RemoveAt(i); }
-        var tw = new Tween { Start = watch.ElapsedMilliseconds, Duration = Math.Max(1, ms), Delay = Math.Max(0, delay), Ease = ease ?? OutCubic, Step = step, Done = done, Key = key };
+        var tw = new Tween { Start = Maintenant, Duration = Math.Max(1, ms), Delay = Math.Max(0, delay), Ease = ease ?? OutCubic, Step = step, Done = done, Key = key };
         if ((!On && !fade) || ms <= 0)
         {
             tw.Finished = true;
@@ -86,22 +126,17 @@ static class Anim
         }
         try { step?.Invoke(tw.Ease(0)); } catch (ObjectDisposedException) { tw.Finished = true; return tw; }
         tweens.Add(tw);
-        if (clock == null)
-        {
-            clock = new Timer { Interval = 15 };
-            clock.Tick += (_, _) => Tick();
-        }
-        clock.Start();
+        Demarrer();
         return tw;
     }
 
     /// Tests hors écran (jury J1) : avance toutes les animations à l'heure actuelle avant une capture. Sans cela, les captures
     /// en rafale (messages prioritaires) affament le minuteur WM_TIMER et l'image montre une position périmée.
-    public static void Pump() { if (tweens.Count > 0) Tick(); }
+    public static void Pump() { if (tweens.Count + moteurs.Count > 0) Tick(); }
 
     static void Tick()
     {
-        long now = watch.ElapsedMilliseconds;
+        long now = Maintenant;
         foreach (var tw in tweens.ToArray())
         {
             if (tw.Finished) continue;
@@ -123,6 +158,16 @@ static class Anim
                 try { tw.Done?.Invoke(); } catch (ObjectDisposedException) { }
             }
         }
-        if (tweens.Count == 0) clock.Stop();
+        foreach (var m in moteurs.ToArray())
+        {
+            float dt = Math.Min(LiteCore.Ressort.PasMaxMs, Math.Max(0, now - m.Dernier)); // image perdue : 32 ms au plus
+            m.Dernier = now;
+            bool encore;
+            try { encore = m.Pas(dt); }
+            catch (ObjectDisposedException) { encore = false; }
+            catch (Exception ex) { encore = false; try { CrashLog.Write("mouvement arrêté", ex); } catch { } }
+            if (!encore) moteurs.Remove(m);
+        }
+        if (tweens.Count == 0 && moteurs.Count == 0) clock?.Stop();
     }
 }

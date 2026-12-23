@@ -127,7 +127,7 @@ partial class BrowserForm
                     // l'attente du script a pu laisser passer un clic : on revérifie
                     if (!Rangement.ShouldTidy(info, clock, delay) || !tabs.Contains(t) || t == Cur || SplitShows(t)) continue;
                     var title = string.IsNullOrWhiteSpace(t.Title) ? SiteList.Host(url) ?? url : t.Title;
-                    if (TidyRemove(t)) done.Add(new Rangement.Item(url, title, new DateTimeOffset(clock).ToUnixTimeMilliseconds()));
+                    if (TidyRemove(t, done.Count)) done.Add(new Rangement.Item(url, title, new DateTimeOffset(clock).ToUnixTimeMilliseconds()));
                 }
             else if (!now && !tidyOffered) await RangementProposer(clock); // désactivé (« jamais ») : proposition unique
             if (done.Count > 0)
@@ -197,7 +197,7 @@ partial class BrowserForm
 
     /// Retire un onglet de fond de la barre sans changer l'onglet affiché ni prendre le focus (ce n'est pas une fermeture :
     /// il ne va pas dans « Rouvrir l'onglet fermé »).
-    bool TidyRemove(BrowserTab t)
+    bool TidyRemove(BrowserTab t, int rang = -1)
     {
         int i = tabs.IndexOf(t);
         if (i < 0 || i == sel) return false;
@@ -205,7 +205,7 @@ partial class BrowserForm
         StopSuspend(t);
         StopDiscard(t);
         DropPermAsks(t);
-        strip.AnimateClose(i);
+        strip.AnimateClose(i, rang); // Zaki L2 · C6 : repli en cascade (35 ms d'écart, 6 animés au plus)
         tabs.RemoveAt(i);
         tidySeen.Remove(t);
         content.Controls.Remove(t.View);
@@ -224,7 +224,7 @@ partial class BrowserForm
         if (urls.Count == 0 || env == null) return;
         tidyItems = tidyItems.Where(x => !urls.Contains(x.Url)).ToList();
         RangementSave();
-        if (urls.Count == 1) { _ = NewTab(urls[0]); RangementRefreshPages(); return; }
+        if (urls.Count == 1) { int n0 = tabs.Count; _ = NewTab(urls[0]); if (tabs.Count == n0 + 1 && sel >= 0) strip.Retrouve(tabs[sel]); RangementRefreshPages(); return; } // Zaki L2 · C4
         int first = tabs.Count;
         var now = DateTime.Now;
         foreach (var u in urls)
@@ -236,6 +236,7 @@ partial class BrowserForm
             tabs.Add(t);
             tidySeen[t] = now; // rouvert maintenant : il ne sera pas rangé au prochain tri
             strip.AnimateOpen(t);
+            if (tabs.Count - first <= TabStrip.CascadeMax) strip.Retrouve(t, (tabs.Count - first - 1) * TabStrip.CascadeEcartMs); // Zaki L2 · C4 en série
         }
         SelectTab(first);
         SaveSessionSoon();

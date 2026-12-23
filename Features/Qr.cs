@@ -118,7 +118,9 @@ partial class BrowserForm
         {
             qrCard.Opacity = 0;
             qrCard.Show(this);
-            Fade.Start(qrCard, 140);
+            // L3 · C7 : la carte naît de l'icône QR (de la barre d'adresse si l'icône est cachée), coins de 12 px comme sa forme
+            var depuis = addr.Qr.Visible ? addr.Qr.RectangleToScreen(addr.Qr.ClientRectangle) : addr.RectangleToScreen(addr.ClientRectangle);
+            Apparition.Ouvrir(qrCard, depuis, this, qrCard.LogicalToDeviceUnits(12));
         }
         else qrCard.Invalidate();
         addr.Qr.Open = true;
@@ -141,7 +143,7 @@ partial class BrowserForm
     void HideQrCard(bool backToPage)
     {
         bool was = qrCard != null && !qrCard.IsDisposed && qrCard.Visible;
-        if (was) qrCard.Hide();
+        if (was) { Apparition.Fermer(qrCard, this); qrCard.Hide(); } // L3 · C7 : 120 ms, opacité seule
         if (addr?.Qr != null) addr.Qr.Open = false;
         var v = qrView;
         if (v != null) { v.GotFocus -= QrPageFocused; qrView = null; }

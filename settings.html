@@ -196,6 +196,17 @@ kbd{font:400 12px var(--mono);background:var(--field);border:1px solid var(--lin
 @media (max-width:720px){ .themes{grid-template-columns:repeat(2,minmax(0,1fr))} .btn,.ib,nav a.n{min-height:44px} }
 @keyframes page-in{from{opacity:0}}
 @media (prefers-reduced-motion:no-preference){body{animation:page-in .16s ease-out}}
+/* Passe « Inégalable », lot 2 · R4 : la réponse au toucher, une seule règle pour tous les boutons (et tout élément .press).
+   L'action part au clic, sans attendre : seul le dessin bouge (1 px vers le bas, fond teinté d'accent, 80 ms).
+   Réduire les animations : le fond seulement, sans déplacement. */
+@keyframes press-in{to{translate:0 1px;box-shadow:inset 0 0 0 100vmax color-mix(in srgb,var(--accent) 16%,transparent)}}
+@keyframes press-fond{to{box-shadow:inset 0 0 0 100vmax color-mix(in srgb,var(--accent) 16%,transparent)}}
+:is(button,.press):not(:disabled):active{animation:press-in 80ms cubic-bezier(.2,0,0,1) both}
+@media (prefers-reduced-motion:reduce){:is(button,.press):not(:disabled):active{animation-name:press-fond}}
+/* Lot 2 · R5 : interrupteurs, le rond glisse et le fond passe à l'accent en 160 ms ; réduire les animations : fondu seul */
+.sw span{transition:background .16s cubic-bezier(.23,1,.32,1),border-color .16s cubic-bezier(.23,1,.32,1)}
+.sw span::after{transition:transform .16s cubic-bezier(.23,1,.32,1),background .16s cubic-bezier(.23,1,.32,1)}
+@media (prefers-reduced-motion:reduce){.sw span::after{transition:background .12s linear}}
 </style>
 </head>
 <body class="m8">
@@ -539,15 +550,21 @@ function render() {
 
   // prières
   const p = S.prayer, t = p.today || {};
-  $('pCity').textContent = t.city ? 'Aujourd’hui à ' + t.city : 'Horaires du jour';
+  // L1 : horaires d’un jour passé (pas de réseau ni de Sanctuary depuis minuit) : dit tel quel, sans « prochaine »
+  $('pCity').textContent = t.stale ? t.stale.charAt(0).toUpperCase() + t.stale.slice(1) + (t.city ? ' · ' + t.city : '') + ', en attente' : t.city ? 'Aujourd’hui à ' + t.city : 'Horaires du jour';
   $('pMeta').textContent = [t.hijri, t.methodName].filter(Boolean).join(' · ') || (t.error || 'Recherche des horaires…');
   const times = t.times || [];
-  const now = new Date(), base = new Date(); base.setHours(0, 0, 0, 0);
+  const now = new Date(Date.now() + (+t.decalage || 0)), base = new Date(now); base.setHours(0, 0, 0, 0); // L5 : horloge des horaires
   const at = x => { const [h, m] = x.time.split(':').map(Number); const d = new Date(base); d.setHours(h, m); return d; };
   const five = times.filter(x => x.key !== 'Sunrise');
-  // après Isha : la prochaine est le Fajr de demain
-  const next = five.find(x => at(x) > now) || five[0], tomorrow = next && at(next) <= now;
-  $('pToday').innerHTML = times.length ? times.map(x => `<div class="pt ${x.key === 'Sunrise' ? 'minor' : ''} ${next && x.key === next.key ? 'next' : ''}"><small>${esc(x.name)}${next && x.key === next.key ? (tomorrow ? ' · demain' : ' · prochaine') : ''}</small><b>${esc(x.time)}</b></div>`).join('')
+  // après Isha : la prochaine est le Fajr de demain. L5 : son heure vient des horaires de demain (t.demain, comme Prayers.Suivante),
+  // sinon celle d’aujourd’hui, marquée « ~ » et dite « heure d’aujourd’hui »
+  const next = t.stale ? null : five.find(x => at(x) > now) || five[0], tomorrow = next && at(next) <= now;
+  const demDate = new Date(base); demDate.setDate(demDate.getDate() + 1);
+  const fd = tomorrow && t.demain && t.demain.date === demDate.toLocaleDateString('sv') ? t.demain.times.find(x => x.key === next.key) : null;
+  const shown = x => next && x.key === next.key && tomorrow ? (fd ? esc(fd.time) : '~' + esc(x.time)) : esc(x.time);
+  const tag = x => !(next && x.key === next.key) ? '' : !tomorrow ? ' · prochaine' : fd ? ' · demain' : ' · demain, heure d’aujourd’hui';
+  $('pToday').innerHTML = times.length ? times.map(x => `<div class="pt ${x.key === 'Sunrise' ? 'minor' : ''} ${next && x.key === next.key ? 'next' : ''}"><small>${esc(x.name)}${tag(x)}</small><b>${shown(x)}</b></div>`).join('')
     : `<div class="empty" style="grid-column:1/-1">${esc(t.error || 'Horaires pas encore chargés.')}</div>`;
   segOn('pSource', p.source);
   const mosque = p.source === 'mosque' || p.source === 'sanctuary';

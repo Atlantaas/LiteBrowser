@@ -75,21 +75,7 @@ partial class BrowserForm
         var host = HeadBottom;
         host.Invalidate(new Rectangle(0, host.Height - S(9), host.Width, S(9)));
     }
-    /// Un menu arrive en glissant de 6 px vers sa place (140 ms) ; seule la position bouge, jamais la taille.
-    static void SlideIn(ToolStripDropDown m)
-    {
-        m.Opened += (_, _) =>
-        {
-            if (!Anim.On) return;
-            var end = m.Location;
-            int dy = m.LogicalToDeviceUnits(6);
-            Anim.Run(140, k =>
-            {
-                if (m.IsDisposed || !m.Visible) return;
-                m.Location = new Point(end.X, end.Y - (int)Math.Round(dy * (1 - k)));
-            }, () => { if (!m.IsDisposed && m.Visible) m.Location = end; }, Anim.OutCubic, key: (m, "slide"));
-        };
-    }
+    // (Zaki L3 · C7 : le glissement des menus est remplacé par l'apparition depuis le bouton, Features/Apparition.cs)
 
     /// Nourrit l'affichage lisible du champ d'adresse (hôte / chemin / puce) à partir de l'adresse de l'onglet.
     void ShowAddress(string src, bool home, bool local)

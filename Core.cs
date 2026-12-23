@@ -242,7 +242,14 @@ namespace LiteCore
         public string Jumua;      // heure de la Jumu'a (mosquée)
         public string Source;     // « calcul » ou nom de la mosquée
         public List<(string Key, string Name, TimeSpan Time)> Times = new();
+        /// L5 : horaires du lendemain déjà connus (cache, calendrier de la mosquée gardé) : le Fajr d'après ʿIshāʾ en vient.
+        public PrayerDay Lendemain;
+        /// L5 : Fajr de demain donné par le hub Sanctuary (« at » lu après ʿIshāʾ), quand le jour entier n'est pas connu.
+        public TimeSpan? FajrLendemain;
     }
+
+    /// L5 : prochaine prière. Demain = elle tombe le lendemain ; Estimee = heure du Fajr d'aujourd'hui reportée (lendemain inconnu).
+    public readonly record struct Prochaine(string Key, string Name, DateTime At, bool Demain, bool Estimee);
 
     public static class Prayers
     {
@@ -286,7 +293,7 @@ namespace LiteCore
 
         /// Horaires donnés par Sanctuary (GET 127.0.0.1:3847/api/sanctuary/prayer) : une seule heure partout sur le PC.
         /// null si Sanctuary n'a pas d'horaires (ok:false), réponse illisible, ou moins de 5 prières lisibles.
-        public static PrayerDay ParseSanctuary(string json, DateTime date)
+        public static PrayerDay ParseSanctuary(string json, DateTime date, DateTime? lu = null)
         {
             try
             {
@@ -308,7 +315,18 @@ namespace LiteCore
                     if (m.Success && int.Parse(m.Groups[1].Value) < 24 && int.Parse(m.Groups[2].Value) < 60)
                         day.Times.Add((key, name, new TimeSpan(int.Parse(m.Groups[1].Value), int.Parse(m.Groups[2].Value), 0)));
                 }
-                return day.Times.Count(x => x.Key != "Sunrise") >= 5 ? day : null;
+                if (day.Times.Count(x => x.Key != "Sunrise") < 5) return null;
+                // L5 : lu après ʿIshāʾ, le « at » du hub (prochaine = Fajr) est le Fajr de demain de Sanctuary
+                var isha = day.Times.Where(x => x.Key == "Isha").Select(x => (TimeSpan?)x.Time).FirstOrDefault();
+                if (lu is DateTime l && l.Date == date.Date && isha is TimeSpan ti && l.TimeOfDay > ti
+                    && (r.TryGetProperty("key", out var k) && k.ValueKind == JsonValueKind.String ? k.GetString() : "") == "Fajr"
+                    && r.TryGetProperty("at", out var at) && at.ValueKind == JsonValueKind.String)
+                {
+                    var ma = Regex.Match(at.GetString() ?? "", "^(\\d{1,2}):(\\d{2})$");
+                    if (ma.Success && int.Parse(ma.Groups[1].Value) < 24 && int.Parse(ma.Groups[2].Value) < 60)
+                        day.FajrLendemain = new TimeSpan(int.Parse(ma.Groups[1].Value), int.Parse(ma.Groups[2].Value), 0);
+                }
+                return day;
             }
             catch { return null; }
         }
@@ -364,17 +382,59 @@ namespace LiteCore
         }
 
         /// Prochaine prière (hors lever du soleil). Après Isha : Fajr du lendemain.
+        /// L1 : les heures sont posées sur AUJOURD'HUI (comme prayerInfo() de l'accueil), jamais sur la date du jour gardé :
+        /// un jour d'hier encore en mémoire après minuit ne donne plus une heure déjà passée.
+        /// L5 : une seule source pour la tête, sa bulle, l'accueil, le menu, les Réglages et le recueil (la page reçoit le même lendemain).
         public static (string Name, DateTime At) Next(PrayerDay day, DateTime now)
+        {
+            var s = Suivante(day, now);
+            return (s.Name, s.At);
+        }
+
+        /// L5 : après ʿIshāʾ, le Fajr du lendemain vient des horaires du lendemain (Lendemain daté de demain, sinon le « at » du hub
+        /// lu ce soir) ; sans eux, l'heure d'aujourd'hui est reportée et marquée Estimee (jamais annoncée comme celle de demain).
+        public static Prochaine Suivante(PrayerDay day, DateTime now)
         {
             var five = day.Times.Where(x => x.Key != "Sunrise").ToList();
             foreach (var p in five)
             {
-                var at = day.Date + p.Time;
-                if (at > now) return (p.Name, at);
+                var at = now.Date + p.Time;
+                if (at > now) return new Prochaine(p.Key, p.Name, at, false, false);
             }
             var fajr = five.FirstOrDefault();
-            return (fajr.Name, day.Date.AddDays(1) + fajr.Time);
+            var demain = now.Date.AddDays(1);
+            if (day.Lendemain is PrayerDay l && l.Date.Date == demain && l.Times.FirstOrDefault(t => t.Key == fajr.Key) is { Name: not null } lf)
+                return new Prochaine(lf.Key, lf.Name, demain + lf.Time, true, false);
+            if (day.Date.Date == now.Date && day.FajrLendemain is TimeSpan hub)
+                return new Prochaine(fajr.Key, fajr.Name, demain + hub, true, false);
+            return new Prochaine(fajr.Key, fajr.Name, demain + fajr.Time, true, true);
         }
+
+        /// L5 : minuit passé, le lendemain déjà connu devient le jour (sans attendre la relecture : même heure avant et après minuit).
+        public static PrayerDay DuMoment(PrayerDay day, DateTime now) =>
+            day != null && day.Date.Date < now.Date && day.Lendemain is PrayerDay l && l.Date.Date == now.Date && l.Times.Count > 0 ? l : day;
+
+        /// L5 : Fajr dont l'heure de demain n'est pas connue (bulle, accueil) : « Fajr ~ 06:58 (heure d’aujourd’hui) ».
+        public static string LibelleEstime(string name, DateTime at) => $"{name} ~ {at:HH\\:mm} (heure d’aujourd’hui)";
+
+        /// L5 : forme courte de la pastille : « Fajr ~06:58 ».
+        public static string PastilleEstimee(string name, DateTime at) => $"{name} ~{at:HH\\:mm}";
+
+        /// L5 : mêmes cinq prières à la minute (un calendrier gardé n'est pris pour demain que s'il donne aujourd'hui les heures du hub).
+        public static bool MemesHeures(PrayerDay a, PrayerDay b)
+        {
+            if (a == null || b == null) return false;
+            var x = a.Times.Where(t => t.Key != "Sunrise").Select(t => (t.Key, t.Time)).ToList();
+            var y = b.Times.Where(t => t.Key != "Sunrise").Select(t => (t.Key, t.Time)).ToList();
+            return x.Count == 5 && x.SequenceEqual(y);
+        }
+
+        /// L1 : horaires d'un jour passé encore en mémoire (pas de réseau ni de hub depuis minuit) : on ne les annonce pas comme du jour.
+        public static bool Perime(PrayerDay day, DateTime now) => day != null && day.Date.Date < now.Date;
+
+        /// « horaires d'hier », « horaires du 20/12 ».
+        public static string LibelleAncien(PrayerDay day, DateTime now) =>
+            day.Date.Date == now.Date.AddDays(-1) ? "horaires d’hier" : "horaires du " + day.Date.ToString("dd/MM", CultureInfo.InvariantCulture);
 
         /// Localisation approximative par l'adresse IP (aucune autorisation demandée).
         public static async Task<(double Lat, double Lon, string City)?> LocateByIpAsync()
@@ -811,13 +871,26 @@ namespace LiteCore
     public static class Session
     {
         /// Une ligne par onglet : épinglé (0/1), adresse, titre séparés par une tabulation. Première ligne : « selected=N ».
-        public static string Serialize(IEnumerable<SessionTab> tabs, int selected)
+        public static string Serialize(IEnumerable<SessionTab> tabs, int selected) => Serialize(tabs, selected, null);
+
+        /// L1 : + les onglets fermés récents (« closed=adresse », du plus ancien au plus récent, au plus MaxFermes), pour que
+        /// Ctrl+Maj+T les rende après une relance. Une ancienne version ignore ces lignes (pas de tabulation).
+        public static string Serialize(IEnumerable<SessionTab> tabs, int selected, IEnumerable<string> closed)
         {
             var sb = new StringBuilder("selected=" + selected + "\n");
             foreach (var t in tabs)
                 sb.Append(t.Pinned ? "1" : "0").Append('\t').Append(Clean(t.Url)).Append('\t').Append(Clean(t.Title)).Append('\n');
+            foreach (var u in (closed ?? Enumerable.Empty<string>()).Where(Web).TakeLast(MaxFermes))
+                sb.Append("closed=").Append(Clean(u)).Append('\n');
             return sb.ToString();
         }
+
+        public const int MaxFermes = 25;
+        static bool Web(string u) => u != null && (u.StartsWith("https://") || u.StartsWith("http://"));
+
+        /// Onglets fermés gardés dans la session (seulement des pages web).
+        public static List<string> ParseClosed(string text) =>
+            (text ?? "").Split('\n').Select(l => l.TrimEnd('\r')).Where(l => l.StartsWith("closed=")).Select(l => l[7..]).Where(Web).TakeLast(MaxFermes).ToList();
 
         public static (List<SessionTab> Tabs, int Selected) Parse(string text)
         {

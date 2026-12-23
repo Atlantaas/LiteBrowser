@@ -20,6 +20,8 @@ partial class BrowserForm
             var core = Cur.View.CoreWebView2;
             // Jury J2 (D5) : l'entrée complète de l'arc ne se joue qu'au 1er accueil du jour ; les tests d'avant (même dossier de
             // données) ont pu la consommer : on repart d'une journée neuve, puis on recharge
+            // L3 : la page décide de l'entrée du jour à son chargement (arc ET cascade) : on attend qu'elle l'ait fait avant d'effacer
+            for (int i = 0; i < 80 && (await core.ExecuteScriptAsync("document.readyState")).Trim('"') != "complete"; i++) await Task.Delay(25);
             await core.ExecuteScriptAsync("localStorage.removeItem('lb.introJour')");
             core.Reload();
             for (int i = 0; i < 40 && (await core.ExecuteScriptAsync("document.querySelectorAll('.rise').length")) == "0"; i++) await Task.Delay(25);
@@ -94,7 +96,7 @@ partial class BrowserForm
                 var parts = rolls.Trim('"').Split('/');
                 C("compte à rebours : chiffres séparés, seuls ceux qui changent roulent",
                     parts.Length == 2 && int.Parse(parts[0]) >= 6 && int.Parse(parts[1]) >= 1 && int.Parse(parts[1]) < int.Parse(parts[0]), rolls);
-                var running = await core.ExecuteScriptAsync("JSON.stringify(document.getAnimations().filter(a => a.playState === 'running' && a.animationName !== 'roll').map(a => a.animationName))");
+                var running = await core.ExecuteScriptAsync("JSON.stringify(document.getAnimations().filter(a => a.playState === 'running' && !a.animationName.startsWith('roll')).map(a => a.animationName))");
                 C("après 4 s : plus rien ne tourne, hormis le chiffre qui roule chaque seconde (pas de boucle hors des 10 dernières minutes)", running.Contains("[]") || running.Contains("breatheSun"), running);
             }
             else C("carte prière affichée (horaires reçus)", false, "pas d'horaires en 8 s : arc et chiffres non vérifiés");
