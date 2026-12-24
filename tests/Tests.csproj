@@ -24,6 +24,8 @@
     <Compile Include="../Features/Fiabilite.Logique.cs" Link="Fiabilite.Logique.cs" /> <!-- L1 -->
     <Compile Include="../Features/Ressort.Logique.cs" Link="Ressort.Logique.cs" /> <!-- L2 -->
     <Compile Include="../Features/FocusFin.Logique.cs" Link="FocusFin.Logique.cs" /> <!-- L3 -->
+    <Compile Include="../Features/Baie.Logique.cs" Link="Baie.Logique.cs" /> <!-- Zaki B1 -->
+    <Compile Include="../Features/Baie.Decor.Logique.cs" Link="Baie.Decor.Logique.cs" /> <!-- baie de nuit : décor -->
     <None Include="fixtures/**" CopyToOutputDirectory="PreserveNewest" />
     <None Include="youtube_test.js" CopyToOutputDirectory="PreserveNewest" />
     <None Include="../Features/mobilic-prefill.js" Link="mobilic-prefill.js" CopyToOutputDirectory="PreserveNewest" />

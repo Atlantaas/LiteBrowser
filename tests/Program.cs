@@ -50,6 +50,8 @@ static class Program
         LendemainTests(); // L5 : Fajr de demain après ʿIshāʾ
         RessortTests(); // L2 (passe Inégalable)
         FocusFinTests(); // L3 (passe Inégalable)
+        BaieTests(); // Zaki B1 : branchements de la baie de nuit
+        BaieDecorTests(); // baie de nuit : décor, recadrage, noms, plongée, repli
         DesignGuard();
         await SuiviTests();
         WindowAndTabPlaceTests();
@@ -1906,5 +1908,237 @@ static class Program
         bool monte = true; float pp = 0, pe = 0; string ou = "";
         for (int ms = 0; ms <= 1200; ms += 4) { var x = FocusFin.A(ms); if (x.Pour < pp - 1e-5f || x.Ecrit < pe - 1e-5f) { monte = false; ou += $" {ms}ms:{pp}->{x.Pour}/{pe}->{x.Ecrit}"; } pp = x.Pour; pe = x.Ecrit; }
         Check("remplissage et écriture ne reculent jamais (image par image)", monte, ou);
+    }
+    // ---------- Zaki B1 : la baie de nuit (Features/Baie.Logique.cs) ----------
+    static void BaieTests()
+    {
+        Section("Baie de nuit : branchements");
+        Check("sensible : page de connexion (chemin)", Baie.Sensible("https://www.amazon.fr/ap/signin?x=1") && Baie.Sensible("https://site.fr/login") && Baie.Sensible("https://site.fr/mot-de-passe/oublie"));
+        Check("sensible : paiement et banques", Baie.Sensible("https://www.paypal.com/fr/home") && Baie.Sensible("https://pay.google.com/") && Baie.Sensible("https://boutique.fr/checkout/etape-2") && Baie.Sensible("https://clients.boursorama.com/"));
+        Check("sensible : comptes (accounts.google.com, login.microsoftonline.com)", Baie.Sensible("https://accounts.google.com/v3/signin") && Baie.Sensible("https://login.microsoftonline.com/"));
+        Check("pas sensible : sites ordinaires (YouTube, Gmail, Wikipédia, page « display »)", !Baie.Sensible("https://www.youtube.com/watch?v=abc") && !Baie.Sensible("https://mail.google.com/mail/u/0/") && !Baie.Sensible("https://fr.wikipedia.org/wiki/Paris") && !Baie.Sensible("https://site.fr/display/payant"));
+        Check("adresse publique : sans paramètres ni ancre", Baie.UrlPublique("https://example.org/page?jeton=secret#a") == "https://example.org/page" && Baie.UrlPublique("about:blank") == null && Baie.UrlPublique("chrome-extension://abc/popup.html") == null);
+        Check("montrable : jamais privé, interne ou sensible", Baie.Montrable("https://example.com/", false, false) && !Baie.Montrable("https://example.com/", true, false) && !Baie.Montrable("https://litebrowser.home/settings.html", false, true) && !Baie.Montrable("https://example.com/login", false, false));
+        Check("hôte affiché sans www", Baie.Hote("https://www.YouTube.com/x") == "youtube.com" && Baie.Hote("data:text/html,x") == "");
+        var urls = new List<string> { "https://www.youtube.com/watch?v=1", null, "https://youtube.com/feed/subscriptions/", "https://twitch.tv/m8" };
+        Check("favori → onglet : même page d'abord (www, barre finale)", Baie.OngletPourFavori("https://www.youtube.com/feed/subscriptions", urls) == 2);
+        Check("favori → onglet : jamais une autre page du même site (le clic ouvre l'adresse du favori)", Baie.OngletPourFavori("https://www.youtube.com/", urls) == -1 && Baie.OngletPourFavori("https://www.twitch.tv/", urls) == -1);
+        Check("repère « ouvert » : favori racine = n'importe quelle page du site ; favori précis = sa page seulement",
+            Baie.OngletRepere("https://www.youtube.com/", urls) == 0 && Baie.OngletRepere("https://www.twitch.tv/", urls) == 3
+            && Baie.OngletRepere("https://youtube.com/playlist?list=x", urls) == -1 && Baie.OngletRepere("https://www.youtube.com/feed/subscriptions", urls) == 2);
+        var meme = new List<string> { "http://127.0.0.1:8123/site4", "http://127.0.0.1:8123/site6" };
+        Check("plusieurs favoris du même site : /site7 n'ouvre ni /site4 ni /site6, /site6 bascule sur le sien, la racine voit le site ouvert",
+            Baie.OngletPourFavori("http://127.0.0.1:8123/site7", meme) == -1 && Baie.OngletRepere("http://127.0.0.1:8123/site7", meme) == -1
+            && Baie.OngletPourFavori("http://127.0.0.1:8123/site6/", meme) == 1 && Baie.OngletRepere("http://127.0.0.1:8123/", meme) == 0 && Baie.OngletPourFavori("http://127.0.0.1:8123/", meme) == -1);
+        Check("racine d'un site : chemin vide ou « / », sans paramètres", Baie.EstRacine("https://youtube.com") && Baie.EstRacine("https://youtube.com/") && !Baie.EstRacine("https://youtube.com/?q=1") && !Baie.EstRacine("https://youtube.com/feed") && !Baie.EstRacine("file:///c:/x"));
+        Check("favori → onglet : rien d'ouvert = -1 (adresses nulles sautées)", Baie.OngletPourFavori("https://github.com/", urls) == -1 && Baie.OngletPourFavori(null, urls) == -1);
+        var l = Enumerable.Range(0, 8).ToList();
+        Check("déplacer 0 → 5", Baie.Deplacer(l, 0, 5) && string.Join("", l) == "12345067");
+        Check("déplacer 7 → 0 puis place invalide refusée", Baie.Deplacer(l, 7, 0) && string.Join("", l) == "71234506" && !Baie.Deplacer(l, 0, 8) && !Baie.Deplacer(l, -1, 2) && string.Join("", l) == "71234506");
+        Check("adresse de favori : https ajouté", Baie.AdresseFavori("exemple.fr/page") == "https://exemple.fr/page" && Baie.AdresseFavori(" https://www.youtube.com ") == "https://www.youtube.com/");
+        Check("adresse de favori : refusée si ce n'est pas une adresse", Baie.AdresseFavori("youtube") == null && Baie.AdresseFavori("pas une adresse") == null && Baie.AdresseFavori("javascript:alert(1)") == null && Baie.AdresseFavori("") == null);
+        Check("nom par défaut : le site", Baie.NomParDefaut("https://www.youtube.com/feed") == "Youtube.com");
+        Check("délai : 250 ms de calme", Baie.Delai(0, 0) == 250 && Baie.Delai(0, 600) == 250);
+        Check("délai : jamais plus d'1 s après le 1er changement", Baie.Delai(0, 900) == 100 && Baie.Delai(0, 1200) == 1);
+        int envois = 0; long premier = -1, echeance = -1;
+        for (long t = 0; t <= 4000; t += 10)
+        {
+            if (t < 600 && t % 30 == 0) { if (echeance < 0) premier = t; echeance = t + Baie.Delai(premier, t); } // 20 onglets en 600 ms
+            if (echeance >= 0 && t >= echeance) { envois++; echeance = -1; }
+        }
+        Check("rafale de 20 changements en 600 ms : 1 ou 2 envois", envois is >= 1 and <= 2, envois + " envoi(s)");
+
+        var dir = new DirectoryInfo(AppContext.BaseDirectory);
+        while (dir != null && !File.Exists(Path.Combine(dir.FullName, "LiteBrowser.csproj"))) dir = dir.Parent;
+        if (dir == null) { Check("dossier du projet trouvé", false); return; }
+        var home = File.ReadAllText(Path.Combine(dir.FullName, "home.html"));
+        var js = Baie.CommunJs(home); var css = Baie.CommunCss(home);
+        Check("code repris de home.html : trouvé", js != null && css != null);
+        if (js == null || css == null) return;
+        foreach (var f in new[] { "function prayerInfo", "function renderNow", "function cdLoop", "function renderFocus", "function renderDtask", "function renderNuit", "function renderOmni", "function setHtml", "function renderStats", "window.BAIE_COMMUN = true" })
+            Check("code repris : " + f, js.Contains(f));
+        Check("code repris : matchs Gentle Mates et lives gardés ; ni tuiles, ni démarrage de l'accueil classique", js.Contains("function renderMatches") && js.Contains("function renderLives") && !js.Contains("function renderTiles") && !js.Contains("post({ type: 'ready' })") && !js.Contains("duckduckgo"));
+        Check("styles repris : polices et carte « Maintenant »", css.Contains("fonts/Figtree") && css.Contains(".now{") && !css.Contains("<style"));
+        Check("marque manquante : null (la baie le dit au lieu de casser)", Baie.CommunJs(home.Replace(Baie.MarqueRaccourcis, "")) == null && Baie.CommunJs(null) == null);
+        // L'accueil classique et la baie, fonction par fonction : chaque élément de home.html existe dans baie.html (sauf les tuiles,
+        // remplacées par les lieux et la liste des favoris), et chaque carte est rangée dans le tiroir de la baie.
+        var baieHtml = File.ReadAllText(Path.Combine(dir.FullName, "baie.html"));
+        var idsHome = System.Text.RegularExpressions.Regex.Matches(home.Split("<script>")[0], "id=\"([A-Za-z0-9]+)\"").Select(m => m.Groups[1].Value).Distinct().ToList();
+        var remplaces = new HashSet<string> { "tiles" };
+        var manquent = idsHome.Where(id => !remplaces.Contains(id) && !baieHtml.Contains($"id=\"{id}\"")).ToList();
+        Check($"baie = accueil classique : les {idsHome.Count} éléments de home.html sont tous là (matchs, lives, Bulle Focus, couvre-feu, minuteur, prières…)", manquent.Count == 0 && idsHome.Count > 30, string.Join(", ", manquent));
+        var tiroirIds = System.Text.RegularExpressions.Regex.Match(baieHtml, @"ids = \[([^\]]+)\];").Groups[1].Value;
+        Check("tiroir de la baie : Maintenant, tâche, Bulle Focus, couvre-feu et minuteur, onglets, prières, matchs, lives",
+            new[] { "now", "dtask", "focus", "nuit", "tabCard", "priCard", "mCard", "lives" }.All(id => tiroirIds.Contains($"'{id}'")), tiroirIds);
+        Check("baie : avatars des lives jamais chargés au repos (data-src, chargés tiroir ouvert ou en liste)", js.Contains("<img data-src=\"${esc(c.avatar)}\"") && !js.Contains("<img src=\"${esc(c.avatar)}\""));
+        foreach (var f in new[] { "renderMatches", "renderLives", "renderPrayers", "renderFocus", "renderNuit", "renderNow" })
+            Check("baie : appelle " + f + " (rien n'est caché par une fonction vide)", baieHtml.Contains(f + "()") && !baieHtml.Contains("window." + f + " = () => {}"));
+        try
+        {
+            var tmp = Path.Combine(Path.GetTempPath(), "baie-commun-test.js");
+            File.WriteAllText(tmp, js);
+            var psi = new System.Diagnostics.ProcessStartInfo("node", "--check \"" + tmp + "\"") { RedirectStandardError = true, UseShellExecute = false, CreateNoWindow = true };
+            using var p = System.Diagnostics.Process.Start(psi);
+            var err = p.StandardError.ReadToEnd(); p.WaitForExit(20000);
+            Check("code repris : JavaScript valide (node --check)", p.ExitCode == 0, err.Split('\n').FirstOrDefault());
+            File.Delete(tmp);
+        }
+        catch (Exception ex) { Console.WriteLine("  (node absent, vérification de syntaxe sautée : " + ex.Message + ")"); }
+        var baie = File.ReadAllText(Path.Combine(dir.FullName, "baie.html"));
+        int upper = System.Text.RegularExpressions.Regex.Matches(baie, @"text-transform\s*:\s*uppercase").Count, spacing = System.Text.RegularExpressions.Regex.Matches(baie, @"letter-spacing\s*:\s*\.?[1-9]").Count;
+        Check($"baie.html : aucune capitale espacée (uppercase {upper}, letter-spacing positif {spacing}), pas de cyan", upper == 0 && spacing == 0 && !System.Text.RegularExpressions.Regex.IsMatch(baie, @"#0ff\b|#00ffff|\bcyan\b|#22d3ee|#06b6d4", System.Text.RegularExpressions.RegexOptions.IgnoreCase));
+        Check("baie.html : styles et scripts repris, aucune icône externe", baie.Contains("href=\"baie-commun.css\"") && baie.Contains("src=\"baie-commun.js\"") && !baie.Contains("duckduckgo") && !baie.Contains("google.com/s2"));
+    }
+    // ---------- La baie de nuit : décor (Features/Baie.Decor.Logique.cs ; les mêmes calculs dans baie.html, comparés hors écran) ----------
+    static void BaieDecorTests()
+    {
+        Section("Baie de nuit : décor");
+        var dir = new DirectoryInfo(AppContext.BaseDirectory);
+        while (dir != null && !File.Exists(Path.Combine(dir.FullName, "LiteBrowser.csproj"))) dir = dir.Parent;
+        if (dir == null) { Check("dossier du projet trouvé", false); return; }
+        var lieuxJson = File.ReadAllText(Path.Combine(dir.FullName, "baie", "lieux.json"));
+        using var doc = System.Text.Json.JsonDocument.Parse(lieuxJson);
+        var root = doc.RootElement;
+        double[] A(System.Text.Json.JsonElement e) => e.EnumerateArray().Select(x => x.GetDouble()).ToArray();
+        var cam = root.GetProperty("cam").EnumerateArray().Select(A).ToArray();
+        int W = root.GetProperty("largeur").GetInt32(), H = root.GetProperty("hauteur").GetInt32();
+        double pire = 0;
+        foreach (var l in root.GetProperty("lieux").EnumerateArray())
+        {
+            var p = BaieDecor.Projeter(cam, root.GetProperty("lens").GetDouble(), root.GetProperty("capteur").GetDouble(), W, H, A(l.GetProperty("monde")));
+            var px = A(l.GetProperty("lumiere_px"));
+            pire = Math.Max(pire, p == null ? 1e9 : Math.Max(Math.Abs(p[0] - px[0]), Math.Abs(p[1] - px[1])));
+        }
+        Check("projection de la caméra : les 12 lieux retombent sur leur lumière (± 3 px sur 2560)", pire <= 3, $"écart maxi {pire:0.0} px");
+
+        var d = BaieDecor.Lire(lieuxJson, _ => false);
+        var codJ = root.GetProperty("codage");
+        Check("lieux.json lu : 12 lieux, taille 2560×1600, codage K et MAX repris du fichier (v5 : K 1024)", d != null && d.Lieux.Count == 12 && d.W == 2560 && d.H == 1600 && d.K == codJ.GetProperty("K").GetDouble() && d.Max == codJ.GetProperty("MAX").GetDouble(), $"K {d?.K} MAX {d?.Max}");
+        bool grisJ = codJ.TryGetProperty("niveaux_gris", out var ngJ) && ngJ.ValueKind == System.Text.Json.JsonValueKind.True;
+        Check("v5 (niveaux de gris) : chaque lieu a sa teinte, le village aussi", !grisJ || (d.Lieux.All(l => l.Teinte is { Length: 3 }) && d.VillageTeinte is { Length: 3 }), grisJ ? string.Join(",", d.Lieux[0].Teinte ?? Array.Empty<double>()) : "fichier sans niveaux de gris");
+        if (d == null) return;
+        Check("lieux : position en uv = lumiere_px / taille", Math.Abs(d.Lieux[0].U - 1415.5 / 2560) < 1e-6 && Math.Abs(d.Lieux[7].V - 1402.0 / 1600) < 1e-6);
+        Check("lieux : chaque boîte de lumière contient sa lumière et reste dans l'image",
+            d.Lieux.All(l => l.Boite[0] <= l.U && l.U <= l.Boite[0] + l.Boite[2] && l.Boite[1] <= l.V && l.V <= l.Boite[1] + l.Boite[3] && l.Boite[0] >= 0 && l.Boite[1] >= 0 && l.Boite[0] + l.Boite[2] <= 1.0000001 && l.Boite[1] + l.Boite[3] <= 1.0000001));
+        Check("lieux : boîte ± 3,5 rayons (le phare : 397 px de côté)", Math.Abs(d.Lieux[0].Boite[2] * 2560 - 2 * 3.5 * 113.3) < 1);
+        var gains = root.GetProperty("lieux").EnumerateArray().Select(l => l.GetProperty("gain_conseille").GetDouble()).ToList();
+        Check("lieux : gain conseillé de lieux.json, tel quel (v7 : plus de bonus de reflet)", d.Lieux.Select((l, i) => Math.Abs(l.Gain - Math.Clamp(gains[i], .05, 8)) < 1e-9).All(x => x) && gains.All(g => g > 0), string.Join(" ", gains));
+        Check("recherche : projetée sur l'eau, au milieu de la baie", d.RechU > .35 && d.RechU < .65 && d.RechV > .35 && d.RechV < .6 && d.RechL > .1 && d.RechL < .4, $"u {d.RechU:0.000} v {d.RechV:0.000} l {d.RechL:0.000}");
+        Check("sans gros plan : aucun proposé", d.Lieux.All(l => l.GrosBase == null && l.GrosLum == null));
+        var dg = BaieDecor.Lire(lieuxJson, f => f is "gros/base_g3.webp" or "gros/l3_g3.webp" or "gros/g5.webp" or "village.webp");
+        Check("gros plans : pris seulement s'ils existent (base + lumière, ou une seule image)", dg.Lieux[3].GrosBase == "gros/base_g3.webp" && dg.Lieux[3].GrosLum == "gros/l3_g3.webp" && dg.Lieux[5].GrosBase == "gros/g5.webp" && dg.Lieux[5].GrosLum == null && dg.Lieux[0].GrosBase == null && dg.Village && !dg.Prof);
+        var j = BaieDecor.Json(dg, "abc");
+        Check("decor.json : version, taille, lieux, recherche, gros plans", j.Contains("\"version\":\"abc\"") && j.Contains("\"W\":2560") && j.Contains("\"recherche\":{\"u\":") && j.Contains("\"gros\":{\"base\":\"gros/base_g3.webp\"") && j.Contains("\"gros\":null"));
+        Check("lieux.json illisible, vide ou sans lieux : pas de décor (la page prend la liste)", BaieDecor.Lire(null, null) == null && BaieDecor.Lire("{", null) == null && BaieDecor.Lire("{\"largeur\":10,\"hauteur\":10,\"lieux\":[]}", null) == null && BaieDecor.Lire("[1]", null) == null);
+        var mini = BaieDecor.Lire("{\"largeur\":1000,\"hauteur\":500,\"lieux\":[{\"lumiere_uv\":[0.5,0.5],\"boite_px\":[400,200,700,300]}],\"recherche\":{\"uv\":[0.3,0.6],\"larg_rel\":0.25}}", null);
+        Check("nouvelle version (v3) : boîte et recherche données telles quelles, valeurs par défaut sinon", mini != null && mini.Lieux.Count == 1 && Math.Abs(mini.Lieux[0].Boite[2] - .3) < 1e-9 && mini.Lieux[0].Gain == 1 && mini.RechU == .3 && mini.RechL == .25 && mini.K == 64);
+        Check("v2/v3 (lumières en couleur) : teinte ignorée même si présente, pas de teinte de village", mini.Lieux[0].Teinte == null && mini.VillageTeinte == null
+            && BaieDecor.Lire("{\"largeur\":100,\"hauteur\":100,\"codage\":{\"K\":64,\"MAX\":8},\"village_teinte\":[1,1,1],\"lieux\":[{\"lumiere_uv\":[0.5,0.5],\"teinte\":[1,0,0]}]}", null).Lieux[0].Teinte == null);
+        var v5 = BaieDecor.Lire("{\"largeur\":100,\"hauteur\":100,\"codage\":{\"K\":1024,\"MAX\":8,\"niveaux_gris\":true},\"village_teinte\":[0.9,0.7,0.5],\"lieux\":[{\"lumiere_uv\":[0.5,0.5],\"teinte\":[1,0.5,0.2]},{\"lumiere_uv\":[0.2,0.2]}]}", f => f == "village.webp");
+        var j5 = BaieDecor.Json(v5, "x");
+        Check("v5 : K 1024, teinte par lieu (chaude par défaut), teinte du village, écrites dans decor.json (t, vt)", v5.K == 1024 && v5.Lieux[0].Teinte.SequenceEqual(new[] { 1, .5, .2 }) && v5.Lieux[1].Teinte.SequenceEqual(new[] { 1, .6, .3 })
+            && v5.VillageTeinte.SequenceEqual(new[] { .9, .7, .5 }) && j5.Contains("\"t\":[1,0.5,0.2]") && j5.Contains("\"vt\":[0.9,0.7,0.5]") && j5.Contains("\"K\":1024"), j5.Length > 300 ? j5[..300] : j5);
+        Check("codage absurde (K ≤ 0) : pas de décor", BaieDecor.Lire("{\"largeur\":100,\"hauteur\":100,\"codage\":{\"K\":0},\"lieux\":[{\"lumiere_uv\":[0.5,0.5]}]}", null) == null);
+
+        // ---------- Recadrage ----------
+        var pts = d.Lieux.Select(l => (l.U, l.V)).ToList();
+        var c = BaieDecor.Recadrer(1440, 900, d.W, d.H, pts);
+        Check("1440×900 : plein écran, image entière (échelle 0,5625), cartes repliées en une ligne en haut à droite (360 × 36)", c.Large && Math.Abs(c.S - .5625) < 1e-9 && c.Ox == 0 && c.Oy == 0 && c.ColX == 1440 - 16 - 360 && c.ColHaut == 88 && c.ColBas == 124, $"{c}");
+        foreach (var (vw, vh) in new[] { (1440.0, 900.0), (1920, 1080), (1280, 800), (1366, 768), (1024, 640), (1000, 560), (800, 900), (800, 600), (600, 900), (2560, 1440), (1600, 1200), (1200, 500), (911, 430), (2560, 1300) })
+        {
+            var k = BaieDecor.Recadrer(vw, vh, d.W, d.H, pts);
+            bool couvre = (k.Ox <= 1e-9 && k.Oy <= 1e-9 && d.W * k.S + k.Ox >= vw - 1e-6 && d.H * k.S + k.Oy >= k.SceneH - 1e-6)
+                || (!k.Large && d.W * k.S >= BaieDecor.EtroitMin * vw - 1e-6 && k.Oy <= k.ColBas + 12 && k.SceneH <= Math.Max(vh, 560) + 1e-6); // en bande : l'image peut descendre sous la ligne des cartes et ne plus couvrir toute la largeur (bords fondus)
+            bool sousLigne = k.Large || pts.All(p => BaieDecor.Ecran(k, d.W, d.H, p.U, p.V).Y >= k.ColBas + 8 - 1e-6);
+            bool vus = pts.All(p => { var (x, y) = BaieDecor.Ecran(k, d.W, d.H, p.U, p.V); return x >= 0 && x <= vw && y >= 0 && y <= k.SceneH; });
+            bool horsCol = !k.Large || pts.All(p => { var (x, y) = BaieDecor.Ecran(k, d.W, d.H, p.U, p.V); return x < k.ColX - 12 || y > k.ColBas + 12; });
+            var r = BaieDecor.Recherche(k, d.W, d.H, d.RechU, d.RechV, d.RechL, vw);
+            bool rech = r.X >= 16 && r.X + r.L <= vw - 16 + 1e-6 && r.Y >= 84 && r.Y + r.Ht <= k.SceneH && r.L >= 200 && r.L <= 520 && (!k.Large || r.X + r.L < k.ColX - 8 || r.Y > k.ColBas + 8);
+            Check($"recadrage {vw}×{vh} ({(k.Large ? "large" : "étroit")}) : l'image couvre la scène, 12 lumières visibles, aucune sous la ligne des cartes, recherche à sa place",
+                couvre && vus && horsCol && rech && sousLigne, $"s {k.S:0.000} ox {k.Ox:0} oy {k.Oy:0} scène {k.SceneH:0} · recherche {r.X:0},{r.Y:0} {r.L:0}");
+        }
+        var bas80 = BaieDecor.Recadrer(911, 430, d.W, d.H, pts, 80); var bas0 = BaieDecor.Recadrer(911, 430, d.W, d.H, pts);
+        Check("1366×768 à 150 % (911×430) : la scène rapetisse pour laisser « Et aussi » dans la fenêtre (au plus bas : 62 % de la largeur)", !bas80.Large && bas80.S < bas0.S && (bas80.SceneH + 80 <= 430 + 1e-6 || Math.Abs(d.W * bas80.S - BaieDecor.EtroitMin * 911) < 1e-6), $"scène {bas80.SceneH:0} + 80 · s {bas80.S:0.000} / {bas0.S:0.000}");
+        foreach (var (vw, vh) in new[] { (1904.0, 950.0), (1904, 947), (1904, 940), (1904, 990), (1904, 1013), (1920, 940) })
+        {
+            var k = BaieDecor.Recadrer(vw, vh, d.W, d.H, pts);
+            Check($"écran 1920×1080, fenêtre agrandie ({vw}×{vh}) : décor plein écran (pas de bande ni de défilement), lumières hors du texte de l'en-tête", k.Large && k.SceneH == vh
+                && pts.All(p => { var (x, y) = BaieDecor.Ecran(k, d.W, d.H, p.U, p.V); return y <= vh - 8 && (y >= BaieDecor.HautEntete || (y >= BaieDecor.HautMilieu && x >= BaieDecor.EnteteG && x + BaieDecor.NomD <= k.ColX - 12)); }), $"large {k.Large} s {k.S:0.000} oy {k.Oy:0}");
+        }
+        var e = BaieDecor.Recadrer(800, 900, d.W, d.H, pts);
+        Check("800×900 : bande de décor en haut (cartes dessous), toute la largeur couverte", !e.Large && e.SceneH < 900 && d.W * e.S >= 800, $"scène {e.SceneH:0} px");
+
+        // ---------- Noms ----------
+        var lab = d.Lieux.Select(l => { var (x, y) = BaieDecor.Ecran(c, d.W, d.H, l.U, l.V); return (x, y, l.R * d.W * c.S); }).ToList();
+        var tailles = d.Lieux.Select((l, i) => (90.0 + (i % 4) * 22, 28.0)).ToList();
+        var rr = BaieDecor.Recherche(c, d.W, d.H, d.RechU, d.RechV, d.RechL, 1440);
+        { // une lumière de favori sous le champ : il glisse au plus près, sans la couvrir ; sans lumière dessous, il ne bouge pas
+            var milieu = (rr.X + rr.L / 2, rr.Y + rr.Ht / 2);
+            var r2 = BaieDecor.Recherche(c, d.W, d.H, d.RechU, d.RechV, d.RechL, 1440, new[] { milieu });
+            bool couvre = milieu.Item1 > r2.X - 8 && milieu.Item1 < r2.X + r2.L + 8 && milieu.Item2 > r2.Y - 8 && milieu.Item2 < r2.Y + r2.Ht + 8;
+            var r3 = BaieDecor.Recherche(c, d.W, d.H, d.RechU, d.RechV, d.RechL, 1440, new[] { (5.0, 5.0) });
+            Check("recherche : glisse pour ne jamais couvrir une lumière de favori, au plus près (≤ 64 px), immobile sinon", !couvre && Math.Abs(r2.Y - rr.Y) <= 64 && r2.X == rr.X && r3 == rr, $"{rr.Y:0} → {r2.Y:0}");
+        }
+        var obst = new List<BaieDecor.Rect> { new(rr.X, rr.Y, rr.L, rr.Ht), new(c.ColX - 8, c.ColHaut - 8, BaieDecor.LigneW + 16, c.ColBas - c.ColHaut + 16) };
+        var bornes = new BaieDecor.Rect(8, 70, 1440 - 16, 900 - 76);
+        var noms = BaieDecor.PlacerNoms(lab, tailles, obst, bornes);
+        bool chev = false;
+        for (int i = 0; i < noms.Count; i++) for (int k = i + 1; k < noms.Count; k++) if (noms[i].Ou.Touche(noms[k].Ou, 0)) chev = true;
+        Check("noms (1440×900, 12 sites) : aucun ne se chevauche, ni sur la recherche ni sur la colonne, tous dans la page",
+            !chev && noms.All(n => n.Ou.Dans(bornes) && !obst.Any(o => o.Touche(n.Ou, 0))), string.Join(" ", noms.Select(n => n.Cote)));
+        Check("noms : collés à leur lumière (à moins de 40 px du bord du nom)", noms.Select((n, i) => Math.Max(Math.Max(n.Ou.X - lab[i].Item1, lab[i].Item1 - (n.Ou.X + n.Ou.W)), Math.Max(n.Ou.Y - lab[i].Item2, lab[i].Item2 - (n.Ou.Y + n.Ou.H)))).All(g => g <= 40));
+        var bord = BaieDecor.PlacerNoms(new List<(double, double, double)> { (1400, 300, 10) }, new List<(double, double)> { (120, 28) }, null, new BaieDecor.Rect(0, 0, 1440, 900));
+        Check("nom d'une lumière au bord droit : posé à gauche", bord[0].Cote == 'g' && bord[0].Ou.X + 120 <= 1400);
+        var plein = BaieDecor.PlacerNoms(new List<(double, double, double)> { (50, 50, 10) }, new List<(double, double)> { (120, 28) }, new List<BaieDecor.Rect> { new(0, 0, 200, 200) }, new BaieDecor.Rect(0, 0, 200, 200));
+        Check("nom sans place libre : gardé dans les bornes", plein[0].Ou.Dans(new BaieDecor.Rect(0, 0, 200, 200)));
+        var gene = BaieDecor.PlacerNoms(new List<(double, double, double)> { (300, 300, 10) }, new List<(double, double)> { (100, 28) }, new List<BaieDecor.Rect> { new(310, 250, 200, 100), new(150, 280, 140, 40), new(240, 318, 120, 60), new(240, 220, 120, 62) }, new BaieDecor.Rect(0, 0, 1000, 1000));
+        Check("nom sans place libre : posé là où il recouvre le moins (en bas à gauche : 1 812 px² contre 2 800 à sa gauche)", gene[0].Cote == 'g' && gene[0].Ou.Y == 312 && gene[0].Ou.X == 186, $"{gene[0]}");
+
+        // ---------- Lumières, plongée, repli ----------
+        Check("lumière : éteinte sans favori, veilleuse si fermé, pleine si ouvert, moitié si endormi",
+            BaieDecor.Intensite(0, true, 1) == 0 && BaieDecor.Intensite(1, false, 1) == 6 && BaieDecor.Intensite(2, false, 1) == 22 && BaieDecor.Intensite(3, false, 1) == 7 && BaieDecor.Intensite(2, false, .5) == 11);
+        Check("lumière : monte un peu au survol (ouvert ×1,35, fermé ×1,5)", BaieDecor.Intensite(2, true, 1) > 22 && BaieDecor.Intensite(2, true, 1) < 31 && BaieDecor.Intensite(1, true, 1) == 9);
+        Check("plongée : 700 ms les 3 premières fois, puis 350 ms", BaieDecor.DureePlongee(0, false) == 700 && BaieDecor.DureePlongee(2, false) == 700 && BaieDecor.DureePlongee(3, false) == 350 && BaieDecor.DureePlongee(40, false) == 350);
+        Check("mouvement réduit : ni plongée ni remontée", BaieDecor.DureePlongee(0, true) == 0 && BaieDecor.DureeRemontee(true) == 0 && BaieDecor.DureeRemontee(false) == 300);
+        var p0 = BaieDecor.Plongee(0, 700); var p1 = BaieDecor.Plongee(700, 700); var pm = BaieDecor.Plongee(200, 700);
+        Check("plongée : part de la baie (zoom 1, ni gros plan ni lueur), finit ×5 sur le gros plan dans la lueur chaude (jamais pleine : le lieu reste visible)", p0.Zoom == 1 && p0.Chaud == 0 && p0.Gros == 0 && p1.Zoom == 5 && p1.Chaud == BaieDecor.ChaudMax && BaieDecor.ChaudMax < .9 && p1.Gros == 1);
+        var dec = Enumerable.Range(0, 71).Select(k => BaieDecor.Plongee(k * 10, 700)).ToList();
+        Check("plongée : le gros plan est net avant que la lueur ne grandisse (rien ne cache le lieu pendant sa découverte)", dec.All(x => x.Chaud == 0 || x.Gros >= .99) && dec.Count(x => x.Gros >= .99 && x.Chaud < .1) >= 3);
+        Check("si la page tarde : la lueur respire doucement (± 7 % au plus) puis s'arrête (4,8 s)", Enumerable.Range(0, 100).All(k => { var f = BaieDecor.Respire(k * 50); return f <= 1 && f >= .93; }) && BaieDecor.Respire(1200) < .96 && BaieDecor.Respire(4800) == 1 && BaieDecor.Respire(9000) == 1);
+        Check("plongée : l'essentiel du mouvement au début (à 200 ms sur 700, déjà plus de 60 %)", pm.E > .6, $"{pm.E:0.00}");
+        bool monte = true; double pe = -1;
+        for (int ms = 0; ms <= 760; ms += 5) { var x = BaieDecor.Plongee(ms, 700); if (x.E < pe || x.Chaud < 0 || x.Chaud > 1) monte = false; pe = x.E; }
+        Check("plongée : ne recule jamais, lueur entre 0 et 1, rien au-delà de la fin", monte && BaieDecor.Plongee(5000, 700) == p1 && BaieDecor.Plongee(10, 0) == p1);
+        var r0 = BaieDecor.Remontee(0, 300); var r1 = BaieDecor.Remontee(300, 300);
+        Check("remontée : part du gros plan (×4, lueur douce), revient à la baie (zoom 1, ni gros plan ni lueur)", r0.Zoom == 4 && r0.Gros == 1 && Math.Abs(r0.Chaud - .45) < 1e-9 && r1.Zoom == 1 && r1.Chaud == 0 && r1.Gros == 0);
+        Check("repli : liste si choisie, sans WebGL, image manquante, ou première image > 150 ms",
+            BaieDecor.Vue(true, false, true, true, 0) == "liste" && BaieDecor.Vue(false, false, false, true, 0) == "liste" && BaieDecor.Vue(false, false, true, false, 0) == "liste" && BaieDecor.Vue(false, false, true, true, 151) == "liste");
+        Check("repli : décor fixe en mouvement réduit, la baie sinon (150 ms tout juste : la baie)", BaieDecor.Vue(false, true, true, true, 20) == "fixe" && BaieDecor.Vue(false, false, true, true, 150) == "baie");
+
+        // ---------- Lisibilité et page ----------
+        var blanc = (255, 255, 255);
+        // au repos : texte clair à l'ombre douce, sans pastille (contraste mesuré sur le décor réel par baie-visuel) ;
+        // au survol, au clavier et en contraste élevé le fond revient : il doit suffire même sur une lumière blanche
+        var survol = BaieDecor.Voile((12, 14, 16), .88, blanc); var ligneF = BaieDecor.Voile((12, 14, 16), .92, blanc); var bouton = BaieDecor.Voile((10, 12, 14), .82, blanc);
+        var html = File.ReadAllText(Path.Combine(dir.FullName, "baie.html"));
+        Check("noms et boutons : sans pastille au repos, fond au survol / clavier / contraste élevé (couleurs vérifiées ici)", html.Contains("background:transparent;border:1px solid transparent;color:#E9E5DD") && html.Contains(".lieu.ouvert{color:#FFF8EE}")
+            && html.Contains(".lieu.ouvert .et{color:#E2F4E9}") && html.Contains("font-weight:600;color:#ECEEF1") && html.Contains(".lieu.vu,.lieu:hover,.lieu:focus-visible{background:rgba(12,14,16,.88)")
+            && html.Contains("body.decor .qb:hover,body.decor .qb:focus-visible{background:rgba(10,12,14,.82)") && html.Contains("@media (prefers-contrast:more)") && html.Contains("@media (forced-colors:active)"));
+        double cf = BaieDecor.Contraste((233, 229, 221), survol), co = BaieDecor.Contraste((255, 248, 238), survol), ce = BaieDecor.Contraste((226, 244, 233), survol), cz = BaieDecor.Contraste((236, 238, 241), survol),
+            cl = BaieDecor.Contraste((236, 231, 222), ligneF), cb = BaieDecor.Contraste((236, 231, 222), bouton);
+        Check("au survol ou au clavier, même sur une lumière blanche (pire cas) : 4,5:1 au moins", new[] { cf, co, ce, cz, cl, cb }.All(x => x >= 4.5), $"nom {cf:0.0}, ouvert {co:0.0}, « ouvert » {ce:0.0}, « endormi » {cz:0.0}, ligne {cl:0.0}, bouton {cb:0.0}");
+        Check("baie.html : aucune requête externe possible (pas d'http dans les sources d'images, styles ni scripts ; un lien <a href> ne charge rien)", !System.Text.RegularExpressions.Regex.IsMatch(html, @"(src|url)\(?=?[""']?https?://|<link[^>]+href=[""']?https?://", System.Text.RegularExpressions.RegexOptions.IgnoreCase));
+        var m = System.Text.RegularExpressions.Regex.Matches(html, @"<script>([\s\S]*?)</script>");
+        try
+        {
+            var tmp = Path.Combine(Path.GetTempPath(), "baie-page-test.js");
+            File.WriteAllText(tmp, string.Join("\n;\n", m.Select(x => x.Groups[1].Value)));
+            var psi = new System.Diagnostics.ProcessStartInfo("node", "--check \"" + tmp + "\"") { RedirectStandardError = true, UseShellExecute = false, CreateNoWindow = true };
+            using var pr = System.Diagnostics.Process.Start(psi);
+            var err = pr.StandardError.ReadToEnd(); pr.WaitForExit(20000);
+            Check("baie.html : script valide (node --check)", m.Count >= 1 && pr.ExitCode == 0, err.Split('\n').FirstOrDefault());
+            File.Delete(tmp);
+        }
+        catch (Exception ex) { Console.WriteLine("  (node absent, vérification de syntaxe sautée : " + ex.Message + ")"); }
     }
 }

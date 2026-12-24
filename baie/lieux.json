@@ -1,0 +1,596 @@
+{
+ "cadrage": "a",
+ "largeur": 2560,
+ "hauteur": 1600,
+ "lieux": [
+  {
+   "i": 0,
+   "nom": "Le phare",
+   "sorte": "phare",
+   "lumiere_px": [
+    1415.5,
+    239.8
+   ],
+   "sol_px": [
+    1407.3,
+    291.4
+   ],
+   "rayon_px": 113.3,
+   "distance_m": 797.4,
+   "monde": [
+    126.0,
+    541.0,
+    36.3
+   ],
+   "rayon_m": 40,
+   "lumiere_uv": [
+    0.55293,
+    0.14988
+   ],
+   "rayon_rel": 0.04426,
+   "site_maquette": "YouTube",
+   "ouvert_maquette": true,
+   "lumiere": "l0.webp",
+   "gros_plan": {
+    "base": "rendus/gros/base_g0.npy",
+    "lumiere": "rendus/gros/l0_g0.npy",
+    "taille": [
+     1440,
+     900
+    ],
+    "recul": 0.14
+   },
+   "gain_conseille": 0.704,
+   "teinte": [
+    1.0,
+    0.6,
+    0.3
+   ]
+  },
+  {
+   "i": 1,
+   "nom": "Le belvédère",
+   "sorte": "belvedere",
+   "lumiere_px": [
+    955.7,
+    500.0
+   ],
+   "sol_px": [
+    956.1,
+    502.7
+   ],
+   "rayon_px": 54.3,
+   "distance_m": 756.88,
+   "monde": [
+    -37.7,
+    453.0,
+    12.3
+   ],
+   "rayon_m": 18,
+   "lumiere_uv": [
+    0.37332,
+    0.3125
+   ],
+   "rayon_rel": 0.02121,
+   "site_maquette": "Google Maps",
+   "ouvert_maquette": true,
+   "lumiere": "l1.webp",
+   "gros_plan": {
+    "base": "rendus/gros/base_g1.npy",
+    "lumiere": "rendus/gros/l1_g1.npy",
+    "taille": [
+     1440,
+     900
+    ],
+    "recul": 0.14
+   },
+   "gain_conseille": 2.5,
+   "teinte": [
+    1.0,
+    0.6,
+    0.3
+   ]
+  },
+  {
+   "i": 2,
+   "nom": "La cabane sur pilotis",
+   "sorte": "pilotis",
+   "lumiere_px": [
+    718.3,
+    793.1
+   ],
+   "sol_px": [
+    725.7,
+    796.1
+   ],
+   "rayon_px": 52.9,
+   "distance_m": 694.71,
+   "monde": [
+    -111.1,
+    343.4,
+    5.2
+   ],
+   "rayon_m": 16,
+   "lumiere_uv": [
+    0.28059,
+    0.49569
+   ],
+   "rayon_rel": 0.02066,
+   "site_maquette": "Netflix",
+   "ouvert_maquette": false,
+   "lumiere": "l2.webp",
+   "gros_plan": {
+    "base": "rendus/gros/base_g2.npy",
+    "lumiere": "rendus/gros/l2_g2.npy",
+    "taille": [
+     1440,
+     900
+    ],
+    "recul": 0.14
+   },
+   "gain_conseille": 1.409,
+   "teinte": [
+    1.0,
+    0.6,
+    0.3
+   ]
+  },
+  {
+   "i": 3,
+   "nom": "La maison de l'îlot",
+   "sorte": "ilot",
+   "lumiere_px": [
+    1756.0,
+    620.4
+   ],
+   "sol_px": [
+    1753.9,
+    628.7
+   ],
+   "rayon_px": 56.2,
+   "distance_m": 718.38,
+   "monde": [
+    214.5,
+    373.2,
+    18.2
+   ],
+   "rayon_m": 18,
+   "lumiere_uv": [
+    0.68594,
+    0.38775
+   ],
+   "rayon_rel": 0.02195,
+   "site_maquette": "Notion",
+   "ouvert_maquette": false,
+   "lumiere": "l3.webp",
+   "gros_plan": {
+    "base": "rendus/gros/base_g3.npy",
+    "lumiere": "rendus/gros/l3_g3.npy",
+    "taille": [
+     1440,
+     900
+    ],
+    "recul": 0.14
+   },
+   "gain_conseille": 0.998,
+   "teinte": [
+    1.0,
+    0.6,
+    0.3
+   ]
+  },
+  {
+   "i": 4,
+   "nom": "Le fanal du môle",
+   "sorte": "mole",
+   "lumiere_px": [
+    1596.7,
+    1070.8
+   ],
+   "sol_px": [
+    1609.5,
+    1043.3
+   ],
+   "rayon_px": 56.6,
+   "distance_m": 636.7,
+   "monde": [
+    139.5,
+    224.0,
+    6.4
+   ],
+   "rayon_m": 16,
+   "lumiere_uv": [
+    0.62371,
+    0.66925
+   ],
+   "rayon_rel": 0.02211,
+   "site_maquette": "Windy",
+   "ouvert_maquette": false,
+   "lumiere": "l4.webp",
+   "gros_plan": {
+    "base": "rendus/gros/base_g4.npy",
+    "lumiere": "rendus/gros/l4_g4.npy",
+    "taille": [
+     1440,
+     900
+    ],
+    "recul": 0.14
+   },
+   "gain_conseille": 2.159,
+   "teinte": [
+    1.0,
+    0.6,
+    0.3
+   ]
+  },
+  {
+   "i": 5,
+   "nom": "La paillote",
+   "sorte": "paillote",
+   "lumiere_px": [
+    1100.2,
+    1019.8
+   ],
+   "sol_px": [
+    1100.7,
+    1024.4
+   ],
+   "rayon_px": 64.0,
+   "distance_m": 641.3,
+   "monde": [
+    2.0,
+    250.0,
+    10.8
+   ],
+   "rayon_m": 18,
+   "lumiere_uv": [
+    0.42977,
+    0.63738
+   ],
+   "rayon_rel": 0.025,
+   "site_maquette": "Spotify",
+   "ouvert_maquette": true,
+   "lumiere": "l5.webp",
+   "gros_plan": {
+    "base": "rendus/gros/base_g5.npy",
+    "lumiere": "rendus/gros/l5_g5.npy",
+    "taille": [
+     1440,
+     900
+    ],
+    "recul": 0.14
+   },
+   "gain_conseille": 0.904,
+   "teinte": [
+    1.0,
+    0.6,
+    0.3
+   ]
+  },
+  {
+   "i": 6,
+   "nom": "Le kiosque",
+   "sorte": "kiosque",
+   "lumiere_px": [
+    1461.2,
+    1201.4
+   ],
+   "sol_px": [
+    1460.4,
+    1207.5
+   ],
+   "rayon_px": 66.8,
+   "distance_m": 609.46,
+   "monde": [
+    96.0,
+    186.0,
+    9.7
+   ],
+   "rayon_m": 18,
+   "lumiere_uv": [
+    0.57078,
+    0.75088
+   ],
+   "rayon_rel": 0.02609,
+   "site_maquette": "Le Monde",
+   "ouvert_maquette": true,
+   "lumiere": "l6.webp",
+   "gros_plan": {
+    "base": "rendus/gros/base_g6.npy",
+    "lumiere": "rendus/gros/l6_g6.npy",
+    "taille": [
+     1440,
+     900
+    ],
+    "recul": 0.14
+   },
+   "gain_conseille": 1.6,
+   "teinte": [
+    1.0,
+    0.6,
+    0.3
+   ]
+  },
+  {
+   "i": 7,
+   "nom": "La place du village",
+   "sorte": "place",
+   "lumiere_px": [
+    2146.3,
+    1402.0
+   ],
+   "sol_px": [
+    2141.1,
+    1408.3
+   ],
+   "rayon_px": 115.5,
+   "distance_m": 577.9,
+   "monde": [
+    262.0,
+    116.0,
+    8.6
+   ],
+   "rayon_m": 30,
+   "lumiere_uv": [
+    0.8384,
+    0.87625
+   ],
+   "rayon_rel": 0.04512,
+   "site_maquette": "Leboncoin",
+   "ouvert_maquette": false,
+   "lumiere": "l7.webp",
+   "gros_plan": {
+    "base": "rendus/gros/base_g7.npy",
+    "lumiere": "rendus/gros/l7_g7.npy",
+    "taille": [
+     1440,
+     900
+    ],
+    "recul": 0.14
+   },
+   "gain_conseille": 1.002,
+   "teinte": [
+    1.0,
+    0.6,
+    0.3
+   ]
+  },
+  {
+   "i": 8,
+   "nom": "La serre",
+   "sorte": "serre",
+   "lumiere_px": [
+    503.5,
+    1113.5
+   ],
+   "sol_px": [
+    506.3,
+    1118.4
+   ],
+   "rayon_px": 71.3,
+   "distance_m": 583.03,
+   "monde": [
+    -150.0,
+    214.0,
+    47.1
+   ],
+   "rayon_m": 18,
+   "lumiere_uv": [
+    0.19668,
+    0.69594
+   ],
+   "rayon_rel": 0.02785,
+   "site_maquette": "Marmiton",
+   "ouvert_maquette": true,
+   "lumiere": "l8.webp",
+   "gros_plan": {
+    "base": "rendus/gros/base_g8.npy",
+    "lumiere": "rendus/gros/l8_g8.npy",
+    "taille": [
+     1440,
+     900
+    ],
+    "recul": 0.14
+   },
+   "gain_conseille": 0.35,
+   "teinte": [
+    1.0,
+    0.6,
+    0.3
+   ]
+  },
+  {
+   "i": 9,
+   "nom": "Le moulin",
+   "sorte": "moulin",
+   "lumiere_px": [
+    292.4,
+    810.4
+   ],
+   "sol_px": [
+    277.9,
+    817.5
+   ],
+   "rayon_px": 65.0,
+   "distance_m": 642.27,
+   "monde": [
+    -221.0,
+    318.0,
+    44.7
+   ],
+   "rayon_m": 18,
+   "lumiere_uv": [
+    0.11422,
+    0.5065
+   ],
+   "rayon_rel": 0.02539,
+   "site_maquette": "GitHub",
+   "ouvert_maquette": true,
+   "lumiere": "l9.webp",
+   "gros_plan": {
+    "base": "rendus/gros/base_g9.npy",
+    "lumiere": "rendus/gros/l9_g9.npy",
+    "taille": [
+     1440,
+     900
+    ],
+    "recul": 0.14
+   },
+   "gain_conseille": 0.769,
+   "teinte": [
+    1.0,
+    0.6,
+    0.3
+   ]
+  },
+  {
+   "i": 10,
+   "nom": "La maison isolée",
+   "sorte": "maison",
+   "lumiere_px": [
+    461.9,
+    484.1
+   ],
+   "sol_px": [
+    463.1,
+    483.4
+   ],
+   "rayon_px": 51.5,
+   "distance_m": 717.9,
+   "monde": [
+    -189.3,
+    443.2,
+    43.8
+   ],
+   "rayon_m": 16,
+   "lumiere_uv": [
+    0.18043,
+    0.30256
+   ],
+   "rayon_rel": 0.02012,
+   "site_maquette": "Gmail",
+   "ouvert_maquette": true,
+   "lumiere": "l10.webp",
+   "gros_plan": {
+    "base": "rendus/gros/base_g10.npy",
+    "lumiere": "rendus/gros/l10_g10.npy",
+    "taille": [
+     1440,
+     900
+    ],
+    "recul": 0.14
+   },
+   "gain_conseille": 0.789,
+   "teinte": [
+    1.0,
+    0.6,
+    0.3
+   ]
+  },
+  {
+   "i": 11,
+   "nom": "L'observatoire",
+   "sorte": "observatoire",
+   "lumiere_px": [
+    236.0,
+    266.6
+   ],
+   "sol_px": [
+    241.1,
+    270.0
+   ],
+   "rayon_px": 51.8,
+   "distance_m": 718.0,
+   "monde": [
+    -255.5,
+    504.8,
+    84.0
+   ],
+   "rayon_m": 16,
+   "lumiere_uv": [
+    0.09219,
+    0.16663
+   ],
+   "rayon_rel": 0.02023,
+   "site_maquette": "Wikipédia",
+   "ouvert_maquette": true,
+   "lumiere": "l11.webp",
+   "gros_plan": {
+    "base": "rendus/gros/base_g11.npy",
+    "lumiere": "rendus/gros/l11_g11.npy",
+    "taille": [
+     1440,
+     900
+    ],
+    "recul": 0.14
+   },
+   "gain_conseille": 1.801,
+   "teinte": [
+    1.0,
+    0.6,
+    0.3
+   ]
+  }
+ ],
+ "cam": [
+  [
+   0.9961947202682495,
+   0.07051046937704086,
+   -0.051228854805231094,
+   24.0
+  ],
+  [
+   -0.08715572953224182,
+   0.8059384226799011,
+   -0.5855485796928406,
+   -80.0
+  ],
+  [
+   -4.395644959132028e-10,
+   0.5877852439880371,
+   0.80901700258255,
+   566.0
+  ],
+  [
+   0.0,
+   0.0,
+   0.0,
+   1.0
+  ]
+ ],
+ "lens": 32.0,
+ "capteur": 36.0,
+ "recherche": {
+  "centre": [
+   94.0,
+   339.0
+  ],
+  "larg": 190.0,
+  "prof": 26.0,
+  "ecran_uv": [
+   0.5417,
+   0.4778
+  ],
+  "ecran_px_1440": [
+   560,
+   58,
+   29
+  ],
+  "note": "v3 : champ à plat en verre sombre (pas couché en perspective), centré sur ce point de l'eau ; ecran_px_1440 = largeur, hauteur, rayon dans une vue 1440 x 900"
+ },
+ "plongee": 0,
+ "village_teinte": [
+  1.0,
+  0.6,
+  0.3
+ ],
+ "codage": {
+  "K": 1024.0,
+  "MAX": 8.0,
+  "formule": "v = log2(1 + x*K) / log2(1 + K*MAX)",
+  "prof": "log2(z) / log2(30000), demi-taille",
+  "niveaux_gris": true,
+  "lumieres": "l0..l11.webp et village.webp : webp sans pertes, R=G=B = luminance codée par la formule ; couleur = luminance x teinte du lieu",
+  "base": "base.webp : couleur (avec pertes, qualité 92), même formule, éclats de lune déjà dedans"
+ }
+}

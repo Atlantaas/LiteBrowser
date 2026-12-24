@@ -1,0 +1,1517 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Nouvel onglet</title>
+<!-- Accueil « la baie de nuit ». Deux vues sur les mêmes données :
+     - la baie (décor de nuit vu d'en haut, chaque favori est un lieu éclairé, l'ouvrir est une plongée vers sa lumière) ;
+     - la liste (lot B1), gardée telle quelle : repli si pas de WebGL, image manquante ou illisible, machine lente,
+       ou si on la choisit (bouton « Liste »). Mouvement réduit : le décor reste, fixe, sans plongée.
+     Styles et scripts de l'accueil classique repris tels quels : baie-commun.css / baie-commun.js, extraits de home.html
+     au démarrage (Features/Baie.Logique.cs). Images du décor : baie/ (Features/Baie.cs les copie, decor.json dit où est quoi).
+     Les calculs (recadrage, noms, plongée, repli) existent aussi en C# (Features/Baie.Decor.Logique.cs), testés et comparés. -->
+<link rel="stylesheet" href="baie-commun.css">
+<style>
+/* ---- Liste (lot B1) : favoris, onglets ouverts, menu, avis ---- */
+.bgrid{display:grid;grid-template-columns:minmax(0,1fr) 340px;gap:16px;margin-top:24px;align-items:start}
+.bside{display:flex;flex-direction:column;gap:16px;min-width:0}
+@media (max-width:880px){.bgrid{grid-template-columns:minmax(0,1fr)}}
+.card-n{color:var(--sub);font-size:12px;margin-left:8px;font-family:var(--mono);font-variant-numeric:tabular-nums}
+.card-t .card-n{font-weight:400}
+.fl,.tl{list-style:none;margin:0;padding:0}
+.fl{display:grid;grid-template-columns:repeat(auto-fill,minmax(200px,1fr));gap:2px}
+.fv{position:relative;display:flex;align-items:center;border-radius:6px;min-width:0}
+.fv:hover,.fv:focus-within{background:var(--hover)}
+.fv.drag{opacity:.4}
+.fv.av::before,.fv.ap::after{content:"";position:absolute;top:6px;bottom:6px;width:2px;border-radius:1px;background:var(--accent)}
+.fv.av::before{left:-2px}
+.fv.ap::after{right:-2px}
+.fa{flex:1;min-width:0;display:flex;align-items:center;gap:10px;min-height:48px;padding:4px 4px 4px 8px;border-radius:6px;cursor:pointer}
+.ico{width:28px;height:28px;flex:none;display:grid;place-items:center;border-radius:6px;background:var(--field);border:1px solid var(--line);color:var(--sub);font:600 13px/1 var(--ui);overflow:hidden}
+.ico img{width:16px;height:16px;display:block}
+.fx{min-width:0;flex:1}
+.nm{display:block;font-size:14px;line-height:1.3;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.hs{display:block;font-size:12px;line-height:1.3;color:var(--sub);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.op{flex:none;display:inline-flex;align-items:center;gap:5px;font-size:12px;color:var(--pos);padding-right:2px}
+.op::before{content:"";width:6px;height:6px;border-radius:50%;background:currentColor}
+.op.zz{color:var(--sub)}
+.op.zz::before{background:transparent;border:1px solid currentColor;box-sizing:border-box}
+.more{flex:none;width:32px;height:32px;margin-right:4px;border:0;border-radius:6px;background:none;color:var(--sub);cursor:pointer;font:600 16px/1 var(--ui);opacity:0}
+.fv:hover .more,.fv:focus-within .more,.more:focus-visible,.more[aria-expanded="true"]{opacity:1}
+.more:hover{color:var(--text);background:var(--strip)}
+@media (hover:none){.more{opacity:1}}
+input.ren{flex:none;width:100%;height:28px;padding:0 6px;border:1px solid var(--accent);border-radius:4px;background:var(--field);font:400 14px var(--ui)}
+.tb{display:flex;align-items:center;gap:10px;width:100%;min-height:44px;padding:4px 8px;border:0;border-radius:6px;background:none;color:var(--text);text-align:left;font:inherit;cursor:pointer}
+.tb:hover{background:var(--hover)}
+.tb .ico{width:24px;height:24px;font-size:12px}
+.tb .fl2{flex:none;font-size:12px;color:var(--sub)}
+.tb.on .fl2{color:var(--accent)}
+.fhelp{color:var(--sub);font-size:12px;margin:8px 4px 0}
+.qadd{flex:none;height:36px}
+.qadd[hidden]{display:none}
+.menu{position:fixed;z-index:60;min-width:230px;background:var(--bar);border:1px solid var(--line);border-radius:8px;padding:4px;box-shadow:0 8px 24px rgba(0,0,0,.28)}
+.menu[hidden]{display:none}
+.menu button{display:flex;align-items:center;gap:10px;width:100%;height:36px;padding:0 12px;border:0;border-radius:6px;background:none;color:var(--text);font:400 14px var(--ui);text-align:left;cursor:pointer}
+.menu button:hover,.menu button:focus-visible{background:var(--accent-soft);outline:0}
+.menu .ic{width:16px;text-align:center}
+.menu hr{border:0;border-top:1px solid var(--line);margin:4px 0}
+.ouverture{position:fixed;left:50%;bottom:32px;transform:translateX(-50%);z-index:71;display:flex;align-items:center;gap:14px;max-width:calc(100vw - 32px);
+  background:rgba(12,14,16,.84);border:1px solid rgba(230,226,218,.18);border-radius:8px;padding:10px 10px 10px 16px;color:#E8E3DA;font-size:14px;backdrop-filter:blur(10px)}
+.ouverture b{font-weight:600;color:#F6F1E8}
+.ouverture button{font:inherit;font-size:13px;color:#E8E3DA;background:transparent;border:1px solid rgba(230,226,218,.28);border-radius:6px;padding:6px 10px;cursor:pointer}
+.ouverture button:hover,.ouverture button:focus-visible{border-color:rgba(230,226,218,.55);outline:none}
+.ouverture[hidden]{display:none}
+.avis{position:fixed;left:50%;bottom:24px;transform:translateX(-50%);z-index:70;display:flex;align-items:center;gap:12px;max-width:min(560px,calc(100vw - 32px));background:var(--bar);border:1px solid var(--line);border-radius:8px;padding:10px 12px 10px 16px;box-shadow:0 8px 24px rgba(0,0,0,.28);font-size:14px}
+.avis[hidden]{display:none}
+.avis.err{border-color:var(--warn)}
+.avis.err::before{content:"";width:6px;height:6px;border-radius:50%;background:var(--warn);flex:none}
+.berr{margin-top:16px}
+.berr[hidden]{display:none}
+.vue[hidden]{display:none}
+@media (prefers-reduced-motion:no-preference){
+  .fv,.tb,.more{transition:background-color .12s,opacity .12s}
+  .avis{animation:avis-in .18s ease-out}
+  @keyframes avis-in{from{opacity:0;transform:translate(-50%,6px)}}
+}
+
+/* ---- La baie (décor) : obsidienne, sauge, filets de 1 px. Rien ne bouge au repos. ---- */
+.scene,.cote,.bas,.lieux{display:none}
+body.decor{--strip:#0C0E10;--bar:rgba(14,16,18,.86);--hover:rgba(230,226,218,.08);--field:rgba(8,10,12,.6);--line:rgba(230,226,218,.13);--text:#ECE7DE;--sub:#B4AFA6;
+  --focal:rgba(14,16,18,.82);--focal-ink:#ECE7DE;--focal-sub:#B4AFA6;--focal-accent:#7DB79A;--focal-on:#0C0E10;--pos:#8CC3A6;--warn:#E0B370;
+  background:#07090B;color-scheme:dark}
+body.decor.light{--accent:#D669D2;--accent-text:#101214;--accent-soft:#312435}
+body.decor .wrap{max-width:none;margin:0;padding:0;position:relative}
+body.decor.large{overflow:hidden;height:100vh}
+body.decor.large .wrap{height:100vh}
+body.decor .bgrid{display:none}
+.scene{position:fixed;inset:0;overflow:hidden;background:#07090B;contain:strict}
+body.decor .scene{display:block}
+body.decor.etroit .scene{position:relative;height:var(--scene-h,60vh)}
+html:not(.peint) *{backdrop-filter:none!important} /* flous posés après la première image : au lancement, ils retardaient le premier rendu */
+.fond{position:absolute;left:0;top:0;width:var(--img-w,100%);height:var(--img-h,100%);transform:translate(var(--ox,0),var(--oy,0));background:#07090B 50% 50%/cover no-repeat} /* fond.jpg posé après la première image (son décodage retardait l'accueil au lancement) */
+#gl{position:absolute;inset:0;width:100%;height:100%;display:block;opacity:0}
+#gl.on{opacity:1}
+.ciel{position:absolute;left:0;right:0;top:0;height:132px;background:linear-gradient(rgba(7,9,11,.78),rgba(7,9,11,0));pointer-events:none}
+.sol{position:absolute;left:0;right:0;bottom:0;height:120px;background:linear-gradient(rgba(7,9,11,0),rgba(7,9,11,.62));pointer-events:none}
+.nuitv{position:absolute;inset:0;background:#0C0E10;opacity:0;pointer-events:none}
+body.retour .nuitv{opacity:1}
+/* en-tête posé sur le ciel */
+body.decor header.top{position:absolute;left:0;right:0;top:0;z-index:6;padding:18px 24px 0;align-items:flex-start}
+body.decor .clock{font-size:24px}
+body.decor .quick{margin-top:10px}
+/* Sur le décor, les noms et les boutons sont du texte clair à l'ombre douce (pas de pastille : elle cassait l'ambiance) ;
+   le fond revient au survol, au clavier et en contraste élevé. Lisibilité mesurée sous chaque texte (test baie-visuel, ≥ 4,5:1). */
+body.decor{--ombre-txt:0 0 1px #040608,0 0 2px #040608,0 0 2px #040608,0 0 4px rgba(4,6,8,.95),0 0 8px rgba(4,6,8,.8),0 0 16px rgba(4,6,8,.55)}
+/* voile très doux sous un nom (sans bord ni forme) : la lumière voisine ne mange jamais le texte */
+.lieu::before{content:'';position:absolute;inset:-8px -14px;z-index:-1;pointer-events:none;border-radius:50%;background:radial-gradient(closest-side,rgba(4,6,8,.62),rgba(4,6,8,.38) 55%,rgba(4,6,8,0))}
+.lieu.vu::before,.lieu:hover::before,.lieu:focus-visible::before{display:none}
+body.decor .qb{background:transparent;border-color:transparent;color:#ECE7DE;text-shadow:var(--ombre-txt)}
+body.decor .qb:hover,body.decor .qb:focus-visible{background:rgba(10,12,14,.82);border-color:rgba(230,226,218,.28);text-shadow:none}
+body.decor .date{color:#C9C4BB}
+body.decor #hello,body.decor .date,body.decor .clock{text-shadow:0 1px 2px rgba(0,0,0,.7)}
+/* la recherche, sur l'eau */
+body.decor .search{position:absolute;z-index:7;left:var(--rx,30%);top:var(--ry,45%);width:var(--rl,440px);margin:0}
+body.decor #f{height:48px;background:rgba(9,11,13,.76);border-color:rgba(230,226,218,.18);backdrop-filter:blur(10px) saturate(1.1)}
+body.decor #f:focus-within{border-color:var(--accent)}
+body.decor #f select{background:rgba(8,10,12,.6)}
+body.decor .qhelp{background:rgba(9,11,13,.82);border-radius:6px;padding:6px 8px;margin-top:6px;color:#C9C4BB}
+body.decor .qhelp.cache,body.decor .search:focus-within .qhelp.cache{visibility:hidden} /* elle couvrirait un nom */
+body.decor .osug{background:rgba(14,16,18,.95);backdrop-filter:blur(10px)}
+.vide-aide{margin-top:6px;background:rgba(9,11,13,.86);border:1px solid rgba(230,226,218,.13);border-radius:6px;padding:8px 10px;color:#ECE7DE;font-size:13px}
+.vide-aide[hidden]{display:none}
+/* les lieux : un nom près de chaque lumière, lisible sur n'importe quel fond (voile + ombre) */
+body.decor .lieux{display:block;position:absolute;left:0;top:0;width:100%;height:var(--scene-h,100vh);z-index:4;pointer-events:none}
+.lieux > *{pointer-events:auto}
+.spot{position:absolute;border-radius:50%;cursor:pointer}
+/* la lueur d'un site ouvert respire lentement ; endormi : une braise. Animation CSS (opacité, échelle) : le compositeur s'en charge,
+   la toile WebGL ne redessine rien. Arrêtée en mouvement réduit et quand l'onglet est caché (le navigateur suspend l'animation). */
+.spot.vif::before,.spot.braise::before{content:'';position:absolute;inset:-90%;border-radius:50%;pointer-events:none;mix-blend-mode:screen;
+  background:radial-gradient(closest-side,rgba(255,216,168,.46),rgba(255,176,98,.18) 46%,rgba(255,150,70,0) 100%)}
+.spot.vif::before{animation:respire 4.8s ease-in-out 3 alternate forwards} /* 3 souffles (≈ 14 s) puis la lueur reste pleine sans saut : au repos, le compositeur ne travaille plus du tout */
+.spot.braise::before{background:radial-gradient(closest-side,rgba(255,118,52,.34),rgba(196,70,30,.12) 50%,rgba(160,50,20,0) 100%)}
+@keyframes respire{from{opacity:.5;transform:scale(.9)}to{opacity:1;transform:scale(1.08)}}
+@media (prefers-reduced-motion:reduce){.spot.vif::before{animation:none}}
+.lieu{position:absolute;left:0;top:0;display:inline-flex;align-items:center;gap:6px;height:28px;padding:0 10px 0 4px;border-radius:14px;
+  background:transparent;border:1px solid transparent;color:#E9E5DD;font:500 13px/1 var(--ui);white-space:nowrap;cursor:pointer;
+  text-shadow:var(--ombre-txt);max-width:220px}
+.lieu.mesure{visibility:hidden}
+.lieu .ico{width:18px;height:18px;border-radius:9px;background:rgba(8,10,12,.55);border:0;color:#E9E5DD;font-size:10px;box-shadow:0 0 6px rgba(4,6,8,.6)}
+.lieu .ico img{width:14px;height:14px}
+.lieu .nm{font-size:13px;overflow:hidden;text-overflow:ellipsis;min-width:0}
+.lieu .et{flex:none;display:inline-flex;align-items:center;gap:4px;font-size:11px;font-weight:600;color:#ECEEF1}
+.lieu .et::before{content:"";width:6px;height:6px;border-radius:50%;box-sizing:border-box;border:1px solid currentColor}
+.lieu.ouvert{color:#FFF8EE}
+.lieu.ouvert .et{color:#E2F4E9}
+.lieu.ouvert .et::before{background:currentColor}
+.lieu.vu,.lieu:hover,.lieu:focus-visible{background:rgba(12,14,16,.88);border-color:rgba(230,226,218,.28);text-shadow:none}
+@media (prefers-contrast:more){
+  .lieu,body.decor .qb,body.decor .ligne{background:rgba(8,10,12,.94);border-color:rgba(230,226,218,.5);text-shadow:none}
+}
+@media (forced-colors:active){
+  .lieu,body.decor .qb,body.decor .ligne{background:Canvas;color:CanvasText;border-color:CanvasText;text-shadow:none}
+}
+.lieu:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.lieu.drag{opacity:.45}
+.lieu.cible{border-color:var(--accent);box-shadow:inset 0 0 0 1px var(--accent)}
+.lieu input.ren{width:180px;height:24px;font-size:13px}
+/* bas de la scène : « Et aussi », chargement */
+body.decor .bas{display:flex;position:absolute;left:16px;bottom:14px;z-index:6;flex-direction:column;gap:8px;max-width:var(--bas-w,60vw)}
+body.decor.etroit .bas{position:static;max-width:none;padding:12px 16px 0}
+.aussi .puce{max-width:170px}
+.aussiBtn{display:inline-flex;align-items:center;gap:6px;height:32px;padding:0 12px;border-radius:16px;background:rgba(12,14,16,.86);border:1px solid rgba(230,226,218,.16);color:#E6E2DA;font:500 13px/1 var(--ui);cursor:pointer;align-self:flex-start}
+.aussiBtn[hidden]{display:none}
+.aussiBtn:hover{border-color:rgba(143,174,150,.6)}
+.aussiBtn .nb{color:#A8B9AC;font-variant-numeric:tabular-nums}
+body.decor.large .bas.replie .aussi{display:none}
+body.decor.large .bas.replie.ouvert .aussi{display:flex;position:absolute;left:0;bottom:calc(100% + 8px);width:min(640px,calc(100vw - 32px));max-height:min(62vh,440px);overflow:auto;padding:12px;
+  background:rgba(12,14,16,.94);border:1px solid rgba(230,226,218,.14);border-radius:12px}
+body.decor.large.aussiOuvert .lieux{opacity:.18;pointer-events:none}
+.aussi{display:flex;flex-wrap:wrap;align-items:center;gap:6px;max-height:108px;overflow:auto;scrollbar-width:thin}
+.aussi[hidden]{display:none}
+.aussi .at{font-size:12px;color:#C9C4BB;margin-right:2px;text-shadow:0 1px 2px rgba(0,0,0,.8)}
+.puce{display:inline-flex;align-items:center;gap:6px;height:30px;padding:0 10px 0 4px;border-radius:15px;background:rgba(12,14,16,.80);border:1px solid rgba(230,226,218,.12);color:#DCD7CE;font:500 13px/1 var(--ui);white-space:nowrap;max-width:200px;cursor:pointer}
+.puce .ico{width:22px;height:22px;border-radius:11px;background:rgba(230,226,218,.08);border:0;font-size:11px}
+.puce .ico img{width:14px;height:14px}
+.puce .nm{font-size:13px}
+.puce.ouvert{border-color:rgba(140,195,166,.34);color:#F3EDE2}
+.puce.ouvert::after{content:"";width:6px;height:6px;border-radius:50%;background:#8CC3A6;flex:none}
+.puce:hover,.puce:focus-visible{background:rgba(12,14,16,.92);border-color:rgba(230,226,218,.28)}
+.puce.drag{opacity:.45}
+.puce.cible{border-color:var(--accent)}
+.etat-d{display:inline-flex;align-items:center;gap:8px;font-size:13px;color:#DCD7CE;background:rgba(12,14,16,.80);border-radius:6px;padding:6px 10px;align-self:flex-start}
+.etat-d[hidden]{display:none}
+/* vide : aucun favori */
+.vide{position:absolute;z-index:6;left:50%;top:var(--vide-y,28%);transform:translateX(-50%);width:min(420px,calc(100vw - 32px));padding:16px 18px;border-radius:8px;
+  background:rgba(12,14,16,.86);border:1px solid rgba(230,226,218,.14);color:#ECE7DE;font-size:14px;line-height:1.5;backdrop-filter:blur(8px)}
+.vide[hidden]{display:none}
+.vide p{margin:0 0 12px}
+/* les cartes, repliées en une ligne discrète (prochaine prière · tâche du jour) ; un clic les ouvre en tiroir */
+.ligne{display:none}
+body.decor .ligne{display:flex;align-items:center;gap:8px;position:absolute;z-index:7;left:var(--col-x,auto);top:var(--col-haut,88px);width:360px;height:36px;box-sizing:border-box;
+  padding:0 10px 0 14px;border-radius:18px;background:transparent;border:1px solid transparent;color:#ECE7DE;font:500 13px/1 var(--ui);cursor:pointer;
+  text-shadow:var(--ombre-txt);text-align:left}
+body.decor .ligne:hover,body.decor .ligne:focus-visible,body.decor.tiroir .ligne{background:rgba(12,14,16,.92);border-color:rgba(230,226,218,.28);text-shadow:none;backdrop-filter:blur(10px) saturate(1.05)}
+body.decor .ligne:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.ligne .lp{flex:none;color:#F3EDE2;font-variant-numeric:tabular-nums}
+.ligne .ls{flex:none;color:#B5B0A8}
+.ligne .lt{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.ligne .ic{flex:none;font-size:11px;transition:transform .16s ease-out}
+body.tiroir .ligne .ic{transform:rotate(180deg)}
+body.decor.etroit .ligne{position:absolute;left:16px;right:16px;top:var(--col-haut,80px);width:auto;margin:0} /* en bande : sous l'en-tête, toujours visible */
+body.decor .cote{display:none}
+body.decor.tiroir .cote{display:flex;flex-direction:column;gap:12px;position:absolute;z-index:7;right:16px;top:calc(var(--col-bas,124px) + 8px);width:360px;
+  max-height:calc(100vh - var(--col-bas,124px) - 24px);overflow:auto;scrollbar-width:thin;padding-right:2px}
+body.decor.etroit.tiroir .cote{position:absolute;left:16px;right:16px;top:calc(var(--col-bas,116px) + 8px);width:auto;max-height:calc(100vh - var(--col-bas,116px) - 24px);overflow:auto;padding:0 2px 0 0;
+  display:grid;grid-template-columns:repeat(auto-fill,minmax(300px,1fr));align-items:start}
+body.decor.etroit.tiroir .lieux,body.decor.etroit.tiroir .bas,body.decor.etroit.tiroir .search{opacity:.18;pointer-events:none}
+body.decor.large.tiroir .lieux,body.decor.large.tiroir .bas{opacity:.18;pointer-events:none} /* tiroir ouvert : la baie s'efface derrière, rien n'est caché sans le savoir */
+body.decor .cote > *{margin-top:0;flex-shrink:0} /* la colonne défile, ses cartes ne s'écrasent jamais */
+body.decor .cote .card,body.decor .cote .focus,body.decor .cote .dtask,body.decor .cote .defb{background:rgba(14,16,18,.82);border-color:rgba(230,226,218,.12);backdrop-filter:blur(10px) saturate(1.05)}
+body.decor .cote .now{background:rgba(14,16,18,.84);border:1px solid rgba(230,226,218,.14);padding:16px 18px;min-height:0;backdrop-filter:blur(10px) saturate(1.05)}
+body.decor .cote .now .nt{font-size:22px}
+body.decor .cote .now .cdn{font-size:34px}
+body.decor .cote .nuit{background:rgba(14,16,18,.76);border-radius:8px;padding:6px 10px 6px 14px;margin:0}
+body.decor .cote .stats{background:rgba(14,16,18,.76);border-radius:8px;padding:6px 12px;color:#C9C4BB;margin:0;align-self:flex-start}
+body.decor .cote .card{padding:12px 14px 8px}
+body.decor .cote .card-t{font-size:16px}
+body.decor .cote .tl{max-height:220px;overflow:auto}
+body.decor .cote .hint{margin:0;text-align:left;line-height:1.9;color:#B4AFA6;font-size:11px;background:rgba(14,16,18,.66);border-radius:8px;padding:4px 10px}
+body.decor .cote .hint kbd{font-size:11px}
+body.decor .berr{position:absolute;z-index:8;left:50%;top:84px;transform:translateX(-50%);width:min(560px,calc(100vw - 32px));background:rgba(14,16,18,.92);border:1px solid var(--warn);border-radius:8px;padding:10px 14px;margin:0}
+/* plongée : tout ce qui est posé sur le décor s'efface vite, la lumière prend la place */
+body.decor header.top,body.decor .search,body.decor .lieux,body.decor .cote,body.decor .bas,body.decor .ciel,body.decor .sol{transition:opacity .16s ease-out}
+body.plonge .spot::before,body.plonge header.top,body.plonge .search,body.plonge .lieux,body.plonge .cote,body.plonge .ligne,body.plonge .bas,body.plonge .ciel,body.plonge .sol,body.plonge .vide,body.plonge #avis{opacity:0;pointer-events:none}
+body.plonge{cursor:pointer}
+body.retour header.top,body.retour .search,body.retour .lieux,body.retour .cote,body.retour .bas{opacity:0;transition:none}
+@media (prefers-reduced-motion:reduce){
+  body.decor header.top,body.decor .search,body.decor .lieux,body.decor .cote,body.decor .bas,body.decor .ciel,body.decor .sol{transition:none}
+}
+</style>
+</head>
+<body class="m8">
+<div class="wrap" id="wrap">
+  <div class="scene" id="scene">
+    <div class="fond" id="fond"></div>
+    <canvas id="gl" aria-hidden="true"></canvas>
+    <div class="ciel"></div><div class="sol"></div>
+    <div class="vide" id="vide" role="status" hidden>
+      <p>Aucun favori pour l’instant. Ajoute un site : il s’allumera dans la baie.</p>
+      <button class="btn line" id="videAdd">Ajouter un site</button>
+    </div>
+    <div class="nuitv" id="nuitv"></div>
+  </div>
+
+  <header class="top">
+    <div class="hello">
+      <div class="hrow"><span class="badge" title="Gentle Mates">M8</span><h1 id="hello">Bonjour</h1><button class="lnk hlnk" id="helloLnk" hidden></button></div>
+      <div class="date" id="date"></div>
+    </div>
+    <div class="when"><div class="clock" id="clock"></div>
+      <div class="quick">
+        <button class="qb vue" id="vueBtn" hidden></button>
+        <button class="qb" data-open="historique" title="Historique (Ctrl+H)"><span class="ic">&#xE81C;</span>Historique</button>
+        <button class="qb" data-open="" title="Réglages (Ctrl+,)"><span class="ic">&#xE713;</span>Réglages</button>
+      </div></div>
+  </header>
+
+  <div class="state err berr" id="berr" role="alert" hidden></div>
+
+  <div class="search" id="search">
+    <form id="f" autocomplete="off">
+      <span class="ic">&#xE721;</span>
+      <input id="q" placeholder="Rechercher ou saisir une adresse" aria-label="Rechercher ou saisir une adresse">
+      <button type="button" class="btn line qadd" id="qadd" hidden title="Ajouter cette adresse à tes favoris">Ajouter aux favoris</button>
+      <select id="eng" title="Moteur de recherche"></select>
+      <div class="osug" id="osug" hidden></div>
+    </form>
+    <div class="qhelp" id="qhelp">Raccourcis : <kbd>:yt</kbd> YouTube, <kbd>:w</kbd> Wikipédia, <kbd>:tw</kbd> Twitch, <kbd>:a</kbd> Amazon. Exemple : <kbd>:yt lofi</kbd> puis Entrée.</div>
+    <div class="vide-aide" id="videAide" hidden>Tape l’adresse du site (par exemple <kbd>youtube.com</kbd>), puis « Ajouter aux favoris ».</div>
+  </div>
+
+  <!-- les lieux de la baie, dans l'ordre des favoris (la tabulation suit cet ordre, juste après la recherche) -->
+  <div class="lieux" id="lieux" aria-label="Tes favoris dans la baie"></div>
+
+  <div class="bas" id="bas">
+    <div class="etat-d" id="etatD" role="status" hidden></div>
+    <button class="aussiBtn" id="aussiBtn" type="button" aria-expanded="false" aria-controls="aussi" hidden></button>
+    <div class="aussi" id="aussi" hidden></div>
+  </div>
+
+  <button class="ligne" id="ligne" type="button" aria-expanded="false" aria-controls="cote" title="Prières, tâche du jour, Bulle Focus, couvre-feu, onglets ouverts, matchs Gentle Mates, lives"><span class="lp" id="ligneP">Prières…</span><span class="ls">·</span><span class="lt" id="ligneT">Ma tâche du jour</span><span class="ic" aria-hidden="true">&#xE70D;</span></button>
+  <div class="cote" id="cote" role="region" aria-label="Prières, tâche du jour et réglages rapides"></div>
+
+  <!-- vue liste : les favoris juste sous la recherche (avant « Maintenant » et les réglages rapides), visibles sans défiler -->
+  <div class="bgrid">
+    <section class="card" aria-labelledby="favT" id="favCard">
+      <div class="card-h"><h2 class="card-t" id="favT">Favoris<span class="card-n" id="favN"></span></h2><button class="link" data-open="favoris" title="Gérer les favoris dans les réglages">Gérer</button></div>
+      <ul class="fl" id="favs" aria-busy="true"><li class="state">Chargement des favoris…</li><li class="skel"></li><li class="skel"></li></ul>
+      <div class="fhelp" id="fhelp" hidden>Glisse un favori pour le ranger (ou <kbd>Alt</kbd> + flèches). Clic droit : renommer, retirer, ouvrir dans un nouvel onglet.</div>
+    </section>
+    <div class="bside" id="bside">
+      <section class="card" aria-labelledby="tabT" id="tabCard">
+        <div class="card-h"><h2 class="card-t" id="tabT">Onglets ouverts<span class="card-n" id="tabN"></span></h2></div>
+        <ul class="tl" id="tabs" aria-busy="true"><li class="state">Chargement des onglets…</li></ul>
+      </section>
+      <aside class="card pcard" id="priCard">
+        <div class="card-h">
+          <h2 class="card-t">Prières</h2>
+          <button class="link" id="city" title="Ville, mosquée, ajustements…">…</button>
+        </div>
+        <div id="prayers"><div class="state">Chargement des horaires…</div><div class="skel s2"></div><div class="skel s2"></div></div>
+      </aside>
+      <!-- Matchs Gentle Mates et lives : repris de home.html (code dans baie-commun.js), dans la liste et dans le tiroir de la baie -->
+    <section class="card mcard" id="mCard">
+      <div class="card-h">
+        <h2 class="card-t">Matchs Gentle Mates</h2>
+        <div style="display:flex;align-items:center;gap:4px;min-width:0">
+          <span class="card-s" id="mstatus"></span>
+          <button class="link" id="mset" title="Alertes et jeux suivis" aria-label="Alertes et jeux suivis">&#x2699;</button>
+          <button class="link" id="mrefresh" title="Actualiser" aria-label="Actualiser les matchs">&#x21bb;</button>
+        </div>
+      </div>
+      <div class="settings" id="settings">
+        <div class="row"><label><input type="checkbox" id="snotify">Alerte Windows avant chaque match</label>
+          <select id="sreminder" title="Combien de temps avant ?">
+            <option value="0">au coup d’envoi</option><option value="5">5 min avant</option><option value="15">15 min avant</option>
+            <option value="30">30 min avant</option><option value="60">1 h avant</option></select></div>
+        <div class="row" id="sgames"></div>
+      </div>
+      <div id="matches"><div class="state">Chargement des matchs…</div><div class="skel"></div><div class="skel"></div><div class="skel"></div></div>
+      <div class="tours" id="tours"></div>
+      <div class="credit">Données : <a href="https://liquipedia.net/">Liquipedia</a> (CC BY-SA)</div>
+    </section>
+  <section class="card lives" id="lives">
+    <div class="card-h">
+      <h2 class="card-t">Lives</h2>
+      <form class="lv-tools" id="lvadd" autocomplete="off">
+        <button type="button" class="btn" id="lvfilter" title="Afficher seulement les chaînes en live">Tous</button>
+        <button type="button" class="btn line" id="lvall" title="Ouvrir toutes les chaînes en live dans le multistream">Tout regarder</button>
+        <span class="lv-in"><input id="lvin" placeholder="Ajouter une chaîne" title="Nom Twitch, ou lien Twitch, Kick ou YouTube"><div class="lv-sugg" id="lvsugg" hidden></div></span>
+      </form>
+    </div>
+    <div class="chs" id="chs"><div class="state">Chargement des chaînes…</div></div>
+    <div class="err" id="lverr"></div>
+  </section>
+    </div>
+  </div>
+
+  <div class="liste-haut" id="listeHaut">
+    <section class="now" id="now" aria-label="Maintenant"><div class="r1"><span>Maintenant</span></div><div class="sk" style="width:40%"></div><div class="sk" style="width:65%"></div></section>
+    <div class="dtask" id="dtask" hidden></div>
+    <div class="sr" id="dtLive" aria-live="polite"></div>
+    <div class="focus" id="focus"></div>
+    <div class="nuit" id="nuit" hidden></div>
+
+    <div class="stats" id="stats" hidden>
+      <span class="full"><b class="num" id="stB">0</b> pubs et pisteurs bloqués</span>
+    </div>
+    <div class="defb" id="defb" hidden>
+      <p><b>Fais de LiteBrowser ton navigateur principal</b><small id="defS">Les liens de Discord, des mails et de toutes tes applis s’ouvriront ici.</small></p>
+      <button class="btn line" id="defGo">Définir par défaut</button>
+      <button class="later" id="defLater">Plus tard</button>
+    </div>
+    <div class="defb" id="sgb" hidden>
+      <p><b>Les suggestions de recherche Google sont coupées</b> : ce que tu tapes ne part plus chez Google à chaque lettre.</p>
+      <button class="btn line" id="sgOn">Les remettre</button>
+      <button class="later" id="sgOff">Garder coupées</button>
+    </div>
+  </div>
+
+
+
+  <div class="menu" id="menu" role="menu" hidden></div>
+  <div class="avis" id="avis" role="status" aria-live="polite" hidden></div>
+  <div class="ouverture" id="ouverture" role="status" aria-live="polite" hidden><span>Ouverture de <b id="ouvNom">ce site</b>…</span><button type="button" id="ouvRetour">Échap pour revenir</button></div>
+
+  <div class="hint" id="hint"><kbd>Ctrl+T</kbd> nouvel onglet &nbsp;·&nbsp; <kbd>Ctrl+Maj+N</kbd> onglet privé &nbsp;·&nbsp; <kbd>Ctrl+D</kbd> favori &nbsp;·&nbsp; <kbd>Ctrl+H</kbd> historique &nbsp;·&nbsp; <kbd>Ctrl+,</kbd> réglages</div>
+</div>
+
+<script src="baie-commun.js"></script>
+<script>
+// Ce qui est propre à la baie. Ses propres petits outils (el, send, h) : favoris et décor marchent même si baie-commun.js manque.
+(() => {
+'use strict';
+const el = id => document.getElementById(id);
+const send = m => { if (window.chrome && chrome.webview) chrome.webview.postMessage(m); };
+const h = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const COMMUN = window.BAIE_COMMUN === true;
+const RMB = window.matchMedia ? matchMedia('(prefers-reduced-motion: reduce)') : { matches: false };
+const LS = { get(k) { try { return localStorage.getItem(k); } catch { return null; } }, set(k, v) { try { localStorage.setItem(k, v); } catch { } } };
+const SS = { get(k) { try { return sessionStorage.getItem(k); } catch { return null; } }, set(k, v) { try { sessionStorage.setItem(k, v); } catch { } }, del(k) { try { sessionStorage.removeItem(k); } catch { } } };
+const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
+const lisse = (a, b, x) => { const t = clamp((x - a) / (b - a), 0, 1); return t * t * (3 - 2 * t); };
+
+// ======================= Calculs purs (sans page). Les mêmes en C# : Features/Baie.Decor.Logique.cs =======================
+const Calc = {
+  /** Initiale d'un favori sans icône (première lettre ou chiffre du nom, sinon du site). */
+  initiale(f) { const s = String(f.title || f.host || '?'); const m = s.match(/[\p{L}\p{N}]/u); return m ? m[0].toLocaleUpperCase('fr-FR') : '?'; },
+  /** Le texte tapé ressemble-t-il à une adresse (pour proposer « Ajouter aux favoris ») ? */
+  estAdresse(v) { v = String(v || '').trim(); return !/\s/.test(v) && (/^https?:\/\/\S+\.\S+/i.test(v) || /^[\p{L}\p{N}-]+(\.[\p{L}\p{N}-]+)+(:\d+)?(\/\S*)?$/u.test(v)); },
+  /** Liste avec l'élément « de » déplacé à la place « vers » (copie). */
+  deplacer(liste, de, vers) { const l = liste.slice(); if (de < 0 || de >= l.length) return l; const [x] = l.splice(de, 1); l.splice(Math.max(0, Math.min(vers, l.length)), 0, x); return l; },
+  /** Liste avec les éléments a et b échangés (copie) : glisser un nom sur un autre lieu. */
+  echanger(liste, a, b) { const l = liste.slice(); if (a < 0 || b < 0 || a >= l.length || b >= l.length) return l; [l[a], l[b]] = [l[b], l[a]]; return l; },
+  /** Place visée par un dépôt sur l'élément i : avant si on lâche sur sa moitié gauche, après sinon (grille qui coule en lignes). */
+  placeDepot(rect, x, i) { return x > rect.left + rect.width / 2 ? i + 1 : i; },
+  /** Place finale d'un élément « de » lâché à la « place » (la liste se referme derrière lui). */
+  versApresRetrait(de, place) { return place > de ? place - 1 : place; },
+  /** Repère « déjà ouvert » d'un favori : '' (pas ouvert), 'ouvert' ou 'endormi'. */
+  etatOuvert(f, parId) { if (!f.open) return ''; const t = parId.get(f.open); return t && t.asleep ? 'endormi' : 'ouvert'; },
+  /** Libellé du nombre (« 1 site », « 24 sites »). */
+  nombre(n, mot) { return n + '\u00a0' + mot + (n > 1 ? 's' : ''); },
+
+  CLIC_GARDE: 600, LARGE_W: 1000, LARGE_H: 560, HAUT_MILIEU: 40, ENTETE_G: 360, COL_W: 344, MARGE: 16, HAUT: 76, COL_HAUT: 88, NOM_G: 28, NOM_D: 150, NOM_B: 48, LIGNE_W: 360, LIGNE_H: 36, ETROIT_MIN: .5, NOM_B_E: 28,
+  /** Recadrage : comme object-fit: cover, en gardant les lumières visibles, sous l'en-tête et hors de la ligne des cartes (BaieDecor.Recadrer). */
+  recadrer(vw, vh, W, H, pts, basH = 0, enteteH = 0) {
+    if (!(vw > 0 && vh > 0 && W > 0 && H > 0) || !pts || !pts.length) return { large: false, s: 1, ox: 0, oy: 0, sceneH: Math.max(vh, 0), colX: vw, colHaut: 0, colBas: 0 };
+    const C = Calc;
+    const x0 = Math.min(...pts.map(p => p.u)) * W, x1 = Math.max(...pts.map(p => p.u)) * W, y0 = Math.min(...pts.map(p => p.v)) * H, y1 = Math.max(...pts.map(p => p.v)) * H;
+    if (vw >= C.LARGE_W && vh >= C.LARGE_H) {
+      const s = Math.max(vw / W, vh / H), colX = vw - C.MARGE - C.LIGNE_W, colBas = C.COL_HAUT + C.LIGNE_H;
+      const ox = clamp(vw / 2 - (x0 + x1) / 2 * s, Math.min(0, vw - W * s), 0);
+      let oy = clamp((vh + C.HAUT / 2) / 2 - (y0 + y1) / 2 * s, Math.min(0, vh - H * s), 0);
+      if (y0 * s + oy < C.HAUT + 12) oy = clamp(Math.min(C.HAUT + 12 - y0 * s, vh - 8 - y1 * s), Math.min(0, vh - H * s), 0); // la plus haute lumière ne passe pas sous l'en-tête
+      let dedans = true;
+      for (const p of pts) {
+        const x = p.u * W * s + ox, y = p.v * H * s + oy;
+        if (x < C.NOM_G / 2 || x > vw - 8 || y > vh - 8 || (y < C.HAUT && !(y >= C.HAUT_MILIEU && x >= C.ENTETE_G && x + C.NOM_D <= colX - 12))) dedans = false; // au milieu de l'en-tête (ni bonjour ni boutons), une lumière peut monter : fenêtre 1920×1080 agrandie (≈ 1904×920-950) en plein écran
+        if (x >= colX - 12 && y <= colBas + 12) dedans = false; // une lumière sous la ligne des cartes : on passe en bande
+      }
+      if (dedans) return { large: true, s, ox, oy, sceneH: vh, colX, colHaut: C.COL_HAUT, colBas };
+    }
+    // en bande : la ligne des cartes sous l'en-tête ; fenêtre basse : la scène tient dans la hauteur (bords fondus si l'image n'occupe plus toute la largeur)
+    const colHaut = Math.max(C.HAUT, enteteH) + 4, haut = colHaut + C.LIGNE_H + 8; // en-tête sur deux rangs en fenêtre étroite : la ligne passe dessous
+    const sW = Math.max(vw / W, (vw - C.NOM_G - C.NOM_D) / Math.max(1, x1 - x0)), sV = (vh - basH - haut - C.NOM_B_E) / Math.max(1, y1 - y0);
+    const s = sV < sW ? Math.max(sV, C.ETROIT_MIN * vw / W) : sW;
+    const sceneH = (y1 - y0) * s + haut + C.NOM_B_E;
+    const ox = clamp(C.NOM_G - x0 * s + ((vw - C.NOM_G - C.NOM_D) - (x1 - x0) * s) / 2, Math.min(0, vw - W * s), Math.max(0, vw - W * s));
+    const oy = clamp(haut - y0 * s + ((sceneH - haut - C.NOM_B_E) - (y1 - y0) * s) / 2, Math.min(0, sceneH - H * s), Math.max(0, sceneH - H * s, haut - y0 * s));
+    return { large: false, s, ox, oy, sceneH, colX: vw, colHaut, colBas: colHaut + C.LIGNE_H };
+  },
+  ecran(c, W, H, u, v) { return { x: u * W * c.s + c.ox, y: v * H * c.s + c.oy }; },
+  /** Champ de recherche posé sur l'eau (BaieDecor.Recherche). */
+  recherche(c, W, H, u, v, l, vw, lum = []) {
+    const C = Calc, ht = 48;
+    let larg = clamp(l * W * c.s * 1.15, 300, 520);
+    larg = Math.min(larg, Math.max(200, vw - 2 * C.MARGE));
+    const p = C.ecran(c, W, H, u, v);
+    const maxX = vw - C.MARGE - larg;
+    const yMin = c.large ? C.HAUT + 8 : c.colBas + 8; // en bande, jamais sous la ligne des cartes
+    const x = clamp(p.x - larg / 2, C.MARGE, Math.max(C.MARGE, maxX)), yMax = Math.max(yMin, c.sceneH - ht - 64);
+    let y = clamp(p.y - ht / 2, yMin, yMax);
+    const libre = yy => !lum.some(q => q.x > x - 8 && q.x < x + larg + 8 && q.y > yy - 8 && q.y < yy + ht + 8);
+    if (!libre(y)) for (let d = 4; d <= 240; d += 4) { // une lumière de favori dessous (petite fenêtre) : le champ glisse au plus près, jamais dessus
+      if (y + d <= yMax && libre(y + d)) { y += d; break; }
+      if (y - d >= yMin && libre(y - d)) { y -= d; break; }
+    }
+    return { x, y, l: larg, ht };
+  },
+  /** Place des noms : à droite de la lumière, sinon à gauche, dessous, dessus, en biais ; jamais sur un obstacle ni un autre nom, sinon là où il gêne le moins (BaieDecor.PlacerNoms). */
+  placerNoms(pts, tailles, obstacles, b) {
+    const touche = (a, o) => a.x < o.x + o.w + 4 && o.x < a.x + a.w + 4 && a.y < o.y + o.h + 4 && o.y < a.y + a.h + 4;
+    const dans = a => a.x >= b.x && a.y >= b.y && a.x + a.w <= b.x + b.w && a.y + a.h <= b.y + b.h;
+    const pris = (obstacles || []).slice(), res = [];
+    pts.forEach((p, i) => {
+      const { w, h: ht } = tailles[i], e = Math.max(p.r * .35, 6) + 8;
+      const yb = p.y + e - 2, yh = p.y - e + 2 - ht;
+      const cands = [[{ x: p.x + e, y: p.y - ht / 2, w, h: ht }, 'd'], [{ x: p.x - e - w, y: p.y - ht / 2, w, h: ht }, 'g'],
+        [{ x: p.x - w / 2, y: yb, w, h: ht }, 'b'], [{ x: p.x - w / 2, y: yh, w, h: ht }, 'h'],
+        [{ x: p.x + e, y: yb, w, h: ht }, 'd'], [{ x: p.x - e - w, y: yb, w, h: ht }, 'g'], [{ x: p.x + e, y: yh, w, h: ht }, 'd'], [{ x: p.x - e - w, y: yh, w, h: ht }, 'g']];
+      let choix = cands.find(([r]) => dans(r) && !pris.some(o => touche(o, r)));
+      if (!choix) { // aucune place libre : la place (ramenée dans les bornes) qui recouvre le moins
+        let mieux = Infinity;
+        for (const [r, cote] of cands) {
+          const q = { x: clamp(r.x, b.x, Math.max(b.x, b.x + b.w - w)), y: clamp(r.y, b.y, Math.max(b.y, b.y + b.h - ht)), w, h: ht };
+          const g = pris.reduce((t, o) => t + Math.max(0, Math.min(q.x + w, o.x + o.w) - Math.max(q.x, o.x)) * Math.max(0, Math.min(q.y + ht, o.y + o.h) - Math.max(q.y, o.y)), 0);
+          if (g < mieux) { mieux = g; choix = [q, cote]; }
+        }
+      }
+      res.push({ r: choix[0], cote: choix[1] }); pris.push(choix[0]);
+    });
+    return res;
+  },
+  /** Force d'un lieu : 0 sans favori, veilleuse (fermé), pleine (ouvert), moitié (ouvert mais endormi) ; plus au survol (BaieDecor.Intensite). */
+  intensite(etat, survol, g) { return etat === 2 ? 22 * g * (survol ? 1.35 : 1) : etat === 3 ? 7 * g * (survol ? 1.35 : 1) : etat === 1 ? (survol ? 9 : 6) * g : 0; }, // fermé franchement allumé, endormi en braise
+  /** 700 ms les 3 premières fois, puis 350 ms ; 0 en mouvement réduit. */
+  dureePlongee(n, reduit) { return reduit ? 0 : n < 3 ? 700 : 350; },
+  dureeRemontee(reduit) { return reduit ? 0 : 300; },
+  /** Où en est la plongée : avancée, zoom vers la lumière, éclat, gros plan, fondu final (BaieDecor.Plongee). */
+  CHAUD_MAX: .85,
+  plongee(ms, duree) { const t = duree <= 0 ? 1 : clamp(ms / duree, 0, 1), e = 1 - Math.pow(1 - t, 3); return { e, zoom: 1 + 4 * e, eclat: 1 + e, gros: lisse(.15, .45, t), chaud: Calc.CHAUD_MAX * lisse(.5, 1, t) }; },
+  /** Si la page tarde après la plongée : la lueur respire très doucement, puis s'arrête à 4,8 s (BaieDecor.Respire). */
+  respire(ms) { if (ms <= 0 || ms >= 4800) return 1; const s = Math.sin(Math.PI * ms / 2400); return 1 - .07 * s * s * (1 - ms / 4800); },
+  /** Remontée au retour : part de ×4 dans la nuit et revient à la baie (BaieDecor.Remontee). */
+  remontee(ms, duree) { const t = duree <= 0 ? 1 : clamp(ms / duree, 0, 1), e = .75 * Math.pow(1 - t, 3); return { e, zoom: 1 + 4 * e, eclat: 1 + e, gros: 1 - lisse(0, .5, t), chaud: .45 * (1 - lisse(0, .45, t)) }; },
+  /** 'baie', 'fixe' (mouvement réduit : décor sans plongée) ou 'liste' (BaieDecor.Vue). */
+  vue(choixListe, reduit, webgl, imagesOk, ms) { if (choixListe || !webgl || !imagesOk) return 'liste'; if (ms > 150) return 'liste'; return reduit ? 'fixe' : 'baie'; },
+};
+window.BaieCalc = Calc; window.__baieAvis = (t, e) => avis(t, e); // lu par le test hors écran « baie-visuel » (comparaison avec le C#)
+// ==========================================================================================================================
+
+let D = null, favs = null, tabs = null, attente = 0;
+let dragFrom = -1, menuFor = -1, renomme = -1, avisTimer = 0;
+const choixListe = () => LS.get('baie.vue') === 'liste';
+let modeDecor = !choixListe(); // la baie est tentée ; repli vers la liste si elle ne peut pas s'afficher
+const B = window.__baie = { vue: modeDecor ? 'chargement' : 'liste', raison: modeDecor ? '' : 'choix', msCompile: 0, msTextures: 0, msPremiere: 0, msPret: 0, images: 0, dessins: 0, plongees: 0, remontees: 0, vis: [], t0: performance.now() };
+if (modeDecor) document.body.classList.add('decor');
+
+function icone(x) {
+  return x.icon ? `<span class="ico"><img alt="" src="${h(x.icon)}"></span>` : `<span class="ico" aria-hidden="true">${h(Calc.initiale(x))}</span>`;
+}
+const parIdTabs = () => new Map((tabs || []).map(t => [t.id, t]));
+
+function renderFavs() {
+  const a = document.activeElement, garde = a && a.dataset && a.dataset.fav != null && a.closest('#favs, #lieux, #aussi') ? +a.dataset.fav : -1;
+  renderListe();
+  if (modeDecor) Decor.lieux();
+  if (garde >= 0 && renomme < 0 && (!document.activeElement || document.activeElement === document.body)) focusFav(garde); // Alt+flèche deux fois de suite : le focus reste sur le favori
+}
+function renderListe() {
+  const box = el('favs');
+  box.removeAttribute('aria-busy');
+  el('favN').textContent = favs && favs.length ? Calc.nombre(favs.length, 'site') : '';
+  el('fhelp').hidden = !(favs && favs.length > 1);
+  if (!favs) return;
+  if (!favs.length) {
+    box.innerHTML = '<li class="state" style="grid-column:1/-1">Aucun favori pour l’instant. Tape une adresse dans la recherche puis « Ajouter aux favoris », ou <kbd>Ctrl+D</kbd> sur un site.</li>';
+    return;
+  }
+  const parId = parIdTabs(), dansListe = !modeDecor;
+  box.innerHTML = favs.map((f, i) => {
+    const etat = Calc.etatOuvert(f, parId);
+    const nom = i === renomme && dansListe
+      ? `<input class="ren" data-ren="${i}" maxlength="120" value="${h(f.title)}" aria-label="Nouveau nom de ${h(f.title)}">`
+      : `<span class="nm">${h(f.title || f.host)}</span>`;
+    return `<li class="fv" draggable="true" data-i="${i}">
+      <a class="fa" href="${h(f.url)}" data-fav="${i}" title="${h(f.url)}${etat ? (f.meme === false ? ' · ce site est ouvert dans un autre onglet (une autre page)' : ' · déjà ouvert : un clic y retourne') : ''}">${icone(f)}
+        <span class="fx">${nom}<span class="hs">${h(f.host)}</span></span>${etat ? `<span class="op${etat === 'endormi' ? ' zz' : ''}">${etat === 'endormi' ? 'ouvert, endormi' : 'ouvert'}</span>` : ''}</a>
+      <button class="more" data-more="${i}" aria-haspopup="menu" aria-expanded="${menuFor === i}" title="Actions" aria-label="Actions pour ${h(f.title)}">&#x22EF;</button></li>`;
+  }).join('');
+  const r = dansListe && box.querySelector('input.ren');
+  if (r) { r.focus(); r.select(); }
+}
+
+function renderTabs() {
+  const box = el('tabs');
+  box.removeAttribute('aria-busy');
+  el('tabN').textContent = tabs && tabs.length ? Calc.nombre(tabs.length, 'onglet') : '';
+  if (!tabs) return;
+  if (!tabs.length) { box.innerHTML = '<li class="state">Aucun autre onglet ouvert. Les sites que tu ouvres apparaissent ici : un clic y retourne.</li>'; return; }
+  box.innerHTML = tabs.map(t => `<li><button class="tb${t.active ? ' on' : ''}" data-tab="${t.id}" title="${h(t.url || t.host)}">${icone(t)}
+      <span class="fx"><span class="nm">${h(t.title)}</span><span class="hs">${h(t.host)}</span></span>
+      ${t.active ? '<span class="fl2">affiché</span>' : t.asleep ? '<span class="fl2">endormi</span>' : ''}</button></li>`).join('');
+}
+
+function avis(texte, erreur, action) {
+  const a = el('avis');
+  clearTimeout(avisTimer);
+  a.classList.toggle('err', !!erreur);
+  a.innerHTML = `<span>${h(texte)}</span>` + (action ? `<button class="btn line" data-avis-act>${h(action.label)}</button>` : '');
+  a.hidden = false;
+  a.__act = action ? action.run : null;
+  avisTimer = setTimeout(() => { a.hidden = true; a.__act = null; }, action ? 7000 : 4000);
+}
+el('avis').addEventListener('click', e => {
+  if (!e.target.closest('[data-avis-act]')) return;
+  const run = el('avis').__act; el('avis').hidden = true; el('avis').__act = null;
+  if (run) run();
+});
+
+// ---------- Favoris : ouvrir, glisser, clavier (liste et baie) ----------
+function ouvrir(i, nouvelOnglet) {
+  const f = favs && favs[i]; if (!f) return;
+  send({ type: 'openFav', index: i, url: f.url, nouvelOnglet: !!nouvelOnglet });
+}
+function focusFav(i) {
+  const a = modeDecor ? document.querySelector(`#lieux .lieu[data-fav="${i}"], #aussi [data-fav="${i}"]`) : el('favs').querySelector(`[data-fav="${i}"]`);
+  if (a) a.focus({ preventScroll: true });
+}
+function deplacer(de, vers) {
+  if (!favs || de === vers || de < 0 || vers < 0 || de >= favs.length || vers >= favs.length) return;
+  const url = favs[de].url;
+  favs = Calc.deplacer(favs, de, vers).map((f, k) => Object.assign({}, f, { index: k })); // tout de suite, sans attendre la réponse
+  renderFavs();
+  send({ type: 'favMove', from: de, to: vers, url });
+  focusFav(vers);
+}
+/** Baie : glisser un nom sur un autre lieu échange les deux places (deux favMove, vérifiés par l'adresse côté LiteBrowser). */
+function echanger(a, b) {
+  if (!favs || a === b || a < 0 || b < 0 || a >= favs.length || b >= favs.length) return;
+  const lo = Math.min(a, b), hi = Math.max(a, b), ua = favs[lo].url, ub = favs[hi].url;
+  favs = Calc.echanger(favs, a, b).map((f, k) => Object.assign({}, f, { index: k }));
+  renderFavs();
+  send({ type: 'favMove', from: lo, to: hi, url: ua });
+  if (hi - lo > 1) send({ type: 'favMove', from: hi - 1, to: lo, url: ub });
+  focusFav(b);
+}
+/** Le favori visé par un geste : la ligne de la liste, un nom ou une lumière de la baie, une puce « Et aussi ». */
+const favDe = t => {
+  if (!t || !t.closest) return null;
+  const li = t.closest('#favs .fv'); if (li) return li.querySelector('[data-fav]');
+  const a = t.closest('[data-fav]'); return a && a.closest('#lieux, #aussi') ? a : null;
+};
+document.addEventListener('click', e => {
+  const m = e.target.closest('#favs [data-more]');
+  if (m) { e.preventDefault(); const r = m.getBoundingClientRect(); menu(+m.dataset.more, r.right - 230, r.bottom + 4); return; }
+  if (e.target.closest('input.ren')) { e.preventDefault(); return; }
+  const a = favDe(e.target); if (!a) return;
+  e.preventDefault();
+  const i = +a.dataset.fav, nouvel = e.ctrlKey || e.metaKey || e.shiftKey;
+  if (a.closest('#favs') || nouvel) ouvrir(i, nouvel); else Decor.ouvrir(i);
+});
+document.addEventListener('auxclick', e => { const a = favDe(e.target); if (a && e.button === 1) { e.preventDefault(); ouvrir(+a.dataset.fav, true); } });
+document.addEventListener('mousedown', e => { if (e.button === 1 && favDe(e.target)) e.preventDefault(); }); // pas de défilement automatique
+document.addEventListener('contextmenu', e => {
+  const a = favDe(e.target); if (!a || e.target.closest('input.ren')) return;
+  e.preventDefault();
+  menu(+a.dataset.fav, e.clientX, e.clientY);
+});
+document.addEventListener('keydown', e => {
+  const a = favDe(e.target);
+  if (a && e.altKey && ['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(e.key)) {
+    e.preventDefault();
+    const i = +a.dataset.fav;
+    deplacer(i, e.key === 'ArrowUp' || e.key === 'ArrowLeft' ? i - 1 : i + 1);
+  } else if (a && (e.key === 'ContextMenu' || (e.shiftKey && e.key === 'F10'))) {
+    e.preventDefault(); const r = a.getBoundingClientRect(); menu(+a.dataset.fav, r.left + 24, r.bottom);
+  }
+  const r = e.target.closest && e.target.closest('input.ren');
+  if (r && e.key === 'Enter') { e.preventDefault(); finirRenommer(true); }
+  else if (r && e.key === 'Escape') { e.preventDefault(); finirRenommer(false); }
+});
+document.addEventListener('focusout', e => { if (e.target.closest && e.target.closest('input.ren')) setTimeout(() => finirRenommer(true), 0); });
+function nettoieDepot() { for (const x of document.querySelectorAll('.av,.ap,.drag,.cible')) x.classList.remove('av', 'ap', 'drag', 'cible'); }
+document.addEventListener('dragstart', e => {
+  const a = favDe(e.target); if (!a) return;
+  const li = a.closest('.fv') || a;
+  if (renomme >= 0 || a.classList.contains('spot')) { e.preventDefault(); return; }
+  dragFrom = +a.dataset.fav;
+  li.classList.add('drag');
+  e.dataTransfer.effectAllowed = 'move';
+  e.dataTransfer.clearData(); // le lien glissé n'emporte pas son adresse
+  e.dataTransfer.setData('application/x-litebrowser-favori', String(dragFrom)); // pas d'adresse : rien à ouvrir si on lâche ailleurs
+  fermeMenu();
+});
+document.addEventListener('dragover', e => {
+  if (dragFrom < 0) return;
+  e.preventDefault();
+  const a = favDe(e.target); if (!a) return;
+  e.dataTransfer.dropEffect = 'move';
+  const li = a.closest('.fv');
+  for (const x of document.querySelectorAll('.av,.ap,.cible')) x.classList.remove('av', 'ap', 'cible');
+  if (li) { // liste : on insère avant ou après
+    const i = +li.dataset.i, place = Calc.placeDepot(li.getBoundingClientRect(), e.clientX, i);
+    if (place !== dragFrom && place !== dragFrom + 1) li.classList.add(place > i ? 'ap' : 'av');
+  } else if (+a.dataset.fav !== dragFrom) { // baie : on échange avec ce lieu
+    const c = document.querySelector(`#lieux .lieu[data-fav="${a.dataset.fav}"], #aussi [data-fav="${a.dataset.fav}"]`);
+    if (c) c.classList.add('cible');
+  }
+});
+document.addEventListener('drop', e => {
+  if (dragFrom < 0) return;
+  e.preventDefault();
+  const a = favDe(e.target), de = dragFrom; dragFrom = -1; nettoieDepot();
+  if (!a) return;
+  const li = a.closest('.fv');
+  if (li) { const i = +li.dataset.i; deplacer(de, Calc.versApresRetrait(de, Calc.placeDepot(li.getBoundingClientRect(), e.clientX, i))); }
+  else echanger(de, +a.dataset.fav);
+});
+document.addEventListener('dragend', () => { dragFrom = -1; nettoieDepot(); });
+
+// ---------- Menu clic droit ----------
+function menu(i, x, y) {
+  const f = favs && favs[i]; if (!f) return;
+  menuFor = i;
+  const m = el('menu');
+  m.innerHTML = (f.open ? '<button role="menuitem" data-m="go"><span class="ic">&#xE8A7;</span>Aller à l’onglet ouvert</button>' : '<button role="menuitem" data-m="open"><span class="ic">&#xE8A7;</span>Ouvrir</button>')
+    + '<button role="menuitem" data-m="new"><span class="ic">&#xE710;</span>Ouvrir dans un nouvel onglet</button><hr>'
+    + '<button role="menuitem" data-m="rename"><span class="ic">&#xE8AC;</span>Renommer…</button>'
+    + '<button role="menuitem" data-m="remove"><span class="ic">&#xE74D;</span>Retirer des favoris</button>';
+  m.hidden = false;
+  const w = m.offsetWidth, hh = m.offsetHeight;
+  m.style.left = Math.max(8, Math.min(x, innerWidth - w - 8)) + 'px';
+  m.style.top = Math.max(8, Math.min(y, innerHeight - hh - 8)) + 'px';
+  for (const b of document.querySelectorAll('#favs [data-more]')) b.setAttribute('aria-expanded', String(+b.dataset.more === i));
+  m.querySelector('button').focus();
+}
+function fermeMenu() {
+  if (el('menu').hidden) return;
+  el('menu').hidden = true; menuFor = -1;
+  for (const b of document.querySelectorAll('#favs [data-more][aria-expanded="true"]')) b.setAttribute('aria-expanded', 'false');
+}
+el('menu').addEventListener('click', e => {
+  const b = e.target.closest('[data-m]'); if (!b) return;
+  const i = menuFor, f = favs && favs[i]; fermeMenu();
+  if (!f) return;
+  if (b.dataset.m === 'go' || b.dataset.m === 'open') { if (modeDecor) Decor.ouvrir(i); else ouvrir(i, false); }
+  else if (b.dataset.m === 'new') send({ type: 'openFav', index: i, url: f.url, nouvelOnglet: true });
+  else if (b.dataset.m === 'rename') { renomme = i; renderFavs(); }
+  else if (b.dataset.m === 'remove') {
+    const garde = { titre: f.title, url: f.url, index: i };
+    favs = favs.filter((_, k) => k !== i).map((x, k) => Object.assign({}, x, { index: k }));
+    renderFavs();
+    send({ type: 'favRemove', url: f.url });
+    avis('« ' + f.title + ' » retiré des favoris.', false, { label: 'Annuler', run: () => send(Object.assign({ type: 'favAdd' }, garde)) });
+  }
+});
+el('menu').addEventListener('keydown', e => {
+  const items = [...el('menu').querySelectorAll('button')], k = items.indexOf(document.activeElement);
+  if (e.key === 'Escape') { e.preventDefault(); const i = menuFor; fermeMenu(); focusFav(i); }
+  else if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { e.preventDefault(); items[(k + (e.key === 'ArrowDown' ? 1 : items.length - 1)) % items.length].focus(); }
+  else if (e.key === 'Tab') fermeMenu();
+});
+document.addEventListener('mousedown', e => { if (!e.target.closest('#menu') && !e.target.closest('[data-more]')) fermeMenu(); });
+addEventListener('blur', fermeMenu);
+addEventListener('scroll', fermeMenu, { passive: true });
+
+function finirRenommer(garder) {
+  if (renomme < 0) return;
+  const i = renomme, r = document.querySelector('input.ren'), f = favs && favs[i];
+  renomme = -1;
+  const v = r ? r.value.replace(/\s+/g, ' ').trim() : '';
+  if (garder && f && v && v !== f.title) { f.title = v; send({ type: 'favRename', url: f.url, title: v }); }
+  renderFavs();
+  focusFav(i);
+}
+
+// ---------- Onglets ouverts ----------
+el('tabs').addEventListener('click', e => { const b = e.target.closest('[data-tab]'); if (b) send({ type: 'switchTab', id: +b.dataset.tab }); });
+
+// ---------- Recherche : « Ajouter aux favoris » quand on a tapé une adresse ----------
+const q = el('q');
+function majAjout() { el('qadd').hidden = !Calc.estAdresse(q.value); }
+q.addEventListener('input', majAjout);
+el('qadd').addEventListener('mousedown', e => e.preventDefault()); // le champ garde le clavier
+el('qadd').addEventListener('click', () => { const v = q.value.trim(); if (Calc.estAdresse(v)) send({ type: 'favAdd', titre: '', url: v }); });
+el('videAdd').addEventListener('click', () => { el('videAide').hidden = false; q.focus(); });
+q.addEventListener('blur', () => setTimeout(() => { if (document.activeElement !== q) el('videAide').hidden = true; }, 200));
+
+// =========================================== Le décor ===========================================
+const Decor = (() => {
+  let cv = el('gl'); const lieuxBox = el('lieux');
+  const VS = `#version 300 es
+in vec2 p; out vec2 vUv; void main(){ vUv = vec2(p.x * .5 + .5, .5 - p.y * .5); gl_Position = vec4(p, 0., 1.); }`;
+  // Composition en lumière linéaire, comme le lac de Nur Live : base + village + somme (force × lumière seule), décodage du log,
+  // lueur des lampes, tonalité AgX approchée, ombres froides, vignette. Plongée : zoom vers la lumière, léger parallaxe (profondeur).
+  const FS = `#version 300 es
+precision highp float; precision mediump sampler2DArray;
+uniform sampler2D uBase, uVill, uProf, uGros, uGrosL; uniform sampler2DArray uL;
+uniform vec4 uCov; uniform vec4 uBox[12]; uniform vec4 uPt[12]; uniform int uN;
+uniform vec4 uZ; uniform vec4 uFx; uniform vec4 uGC; uniform vec2 uCod; uniform float uAsp, uVillF, uGrosLum; uniform vec3 uBl; uniform vec2 uC; uniform int uTi; uniform vec3 uT[12]; uniform vec4 uCh; uniform vec2 uGL, uGP; uniform vec3 uVT; uniform float uBord;
+in vec2 vUv; out vec4 o;
+const vec3 CHAUD = vec3(1., .60, .30);
+vec3 dec(vec3 v){ return (exp2(v * uCod.y) - 1.) / uCod.x; }
+vec3 agx(vec3 x){
+  x = max(x, 1e-10);
+  x = mat3(.842479062253094,.0784335999999992,.0792237451477643,.0423282422610123,.878468636469772,.0791661274605434,.0423756549057051,.0784336,.879142973793104) * x;
+  x = clamp((log2(x) + 12.47393) / 16.5, 0., 1.);
+  vec3 x2 = x * x, x4 = x2 * x2;
+  vec3 y = 15.5 * x4 * x2 - 40.14 * x4 * x + 31.96 * x4 - 6.868 * x2 * x + .4298 * x2 + .1191 * x - .00232;
+  y = mat3(1.19687900512017,-.0980208811401368,-.0990297440797205,-.0528968517574562,1.15190312990417,-.0989611768448433,-.0529716355144438,-.0980434501171241,1.15107367264116) * y;
+  return clamp(y, 0., 1.);
+}
+/* boîte d'une lumière : fondu sur les 10 % du bord (la passe peut encore éclairer faiblement là où la boîte la coupe) */
+float bordL(vec2 q){ return smoothstep(0., .1, min(min(q.x, 1. - q.x), min(q.y, 1. - q.y))); }
+void main(){
+  float h = fract(sin(dot(gl_FragCoord.xy, vec2(12.9898, 78.233))) * 43758.5453); /* bruit fixe par pixel : tramage et flou sans grille */
+  vec2 im = vUv * uCov.xy + uCov.zw;
+  vec2 imB = im; /* point de l'image sans zoom : pour fondre les bords quand l'image n'occupe pas toute la scène */
+  if (uZ.z > 1.0001) {
+    float k = uZ.z;
+    if (uZ.w > 0.) { vec2 o1 = vec2(.03, 0.), o2 = vec2(0., .045); float pz = .25 * (texture(uProf, im + o1).r + texture(uProf, im - o1).r + texture(uProf, im + o2).r + texture(uProf, im - o2).r); float ri = clamp(exp2((uFx.z - pz) * 14.87), .85, 1.18); /* profondeur adoucie : léger relief, sans marches */ k = mix(k, 1. / max(.1, 1. - ri * (1. - 1. / uZ.z)), uZ.w); }
+    im = uZ.xy + (vUv - uC) * uCov.xy / k; // zoom vers la lumière, qui glisse vers le centre de l'écran
+  }
+  vec3 col = dec(texture(uBase, im).rgb);
+  if (uVillF > 0.) col += dec(texture(uVill, im).rgb) * uVT * uVillF;
+  if (uBl.x > 0.) { // plongée : flou radial vers la lumière (la vitesse), 5 échantillons de plus, seulement pendant le mouvement
+    for (int j = 1; j <= 5; j++) { vec2 t = uZ.xy + (im - uZ.xy) * (1. - uBl.x * (float(j) - h) / 5.); col += dec(texture(uBase, t).rgb) + (uVillF > 0. ? dec(texture(uVill, t).rgb) * uVT * uVillF : vec3(0.)); }
+    col /= 6.;
+  }
+  for (int i = 0; i < 12; i++) {
+    if (i >= uN) break;
+    float f = uPt[i].w; if (f <= 0.) continue;
+    vec2 q = (im - uBox[i].xy) / uBox[i].zw;
+    if (i == uTi && uBl.x > 0.) { /* la lumière visée suit le même flou radial : pas de blocs quand elle grossit */
+      vec3 s = vec3(0.);
+      for (int j = 0; j <= 5; j++) { vec2 t = uZ.xy + (im - uZ.xy) * (1. - uBl.x * max(0., float(j) - h) / 5.), qt = (t - uBox[i].xy) / uBox[i].zw; if (qt.x > 0. && qt.y > 0. && qt.x < 1. && qt.y < 1.) s += dec(texture(uL, vec3(qt, float(i))).rgb) * bordL(qt); }
+      col += s / 6. * uT[i] * f;
+    } else if (q.x > 0. && q.y > 0. && q.x < 1. && q.y < 1.) col += dec(texture(uL, vec3(q, float(i))).rgb) * bordL(q) * uT[i] * f; /* fondu avant le bord de la boîte : jamais de coupure nette (faisceau du phare) */
+    vec2 d = (im - uPt[i].xy) * vec2(uAsp, 1.); float dd = dot(d, d) / (uPt[i].z * uPt[i].z);
+    col += uT[i] * f * (.0016 * exp(-dd * 1.6) + .0005 * exp(-dd * .09));
+  }
+  float bg = smoothstep(.25, 1., (1. - imB.x) * .55 + imB.y * .65); /* bas à gauche (crêtes, lune sur la mer) : relevé, il était trop sombre */
+  vec3 y = agx(col * (2.55 + 1.1 * bg));
+  y = pow(y, vec3(.93)); /* demi-tons un peu relevés */
+  if (uBord > 0.) { float bd = min(min(imB.x, 1. - imB.x), min(imB.y, 1. - imB.y)); y = mix(vec3(.047, .055, .063), y, smoothstep(0., .07, bd)); } /* fenêtre basse : l'image fond dans la nuit sur ses bords */
+  if (uFx.y > 0.) { vec2 g = uGL + (vUv - uGP) * uGC.xy / uFx.w; /* la lampe du gros plan posée sur l'écran en uGP */ vec3 gy = uGrosLum < 0. ? texture(uGros, g).rgb : agx((dec(texture(uGros, g).rgb) + dec(texture(uGrosL, g).rgb) * CHAUD * uGrosLum) * 2.3); y = mix(y, gy, uFx.y); } // gros plan seul (gros/g<i>.webp) : déjà développé
+  float l = dot(y, vec3(.2126, .7152, .0722)); float w = (1. - clamp(l * 2.2, 0., 1.)) * .07 * (1. - uFx.y); y = mix(y, l * vec3(.80, .92, 1.25), w); y = max(vec3(0.), mix(vec3(l), y, 1. + .14 * (1. - uFx.y))); /* nuit bleutée légère, sans voile gris : couleurs un peu plus franches */ /* le gros plan, déjà développé, n'est pas retouché */
+  vec2 vv = (vUv - .5) * vec2(1.6, 1.6 / uAsp * 1.2); y *= 1. - .20 * (1. - uFx.y) * pow(clamp(dot(vv, vv), 0., 1.), 1.3);
+  if (uBl.y > 0.) { // le cœur de la lumière visée, petit, pendant l'approche (jamais sur le gros plan)
+    vec2 dv = (vUv - uC) * vec2(uCov.x / uCov.y * uAsp, 1.);
+    y = mix(y, vec3(1., .95, .88), clamp(uBl.y * exp(-dot(dv, dv) / (uBl.z * uBl.z)), 0., 1.));
+  }
+  if (uCh.x > 0.) { // la lumière du lieu grandit en lueur chaude et devient la page : jamais de gris ni de noir
+    vec2 dv = (vUv - uCh.yz) * vec2(uCov.x / uCov.y * uAsp, 1.);
+    float a = clamp(uCh.x * exp(-dot(dv, dv) / (uCh.w * uCh.w)), 0., .97);
+    y = mix(y + vec3(1., .78, .52) * a, vec3(1., .94, .86), a * a); /* d'abord une lumière chaude ajoutée (jamais un voile gris), puis la clarté de la page */
+  }
+  y += (h - .5) / 255.; /* tramage : casse les bandes des dégradés sombres */
+  o = vec4(y, 1.);
+}`;
+  let J = null, gl = null, P = null, cadre = null, rect = null, pret = false, mort = false, vue = 'chargement';
+  let raf = 0, dernier = 0, survol = -1, pl = null, finTimer = 0;
+  const U = {}, tex = {}, grosCharge = {};
+  const cur = new Float32Array(12), cible = new Float32Array(12), UPT = new Float32Array(48), UBOX = new Float32Array(48), UT = new Float32Array(36), ETATS = new Int8Array(12); // état de chaque lieu, relu seulement quand favoris ou onglets changent
+  const reduit = () => RMB.matches;
+  const ver = () => encodeURIComponent((J && J.version) || '');
+
+  let fondT = 0;
+  // La page s'en va (lien, autre adresse) ou son chargement est arrêté : les images en cours sont coupées net (« Failed to fetch »).
+  // Ce n'est pas une panne : si la page part, on ne fait rien ; sinon on réessaie une fois (rechargement), puis la liste.
+  let partie = false;
+  addEventListener('pagehide', () => { partie = true; });
+  addEventListener('beforeunload', () => { partie = true; });
+  const coupure = r => /failed to fetch|networkerror|abort|load failed|err_aborted/i.test(r || '');
+  let enAttente = '';
+  /** La navigation qui partait n'a pas quitté la baie (téléchargement, arrêt, refus) : si ses images ont été coupées, on reprend. */
+  function repriseImages() { B.partie = false; if (enAttente && !pret && vue !== 'liste') { const r = enAttente; enAttente = ''; echec(r); } }
+  function echec(raison, sur) {
+    if (vue === 'liste') return;
+    if (!sur && coupure(raison)) {
+      enAttente = raison;
+      setTimeout(() => { // laisse arriver pagehide : une page qui part ne passe jamais en liste (ni avatars, ni requête)
+        if (partie || B.partie || mort || vue === 'liste') return; // la navigation peut encore échouer : « baieReste » (C#) relance alors repriseImages()
+        if (!SS.get('baie.reessai')) { SS.set('baie.reessai', '1'); B.reessai = 1; location.reload(); return; }
+        echec(raison, true);
+      }, 250);
+      return;
+    }
+    LS.set('baie.repli', raison + ' · ' + new Date().toISOString()); // dernier passage en liste et sa raison (diagnostic, juge 2)
+    B.raison = raison; vue = B.vue = 'liste'; mort = true; pret = false;
+    cancelAnimationFrame(raf); raf = 0;
+    try { const x = gl && gl.getExtension('WEBGL_lose_context'); if (x) x.loseContext(); } catch { }
+    gl = null;
+    passerListe(false);
+  }
+
+  // ---------- Recadrage, champ de recherche, noms ----------
+  function mise() {
+    if (!J || !modeDecor) return;
+    const vw = document.documentElement.clientWidth, vh = innerHeight;
+    cadre = Calc.recadrer(vw, vh, J.W, J.H, J.lieux, 0); B.basH = 0; B.enteteH = 0;
+    if (!cadre.large) { // en bande, « Et aussi » vient sous la scène : il doit tenir dans la fenêtre avec elle ; la ligne passe sous l'en-tête
+      document.body.classList.add('etroit'); document.body.classList.remove('large');
+      const bh = el('bas').offsetHeight, hd = document.querySelector('header.top'), eh = hd ? Math.ceil(hd.getBoundingClientRect().bottom + scrollY) : 0;
+      cadre = Calc.recadrer(vw, vh, J.W, J.H, J.lieux, bh, eh); B.basH = bh; B.enteteH = eh;
+      if (cadre.sceneH + bh > vh + 1 && vh < Calc.LARGE_H) { tropBasse(vh); return; } // la baie ne tient pas dans la fenêtre : la liste, tout reste à portée
+    }
+    const st = document.body.style, c = cadre;
+    document.body.classList.toggle('large', c.large); document.body.classList.toggle('etroit', !c.large);
+    st.setProperty('--img-w', J.W * c.s + 'px'); st.setProperty('--img-h', J.H * c.s + 'px');
+    st.setProperty('--ox', c.ox + 'px'); st.setProperty('--oy', c.oy + 'px'); B.cadre = { s: c.s, ox: c.ox, oy: c.oy, W: J.W, H: J.H };
+    st.setProperty('--scene-h', c.sceneH + 'px');
+    st.setProperty('--col-x', c.colX + 'px'); st.setProperty('--col-haut', c.colHaut + 'px'); st.setProperty('--col-bas', c.colBas + 'px');
+    // « Et aussi » (en bas à gauche, deux rangs au plus) s'arrête avant la première lumière qu'il couvrirait
+    let basW = vw - 32;
+    const basLargeur = hB => { let w = vw - 32; for (const L of J.lieux) { const p = Calc.ecran(c, J.W, J.H, L.u, L.v); if (p.y > vh - 14 - hB - 30) w = Math.min(w, p.x - 16 - 28); } return Math.max(240, w); };
+    st.setProperty('--bas-w', (c.large ? basLargeur(118) : basW) + 'px'); // « Et aussi » : trois rangs au plus, jamais sur une lumière
+    const bas = el('bas'), au = el('aussi');
+    bas.classList.remove('replie');
+    if (c.large && !au.hidden && au.scrollHeight > au.clientHeight + 2) { // trop de noms pour la place libre : un bouton « Et aussi · N », la liste s'ouvre au-dessus
+      bas.classList.add('replie'); st.setProperty('--bas-w', basLargeur(40) + 'px');
+    } else aussiOuvre(false);
+    el('aussiBtn').hidden = !bas.classList.contains('replie');
+    const lumF = J.lieux.slice(0, Math.min(12, (favs || []).length)).map(L => Calc.ecran(c, J.W, J.H, L.u, L.v));
+    rect = Calc.recherche(c, J.W, J.H, J.recherche.u, J.recherche.v, J.recherche.l, vw, lumF);
+    B.cadre = c; B.recherche = rect;
+    st.setProperty('--rx', rect.x + 'px'); st.setProperty('--ry', rect.y + 'px'); st.setProperty('--rl', rect.l + 'px');
+    const dpr = Math.min(2, devicePixelRatio || 1), cw = Math.round(vw * dpr), ch = Math.round(c.sceneH * dpr);
+    if (cv.width !== cw || cv.height !== ch) { cv.width = cw; cv.height = ch; }
+    placerNoms();
+    dessine();
+  }
+
+  /** Fenêtre trop basse pour la baie (ex. 1366 × 768 agrandi à 150 %) : la liste, le temps que la fenêtre grandisse. */
+  function tropBasse(vh) {
+    if (!modeDecor) return;
+    passerListe(false); B.raison = 'fenêtre trop basse'; liberer(); el('vueBtn').hidden = true; // « Baie » rendrait la même liste : il revient seul quand la fenêtre est assez haute (rechargement)
+    let t = 0;
+    const re = () => { clearTimeout(t); t = setTimeout(() => { if (innerHeight > vh + 24) { removeEventListener('resize', re); location.reload(); } }, 300); };
+    addEventListener('resize', re);
+  }
+  function etatDe(i) {
+    const f = favs && favs[i]; if (!f) return 0;
+    if (!f.open) return 1;
+    const t = parIdTabs().get(f.open);
+    return t && t.asleep ? 3 : 2;
+  }
+  function majCibles() {
+    let change = false; const nl = J ? Math.min(12, J.lieux.length) : 0;
+    for (let i = 0; i < 12; i++) { ETATS[i] = i < nl ? etatDe(i) : 0; const c = i < nl ? Calc.intensite(ETATS[i], survol === i, J.lieux[i].g) : 0; if (Math.fround(c) !== cible[i]) { change = true; B.cibles = (B.cibles || 0) + 1; (B.ciblesLog = B.ciblesLog || []).push(i + ':' + cible[i].toFixed(1) + '→' + c.toFixed(1) + '/e' + ETATS[i] + '/s' + survol); if (B.ciblesLog.length > 12) B.ciblesLog.shift(); } cible[i] = c; if (!pret || reduit()) cur[i] = cible[i]; } // B.cibles : changements réels de lumière (tests)
+    return change; // une lumière change vraiment : il faut redessiner
+  }
+
+  function lieux() {
+    if (!modeDecor) return;
+    const n = favs ? favs.length : 0, nl = J ? Math.min(12, J.lieux.length) : 12;
+    el('vide').hidden = !(favs && n === 0);
+    if (n > 0) el('videAide').hidden = true; // l'aide « Ajouter un site » n'a plus lieu d'être
+    const ed = el('etatD');
+    if (!favs) { if (!D) { ed.textContent = 'Chargement des favoris…'; ed.hidden = false; } } else ed.hidden = true;
+    // « Et aussi » : les favoris au-delà des 12 lieux
+    const aussi = el('aussi'), parId = parIdTabs();
+    if (favs && n > nl) {
+      aussi.innerHTML = '<span class="at">Et aussi</span>' + favs.slice(nl).map((f, k) => {
+        const i = nl + k, et = Calc.etatOuvert(f, parId);
+        return i === renomme ? `<span class="puce"><input class="ren" data-ren="${i}" maxlength="120" value="${h(f.title)}" aria-label="Nouveau nom de ${h(f.title)}"></span>`
+          : `<a class="puce${et ? ' ouvert' : ''}" href="${h(f.url)}" data-fav="${i}" draggable="true" title="${h(f.title)} · ${h(f.host)}${et ? (f.meme === false ? ' · ce site est ouvert dans un autre onglet (une autre page)' : ' · déjà ouvert : un clic y retourne') : ''}"
+              aria-label="${h(f.title || f.host)}${et === 'endormi' ? ', ouvert, endormi' : et ? ', ouvert' : ''}">${icone(f)}<span class="nm">${h(f.title || f.host)}</span></a>`;
+      }).join('');
+      aussi.hidden = false; el('aussiBtn').innerHTML = `Et aussi <span class="nb">· ${n - nl}</span>`; el('aussiBtn').title = `Les ${n - nl} autres favoris`;
+    } else { aussi.innerHTML = ''; aussi.hidden = true; el('aussiBtn').hidden = true; el('bas').classList.remove('replie'); aussiOuvre(false); }
+    if (!J) return;
+    let html = '';
+    for (let i = 0; i < nl; i++) {
+      const f = favs && favs[i], L = J.lieux[i];
+      if (!f) continue;
+      const et = Calc.etatOuvert(f, parId);
+      html += `<span class="spot${et === 'endormi' ? ' braise' : et ? ' vif' : ''}" data-fav="${i}" aria-hidden="true"></span>`; // ouvert : sa lueur respire (animation CSS sur le compositeur, sans dessin de la toile)
+      html += i === renomme
+        ? `<span class="lieu mesure" data-lieu="${i}"><input class="ren" data-ren="${i}" maxlength="120" value="${h(f.title)}" aria-label="Nouveau nom de ${h(f.title)}"></span>`
+        : `<a class="lieu mesure${et ? ' ouvert' : ''}" href="${h(f.url)}" data-fav="${i}" data-lieu="${i}" draggable="true" title="${h(f.title)} · ${h(f.host)} · ${h(L.nom)}${et ? (f.meme === false ? ' · ce site est ouvert dans un autre onglet (une autre page)' : ' · déjà ouvert : un clic y retourne') : ''}"
+            aria-label="${h(f.title || f.host)}${et === 'endormi' ? ', ouvert, endormi' : et ? ', ouvert' : ''}">${icone(f)}<span class="nm">${h(f.title || f.host)}</span>${et ? `<span class="et">${et}</span>` : ''}</a>`;
+    }
+    lieuxBox.innerHTML = html;
+    if (survol >= nl || !(favs && favs[survol])) survol = -1;
+    const lumChange = majCibles();
+    if (cadre && !cadre.large && el('bas').offsetHeight !== (B.basH || 0)) mise(); else placerNoms(); // en bande, « Et aussi » a changé de hauteur : la scène se refait
+    const r = lieuxBox.querySelector('input.ren') || aussi.querySelector('input.ren');
+    if (r) { r.focus(); r.select(); }
+    if (lumChange) dessine(); // données reçues sans lumière changée (titre d'onglet…) : la toile ne redessine rien
+  }
+
+  function placerNoms() {
+    if (!J || !cadre || !rect) return;
+    // « Aucun favori » : sous la recherche (et son aide), sinon au-dessus ; jamais dessous ni sous la ligne des cartes
+    const vide = el('vide');
+    if (!vide.hidden && cadre && rect) {
+      const sb = el('search').getBoundingClientRect(), hV = vide.offsetHeight || 140, yMin = cadre.large ? Calc.HAUT + 8 : cadre.colBas + 8;
+      let y = sb.bottom + scrollY + 12;
+      if (y + hV > Math.max(cadre.sceneH, innerHeight) - 8) y = Math.max(yMin, sb.top + scrollY - hV - 12);
+      document.body.style.setProperty('--vide-y', Math.round(y) + 'px'); B.videY = Math.round(y);
+    }
+    const els = [...lieuxBox.querySelectorAll('[data-lieu]')];
+    if (!els.length) { B.noms = []; return; }
+    const c = cadre, vw = document.documentElement.clientWidth;
+    const pts = [], tailles = [];
+    for (const e of els) { // une seule lecture de mise en page pour tous les noms
+      const L = J.lieux[+e.dataset.lieu], p = Calc.ecran(c, J.W, J.H, L.u, L.v);
+      pts.push({ x: p.x, y: p.y, r: L.r * J.W * c.s }); tailles.push({ w: e.offsetWidth, h: e.offsetHeight });
+    }
+    const obst = [{ x: rect.x, y: rect.y, w: rect.l, h: rect.ht }];
+    for (const id of ['search', 'vide']) { const e = el(id); if (e && !e.hidden && e.offsetHeight) { const r = e.getBoundingClientRect(); obst.push({ x: r.left - 4, y: r.top - 4, w: r.width + 8, h: r.height + 8 }); } } // la recherche avec son aide (« Raccourcis »), le message « Aucun favori »
+    obst.push(c.large ? { x: c.colX - 8, y: c.colHaut - 8, w: Calc.LIGNE_W + 16, h: c.colBas - c.colHaut + 16 } : { x: 8, y: c.colHaut - 8, w: vw - 16, h: c.colBas - c.colHaut + 16 }); // la ligne repliée des cartes
+    for (const s of ['header.top .quick', 'header.top .hello']) { const e = document.querySelector(s); if (e && e.offsetWidth) { const rg = document.createRange(); rg.selectNodeContents(e); for (const r of rg.getClientRects()) if (r.width > 1) obst.push({ x: r.left - 4, y: r.top - 4, w: r.width + 8, h: r.height + 8 }); } } // l'en-tête : les lignes de texte et les boutons, pas la boîte entière
+    const bas = el('bas');
+    if (c.large && bas.offsetHeight > 0) { const bb = bas.getBoundingClientRect(); obst.push({ x: bb.left, y: bb.top, w: bb.width, h: bb.height }); }
+    const bornes = { x: 8, y: Calc.HAUT - 6, w: vw - 16, h: c.sceneH - Calc.HAUT };
+    const pos = Calc.placerNoms(pts, tailles, obst, bornes);
+    const spots = lieuxBox.querySelectorAll('.spot');
+    els.forEach((e, k) => {
+      e.style.transform = `translate(${Math.round(pos[k].r.x)}px,${Math.round(pos[k].r.y)}px)`; e.dataset.cote = pos[k].cote; e.classList.remove('mesure');
+      const s = spots[k], rr = Math.max(14, pts[k].r * .9);
+      if (s) { s.style.left = (pts[k].x - rr) + 'px'; s.style.top = (pts[k].y - rr) + 'px'; s.style.width = s.style.height = 2 * rr + 'px'; }
+    });
+    B.noms = pos.map((p, k) => ({ i: +els[k].dataset.lieu, x: Math.round(p.r.x), y: Math.round(p.r.y), w: Math.round(p.r.w), h: Math.round(p.r.h), cote: p.cote, lx: Math.round(pts[k].x), ly: Math.round(pts[k].y) }));
+    B.obstacles = obst; B.cadre = c; B.recherche = rect;
+    // l'aide des raccourcis (sous la recherche, au focus) ne couvre jamais un nom : si elle en toucherait un, elle reste cachée (juge 2, n° 7)
+    const qh = el('qhelp'); qh.classList.remove('cache');
+    const hr = qh.getBoundingClientRect(), hx = { x: hr.left, y: hr.top + scrollY, w: hr.width, h: hr.height };
+    const touche = B.noms.some(n => hx.x < n.x + n.w + 4 && n.x < hx.x + hx.w + 4 && hx.y < n.y + n.h + 4 && n.y < hx.y + hx.h + 4);
+    qh.classList.toggle('cache', touche); B.aideCachee = touche;
+  }
+
+  // ---------- Survol / focus : la lumière monte un peu ----------
+  function survoler(i) {
+    if (i === survol) return;
+    if (survol >= 0) for (const e of lieuxBox.querySelectorAll(`[data-lieu="${survol}"]`)) e.classList.remove('vu');
+    survol = i;
+    if (i >= 0) { for (const e of lieuxBox.querySelectorAll(`[data-lieu="${i}"]`)) e.classList.add('vu'); prechargeGros(i); }
+    if (!J) return;
+    majCibles();
+    dessine();
+  }
+  const lieuDe = t => { const a = t && t.closest && t.closest('#lieux [data-fav]'); return a ? +a.dataset.fav : -1; };
+  lieuxBox.addEventListener('mouseover', e => survoler(lieuDe(e.target)));
+  lieuxBox.addEventListener('mouseout', e => { if (lieuDe(e.relatedTarget) < 0 && !lieuxBox.contains(document.activeElement)) survoler(-1); });
+  lieuxBox.addEventListener('focusin', e => survoler(lieuDe(e.target)));
+  lieuxBox.addEventListener('focusout', e => { if (lieuDe(e.relatedTarget) < 0) survoler(-1); });
+
+  // ---------- Dessin à la demande : aucune boucle au repos, rien quand l'onglet est caché ----------
+  function dessine() { if (!raf && pret && !document.hidden) raf = requestAnimationFrame(image); }
+  function image(now) {
+    raf = 0;
+    if (!gl || mort) return;
+    const dt = dernier ? Math.min(64, now - dernier) : 16; dernier = now;
+    let encore = false;
+    const k = 1 - Math.exp(-dt / 60);
+    const tenu = pl && pl.sens > 0 && pl.fini; // gros plan tenu (le site tarde) : le décor est caché dessous, ses lumières rejoignent leur cible sans images
+    for (let i = 0; i < 12; i++) {
+      if (tenu) { cur[i] = cible[i]; continue; }
+      const d = cible[i] - cur[i];
+      if (Math.abs(d) > Math.max(.002, Math.abs(cible[i]) * .004)) { cur[i] += d * k; encore = true; } else cur[i] = cible[i];
+    }
+    if (encore) B.parLieux = (B.parLieux || 0) + 1; // images dues aux lumières qui rejoignent leur cible (tests : d'où vient une image)
+    let P_ = null, zx = .5, zy = .5;
+    if (pl) {
+      const ms = pl.gele != null ? pl.gele : now - pl.t0;
+      P_ = pl.sens > 0 ? Calc.plongee(ms, pl.duree) : Calc.remontee(ms, pl.duree);
+      zx = J.lieux[pl.i].u; zy = J.lieux[pl.i].v;
+      if (pl.gele != null) { if (pl.sens > 0 && ms > pl.duree) P_.chaud *= Calc.respire(ms - pl.duree); } /* image figée (aperçu des tests, vidéo de contrôle) */
+      else if (ms < pl.duree) { encore = true; B.parPlongee = (B.parPlongee || 0) + 1; }
+      else if (pl.sens < 0) { pl = null; P_ = null; }
+      else {
+        if (!pl.fini) { pl.fini = true; B.finPlongee = Math.round(now - pl.debut); finTimer = setTimeout(() => { if (!document.hidden && pl && pl.sens > 0) { SS.del('baie.retour'); remonter(pl.i); } }, pl.bascule ? 250 : 20000); } // site déjà ouvert : la page reste là, elle remonte aussitôt ; sinon filet de sécurité (téléchargement…)
+        const apres = ms - pl.duree; // la page tarde : le gros plan reste vivant, sa lueur respire doucement puis s'arrête
+        if (!pl.bascule && apres < 4800) { P_.chaud *= Calc.respire(apres); encore = true; B.respire = Math.round(apres); B.parRespire = (B.parRespire || 0) + 1; }
+      }
+    }
+    draw(P_, zx, zy);
+    B.dessins++;
+    if (encore) dessine(); else dernier = 0;
+  }
+  function draw(P_, zx, zy) {
+    const g = gl, c = cadre;
+    g.viewport(0, 0, cv.width, cv.height);
+    const sw = J.W * c.s, sh = J.H * c.s, vw = cv.width / Math.min(2, devicePixelRatio || 1), vh = c.sceneH, asp = J.W / J.H;
+    g.uniform4f(U.uCov, vw / sw, vh / sh, -c.ox / sw, -c.oy / sh); g.uniform1f(U.uBord, c.ox > .5 || c.oy > .5 || sw + c.ox < vw - 1 || sh + c.oy < vh - 1 ? 1 : 0);
+    const nl = Math.min(12, J.lieux.length);
+    for (let i = 0; i < 12; i++) {
+      if (i >= nl) { UPT[i * 4 + 3] = 0; continue; }
+      const L = J.lieux[i];
+      let f = cur[i];
+      if (P_ && pl && i === pl.i) f = Math.max(f, Calc.intensite(2, true, L.g)) * 1.15; // la lumière visée, allumée ; la lueur chaude vient ensuite (uCh)
+      const t = L.t, b3 = ETATS[i] === 3; UT[i * 3] = (t ? t[0] : 1) * (b3 ? 1.15 : 1); UT[i * 3 + 1] = (t ? t[1] : .6) * (b3 ? .55 : 1); UT[i * 3 + 2] = (t ? t[2] : .3) * (b3 ? .32 : 1); // endormi : braise, plus rouge // teinte du lieu (lumière en gris), sinon chaude commune
+      UPT[i * 4] = L.u; UPT[i * 4 + 1] = L.v; UPT[i * 4 + 2] = Math.max(.004, L.r) * asp; UPT[i * 4 + 3] = f;
+      UBOX[i * 4] = L.b[0]; UBOX[i * 4 + 1] = L.b[1]; UBOX[i * 4 + 2] = L.b[2]; UBOX[i * 4 + 3] = L.b[3];
+    }
+    g.uniform4fv(U.uPt, UPT); g.uniform4fv(U.uBox, UBOX); g.uniform3fv(U.uT, UT); g.uniform1i(U.uN, nl); g.uniform1i(U.uTi, P_ && pl ? pl.i : -1);
+    g.uniform4f(U.uZ, zx, zy, P_ ? P_.zoom : 1, P_ && tex.prof ? .35 : 0);
+    const fx = (zx - (-c.ox / sw)) / (vw / sw), fy = (zy - (-c.oy / sh)) / (vh / sh), ce = P_ ? Math.min(1, P_.e * 1.15) : 0;
+    g.uniform2f(U.uC, fx + (.5 - fx) * ce, fy + (.46 - fy) * ce); // la lumière visée vient au centre pendant la plongée
+    const gros = P_ && pl && tex.gros && tex.grosI === pl.i ? P_.gros : 0;
+    if (P_) { const e = P_.e; g.uniform3f(U.uBl, .16 * Math.min(1, 4 * e * (1 - e) + (pl && pl.sens < 0 ? .3 * e : 0)), Math.min(1, 1.6 * e) * (1 - gros) * (1 - P_.chaud), .015 + .06 * e * e); } else g.uniform3f(U.uBl, 0, 0, 1);
+    const zg = 1 + (P_ ? P_.e * .25 : 0);
+    g.uniform4f(U.uFx, 0, gros, P_ && pl && J.profL ? J.profL[pl.i] : 0, zg);
+    let cx = fx + (.5 - fx) * ce, cy = fy + (.46 - fy) * ce;
+    if (gros > 0) { // gros plan net, recadré pour couvrir, poussé doucement vers sa lampe ; la lueur part de la lampe du gros plan
+      const gw = tex.grosW, gh = tex.grosH, s2 = Math.max(vw / gw, vh / gh), a = vw / (gw * s2), b = vh / (gh * s2), ga = tex.grosLampe;
+      g.uniform4f(U.uGC, a, b, (1 - a) / 2, (1 - b) / 2); g.uniform2f(U.uGL, ga[0], ga[1]);
+      const lx = (ga[0] - (1 - a) / 2) / a, ly = (ga[1] - (1 - b) / 2) / b;
+      const k3 = gros * gros * gros, k = k3 * k3; // (gros⁶ : les gros plans v7 ont leur lampe jusqu'à ~300 px de la lumière visée) pendant le fondu, la lampe du gros plan reste sur la lumière visée (une seule lampe), puis glisse à sa place
+      const bx = cx, by = cy; cx += (lx - cx) * k; cy += (ly - cy) * k; g.uniform2f(U.uGP, cx, cy); B.lampeEcart = Math.round(Math.hypot((cx - bx) * vw, (cy - by) * vh)); // écart entre la lampe du gros plan et la lumière visée de la baie
+      g.uniform4f(U.uFx, 0, gros, P_ && pl && J.profL ? J.profL[pl.i] : 0, zg * (1 + 2 * Math.max(Math.abs(cx - lx), Math.abs(cy - ly)))); // décalé : un peu plus grand, pour couvrir l'écran sans bord étiré
+    }
+    const ch = P_ ? P_.chaud : 0;
+    g.uniform4f(U.uCh, ch, cx, cy, .05 + .9 * ch * ch); B.lampe = tex.grosLampe ? tex.grosLampe.map(v => +v.toFixed(2)) : null;
+    g.drawArrays(g.TRIANGLES, 0, 3);
+  }
+
+  // ---------- Chargement ----------
+  function texture(src, mip) {
+    const g = gl, t = g.createTexture();
+    g.bindTexture(g.TEXTURE_2D, t);
+    g.texImage2D(g.TEXTURE_2D, 0, g.RGBA, g.RGBA, g.UNSIGNED_BYTE, src);
+    if (mip) g.generateMipmap(g.TEXTURE_2D);
+    g.texParameteri(g.TEXTURE_2D, g.TEXTURE_MIN_FILTER, mip ? g.LINEAR_MIPMAP_LINEAR : g.LINEAR);
+    g.texParameteri(g.TEXTURE_2D, g.TEXTURE_MAG_FILTER, g.LINEAR);
+    g.texParameteri(g.TEXTURE_2D, g.TEXTURE_WRAP_S, g.CLAMP_TO_EDGE);
+    g.texParameteri(g.TEXTURE_2D, g.TEXTURE_WRAP_T, g.CLAMP_TO_EDGE);
+    return t;
+  }
+  function compile() {
+    const g = gl, sh = (type, src) => { const s = g.createShader(type); g.shaderSource(s, src); g.compileShader(s); return s; };
+    const p = g.createProgram(), v = sh(g.VERTEX_SHADER, VS), f = sh(g.FRAGMENT_SHADER, FS);
+    g.attachShader(p, v); g.attachShader(p, f); g.bindAttribLocation(p, 0, 'p'); g.linkProgram(p);
+    if (!g.getProgramParameter(p, g.LINK_STATUS)) throw new Error('shader : ' + (g.getShaderInfoLog(f) || g.getProgramInfoLog(p) || '?').slice(0, 200));
+    for (const n of ['uBase', 'uVill', 'uProf', 'uGros', 'uGrosL', 'uL', 'uCov', 'uBox', 'uPt', 'uN', 'uZ', 'uFx', 'uGC', 'uCod', 'uAsp', 'uVillF', 'uGrosLum', 'uBl', 'uC', 'uTi', 'uT', 'uCh', 'uGL', 'uGP', 'uVT', 'uBord']) U[n] = g.getUniformLocation(p, n);
+    return p;
+  }
+  const BRUT = { premultiplyAlpha: 'none', colorSpaceConversion: 'none' };
+  const charge = (n, args) => fetch('baie/' + n + '?v=' + ver())
+    .then(r => { if (!r.ok) throw new Error('image absente : ' + n); return r.blob(); })
+    .then(b => createImageBitmap(b, ...(args || [BRUT])).catch(() => { throw new Error('image illisible : ' + n); }))
+    .then(im => { B.images++; return im; });
+  /** Une lumière seule, recadrée sur ce qu'elle éclaire vraiment (repéré sur une vignette 160 × 100 : faisceau du phare compris),
+   *  au moins sur sa boîte de lieux.json ; met à jour L.b (boîte en uv) pour le shader. */
+  async function lumiere(L, S, vig) {
+    const W = J.W, H = J.H;
+    const r = await fetch('baie/l' + L.i + '.webp?v=' + ver());
+    if (!r.ok) throw new Error('image absente : l' + L.i + '.webp');
+    let full;
+    try { full = await createImageBitmap(await r.blob(), BRUT); } catch { throw new Error('image illisible : l' + L.i + '.webp'); }
+    try {
+      const pw = vig.canvas.width, ph = vig.canvas.height;
+      const petit = await createImageBitmap(full, Object.assign({ resizeWidth: pw, resizeHeight: ph, resizeQuality: 'medium' }, BRUT));
+      vig.clearRect(0, 0, pw, ph); vig.drawImage(petit, 0, 0); petit.close();
+      const d = vig.getImageData(0, 0, pw, ph).data, seuil = 255 * Math.log2(1 + .002 * J.K) / Math.log2(1 + J.K * J.MAX); // lumière linéaire ≥ 0,002, quel que soit K
+      let x0 = Math.floor(L.b[0] * pw), y0 = Math.floor(L.b[1] * ph), x1 = Math.ceil((L.b[0] + L.b[2]) * pw), y1 = Math.ceil((L.b[1] + L.b[3]) * ph);
+      for (let y = 0, k = 0; y < ph; y++) for (let x = 0; x < pw; x++, k += 4)
+        if (Math.max(d[k], d[k + 1], d[k + 2]) >= seuil) { if (x < x0) x0 = x; if (x + 1 > x1) x1 = x + 1; if (y < y0) y0 = y; if (y + 1 > y1) y1 = y + 1; }
+      x0 = Math.max(0, x0 - 6); y0 = Math.max(0, y0 - 6); x1 = Math.min(pw, x1 + 6); y1 = Math.min(ph, y1 + 6); // marge large : le fondu du bord tombe là où la passe est déjà presque noire
+      L.b = [x0 / pw, y0 / ph, (x1 - x0) / pw, (y1 - y0) / ph]; (B.boites = B.boites || [])[L.i] = L.b; // boîtes exposées : contrôle des bords (test baie-visuel)
+      const im = await createImageBitmap(full, Math.round(L.b[0] * W), Math.round(L.b[1] * H), Math.max(2, Math.round(L.b[2] * W)), Math.max(2, Math.round(L.b[3] * H)),
+        Object.assign({ resizeWidth: S, resizeHeight: S, resizeQuality: 'high' }, BRUT));
+      B.images++;
+      return im;
+    } finally { full.close(); } // l'image entière (16 Mo) est rendue tout de suite
+  }
+
+  async function init() {
+    try {
+      const r = await fetch('baie/decor.json', { cache: 'no-store' });
+      if (!r.ok) throw new Error('decor.json absent');
+      J = await r.json();
+      if (!J || !Array.isArray(J.lieux) || !J.lieux.length || !(J.W > 0) || !J.recherche) throw new Error('decor.json illisible');
+    } catch (e) { echec('images : ' + e.message); return; }
+    if (LS.get('baie.version') !== String(J.version)) { el('fond').style.backgroundImage = `url("baie/fond.jpg?v=${ver()}")`; LS.set('baie.version', String(J.version)); }
+    const fond = new Image(); fond.src = 'baie/fond.jpg'; fond.onerror = () => echec('images : fond.jpg absent');
+    mise(); if (!modeDecor) return; // fenêtre trop basse (tropBasse) : la liste, sans charger les 15 images pour rien
+    lieux();
+    gl = cv.getContext('webgl2', { antialias: false, alpha: false, depth: false, stencil: false, premultipliedAlpha: false, preserveDrawingBuffer: false, powerPreference: 'low-power' });
+    if (!gl) { echec('webgl'); return; }
+    cv.addEventListener('webglcontextlost', e => { if (e.target !== cv) return; e.preventDefault(); pret = false; cv.classList.remove('on'); }); // une toile rendue exprès (liberer) n'est plus la nôtre
+    cv.addEventListener('webglcontextrestored', e => { if (e.target === cv) location.reload(); });
+    if (gl.getParameter(gl.MAX_TEXTURE_IMAGE_UNITS) < 6 || gl.getParameter(gl.MAX_ARRAY_TEXTURE_LAYERS) < 12) { echec('webgl'); return; }
+    const t0 = performance.now();
+    try { P = compile(); } catch (e) { echec('webgl : ' + e.message); return; }
+    B.msCompile = Math.round(performance.now() - t0);
+    // base à la taille de l'écran (×1,25 pour la plongée), village et profondeur plus petits, lumières recadrées sur leur boîte
+    const dpr = Math.min(2, devicePixelRatio || 1), W = J.W, H = J.H, S = 384;
+    const bw = Math.min(W, Math.ceil(W * cadre.s * dpr * 1.25)), bh = Math.round(bw * H / W);
+    const taille = (w, hh) => [Object.assign({ resizeWidth: w, resizeHeight: hh, resizeQuality: 'high' }, BRUT)];
+    let ims;
+    try {
+      const vig = new OffscreenCanvas(160, 100).getContext('2d', { willReadFrequently: true });
+      const lum = J.lieux.slice(0, 12), files = [[], [], []]; // trois à la fois : au plus 3 images entières en mémoire
+      lum.forEach((L, k) => files[k % 3].push(k));
+      const parL = new Array(lum.length);
+      const suite = async f => { for (const k of f) parL[k] = await lumiere(lum[k], S, vig); };
+      ims = await Promise.all([
+        charge('base.webp', taille(bw, bh)),
+        J.village ? charge('village.webp', taille(Math.round(bw * .6), Math.round(bh * .6))) : null,
+        J.prof ? charge('prof.webp', taille(512, Math.round(512 * H / W))) : null,
+        ...files.map(suite),
+      ]);
+      ims = ims.slice(0, 3).concat(parL);
+    } catch (e) { echec('images : ' + e.message); return; }
+    if (mort || !gl || !modeDecor) return;
+    const t1 = performance.now(), g = gl;
+    g.pixelStorei(g.UNPACK_COLORSPACE_CONVERSION_WEBGL, g.NONE);
+    tex.base = texture(ims[0], true);
+    tex.vill = ims[1] ? texture(ims[1], true) : texture(new ImageData(1, 1), false);
+    tex.prof = ims[2] ? texture(ims[2], false) : null;
+    tex.noir = texture(new ImageData(1, 1), false);
+    tex.L = g.createTexture();
+    g.bindTexture(g.TEXTURE_2D_ARRAY, tex.L);
+    g.texStorage3D(g.TEXTURE_2D_ARRAY, 1, g.RGBA8, S, S, 12);
+    ims.slice(3).forEach((im, i) => g.texSubImage3D(g.TEXTURE_2D_ARRAY, 0, 0, 0, i, S, S, 1, g.RGBA, g.UNSIGNED_BYTE, im));
+    g.texParameteri(g.TEXTURE_2D_ARRAY, g.TEXTURE_MIN_FILTER, g.LINEAR); g.texParameteri(g.TEXTURE_2D_ARRAY, g.TEXTURE_MAG_FILTER, g.LINEAR);
+    g.texParameteri(g.TEXTURE_2D_ARRAY, g.TEXTURE_WRAP_S, g.CLAMP_TO_EDGE); g.texParameteri(g.TEXTURE_2D_ARRAY, g.TEXTURE_WRAP_T, g.CLAMP_TO_EDGE);
+    // profondeur au pied de chaque lumière (parallaxe de la plongée), lue une fois sur l'image de profondeur réduite
+    J.profL = J.lieux.map(() => 0);
+    if (ims[2]) try {
+      const pw = 128, ph = Math.round(128 * H / W), oc = new OffscreenCanvas(pw, ph), x = oc.getContext('2d', { willReadFrequently: true });
+      x.drawImage(ims[2], 0, 0, pw, ph); const px = x.getImageData(0, 0, pw, ph).data;
+      J.profL = J.lieux.map(L => px[(clamp(Math.round(L.v * ph), 0, ph - 1) * pw + clamp(Math.round(L.u * pw), 0, pw - 1)) * 4] / 255);
+    } catch { }
+    for (const im of ims) if (im && im.close) im.close(); // les pixels sont sur la carte graphique
+    const vb = g.createBuffer(); g.bindBuffer(g.ARRAY_BUFFER, vb); g.bufferData(g.ARRAY_BUFFER, new Float32Array([-1, -1, 3, -1, -1, 3]), g.STATIC_DRAW);
+    const vao = g.createVertexArray(); g.bindVertexArray(vao); g.enableVertexAttribArray(0); g.vertexAttribPointer(0, 2, g.FLOAT, false, 0, 0);
+    g.useProgram(P);
+    const unit = (n, quoi, t, k) => { g.activeTexture(g.TEXTURE0 + k); g.bindTexture(quoi, t); g.uniform1i(U[n], k); };
+    unit('uBase', g.TEXTURE_2D, tex.base, 0); unit('uVill', g.TEXTURE_2D, tex.vill, 1); unit('uProf', g.TEXTURE_2D, tex.prof || tex.noir, 2);
+    unit('uL', g.TEXTURE_2D_ARRAY, tex.L, 3); unit('uGros', g.TEXTURE_2D, tex.noir, 4); unit('uGrosL', g.TEXTURE_2D, tex.noir, 5);
+    g.uniform2f(U.uCod, J.K, Math.log2(1 + J.K * J.MAX)); g.uniform1f(U.uAsp, J.W / J.H); g.uniform1f(U.uVillF, J.village ? 3 : 0); g.uniform3fv(U.uVT, J.vt || [1, .6, .3]); /* v5 : village en gris × sa teinte */ g.uniform1f(U.uGrosLum, 22);
+    g.uniform4f(U.uGC, 1, 1, 0, 0);
+    // première image composée, chronométrée : au-delà de 150 ms, la machine est trop lente → la liste
+    majCibles(); for (let i = 0; i < 12; i++) cur[i] = cible[i];
+    const t2 = performance.now();
+    draw(null, .5, .5);
+    g.readPixels(0, 0, 1, 1, g.RGBA, g.UNSIGNED_BYTE, new Uint8Array(4));
+    B.msPremiere = Math.round(performance.now() - t2); B.msTextures = Math.round(t2 - t1);
+    if (g.isContextLost()) { echec('webgl'); return; }
+    const v = Calc.vue(choixListe(), reduit(), true, true, B.msPremiere);
+    if (v === 'liste') { echec('lent (' + B.msPremiere + ' ms)'); return; }
+    vue = B.vue = v; pret = true; SS.del('baie.reessai'); // réussi : un prochain arrêt aura de nouveau droit à son nouvel essai
+    B.msPret = Math.round(performance.now() - B.t0);
+    cv.classList.add('on');
+    clearTimeout(fondT); fondT = setTimeout(() => { if (pret) el('fond').style.visibility = 'hidden'; }, 600); // la toile couvre tout : l'image d'attente peut être libérée (mémoire)
+    if (!reduit()) cv.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 420, easing: 'ease-out' });
+    el('vueBtn').hidden = false; majVueBtn();
+    retourSiBesoin();
+  }
+
+  // ---------- Gros plans : préparés au survol, pris au milieu de la plongée s'ils existent ----------
+  function prechargeGros(i) {
+    const L = J && J.lieux[i];
+    if (!L || !L.gros || !gl || grosCharge[i] || vue !== 'baie' || tex.grosI === i) return;
+    grosCharge[i] = Promise.all([charge(L.gros.base), L.gros.lum ? charge(L.gros.lum) : null]).then(([b, l]) => ({ b, l })).catch(() => null);
+  }
+  /** Où est la lampe dans un gros plan : centre des pixels les plus clairs d'une vignette 64 × 40 (uv), le milieu sinon. */
+  function lampe(bmp) {
+    try {
+      const c = new OffscreenCanvas(64, 40).getContext('2d', { willReadFrequently: true });
+      c.drawImage(bmp, 0, 0, 64, 40);
+      const d = c.getImageData(0, 0, 64, 40).data;
+      let max = 0;
+      for (let k = 0; k < d.length; k += 4) max = Math.max(max, d[k] * .2126 + d[k + 1] * .7152 + d[k + 2] * .0722);
+      let sx = 0, sy = 0, n = 0;
+      for (let k = 0, p = 0; k < d.length; k += 4, p++) if (d[k] * .2126 + d[k + 1] * .7152 + d[k + 2] * .0722 >= max * .92) { sx += p % 64 + .5; sy += Math.floor(p / 64) + .5; n++; }
+      return n && max > 40 ? [sx / n / 64, sy / n / 40] : [.5, .5];
+    } catch { return [.5, .5]; }
+  }
+  async function poseGros(i) {
+    const p = grosCharge[i]; if (!p || !gl) return;
+    const r = await p; grosCharge[i] = null;
+    if (!r || !gl) return;
+    const g = gl;
+    if (tex.gros) g.deleteTexture(tex.gros);
+    if (tex.grosL) g.deleteTexture(tex.grosL);
+    tex.gros = texture(r.b, false); tex.grosL = r.l ? texture(r.l, false) : null; tex.grosI = i; tex.grosW = r.b.width; tex.grosH = r.b.height;
+    g.activeTexture(g.TEXTURE4); g.bindTexture(g.TEXTURE_2D, tex.gros);
+    g.activeTexture(g.TEXTURE5); g.bindTexture(g.TEXTURE_2D, tex.grosL || tex.noir);
+    g.uniform1f(U.uGrosLum, r.l ? 22 : -1); // une seule image : déjà développée (tons, grain), affichée telle quelle
+    tex.grosLampe = lampe(r.b);
+    r.b.close(); if (r.l) r.l.close();
+    B.gros = i;
+    dessine();
+  }
+
+  // ---------- Plongée et remontée ----------
+  const envoie = (i, lueur) => send({ type: 'openFav', index: i, url: favs[i].url, nouvelOnglet: false, lueur: lueur || null }); // lueur : la fenêtre la continue par-dessus la page arrivée
+  function ouvrir(i) {
+    const f = favs && favs[i]; if (!f) return;
+    if (pl && pl.sens > 0) { passer(); return; }
+    if (pret) SS.set('baie.retour', JSON.stringify({ i, at: Date.now() }));
+    if (i >= 12 || !J || i >= J.lieux.length || !pret || vue !== 'baie') { envoie(i); return; }
+    const n = +(LS.get('baie.plongees') || 0); LS.set('baie.plongees', String(n + 1));
+    const duree = Calc.dureePlongee(n, reduit());
+    const pt = duree && !f.open ? Calc.ecran(cadre, J.W, J.H, J.lieux[i].u, J.lieux[i].v) : null;
+    envoie(i, pt ? { x: Math.round(pt.x), y: Math.round(pt.y) } : null); // la navigation part tout de suite : la plongée ne la retarde jamais
+    if (!duree) return;
+    B.plongees++; B.dureeDerniere = duree; B.passee = false; B.finPlongee = 0;
+    survoler(-1); fermeMenu(); tiroir(false);
+    clearTimeout(avisTimer); el('avis').hidden = true; // un message (« ajouté aux favoris »…) ne reste jamais sur la plongée
+    pl = { i, t0: performance.now(), debut: performance.now(), duree, sens: 1, bascule: !!f.open && f.meme !== false }; // même page déjà ouverte : on y bascule ; sinon la page s'ouvre ici
+    prechargeGros(i); poseGros(i);
+    document.body.classList.add('plonge');
+    clearTimeout(ouvT);
+    if (!pl.bascule) ouvT = setTimeout(() => { if (pl && pl.sens > 0 && pl.i === i) { el('ouvNom').textContent = f.title || f.host || 'ce site'; el('ouverture').hidden = false; B.ouverture = true; } }, 1000); // le site tarde : on dit ce qui se passe et comment revenir
+    dessine();
+  }
+  let ouvT = 0;
+  /** Échap, un clic une fois la plongée jouée, « Échap pour revenir », Arrêter ou une navigation qui échoue : le chargement s'arrête, l'accueil remonte. */
+  function annuler(depuisFenetre) {
+    if (!pl || pl.sens < 0) return false;
+    const i = pl.i;
+    if (!depuisFenetre) send({ type: 'baieStop' });
+    SS.del('baie.retour');
+    B.annulees = (B.annulees || 0) + 1;
+    remonter(i);
+    return true;
+  }
+  function passer() { if (!pl || pl.sens < 0 || pl.fini) return; pl.t0 = performance.now() - pl.duree; B.passee = true; dessine(); }
+  function remonter(i) {
+    clearTimeout(finTimer); clearTimeout(ouvT); el('ouverture').hidden = true;
+    document.body.classList.remove('plonge');
+    if (!pret || !J || !J.lieux[i] || vue !== 'baie') { pl = null; document.body.classList.remove('retour'); dessine(); return; }
+    pl = { i, t0: performance.now(), duree: Calc.dureeRemontee(reduit()), sens: -1 };
+    B.remontees++;
+    document.body.classList.add('retour');
+    requestAnimationFrame(() => requestAnimationFrame(() => document.body.classList.remove('retour'))); // les cartes reviennent en fondu
+    dessine();
+  }
+  function retourSiBesoin() {
+    const s = SS.get('baie.retour'); if (!s) { document.body.classList.remove('retour'); return; }
+    SS.del('baie.retour');
+    let r = null; try { r = JSON.parse(s); } catch { }
+    if (r && Date.now() - r.at < 30 * 60000 && J && r.i < J.lieux.length && pret && vue === 'baie') remonter(r.i);
+    else { pl = null; document.body.classList.remove('retour', 'plonge'); dessine(); }
+  }
+  // pendant la plongée : un clic ou une touche la termine tout de suite ; Échap (à tout moment) ou un clic une fois jouée arrête le chargement et fait remonter l'accueil
+  const coupe = e => {
+    if (!pl || pl.sens <= 0) return;
+    const echap = e.type === 'keydown' && e.key === 'Escape';
+    if (pl.bascule) { if (echap || pl.fini) return; }
+    else if (e.type === 'pointerdown' && pl.fini && performance.now() - (pl.debut || 0) < Calc.CLIC_GARDE) { e.preventDefault(); e.stopPropagation(); avale = true; return; } // second clic d'un double-clic lent : n'annule pas l'ouverture
+    else if (echap || (pl.fini && e.type === 'pointerdown')) { e.preventDefault(); e.stopPropagation(); avale = e.type === 'pointerdown'; annuler(false); return; }
+    if (pl.fini) return;
+    e.preventDefault(); e.stopPropagation(); passer();
+  };
+  addEventListener('pointerdown', coupe, true);
+  addEventListener('keydown', coupe, true);
+  let avale = false; // le clic qui a fait revenir l'accueil n'ouvre rien d'autre
+  addEventListener('click', e => { if (avale) { avale = false; e.preventDefault(); e.stopPropagation(); return; } if (document.body.classList.contains('plonge') && !e.target.closest('#ouverture')) { e.preventDefault(); e.stopPropagation(); } }, true);
+  document.addEventListener('visibilitychange', () => {
+    if (!modeDecor) return;
+    B.vis.push(document.visibilityState);
+    if (document.hidden) {
+      cancelAnimationFrame(raf); raf = 0; dernier = 0; clearTimeout(finTimer); clearTimeout(ouvT); el('ouverture').hidden = true; if (pl) { pl = null; document.body.classList.remove('plonge'); }
+      clearTimeout(dormirT); dormirT = setTimeout(() => { if (document.hidden) liberer(); }, 3000); // accueil plus affiché : la carte graphique rend sa mémoire
+      return;
+    }
+    clearTimeout(dormirT);
+    if (endormi) { reveiller(); return; }
+    if (pret) { retourSiBesoin(); dessine(); }
+  });
+  let dormirT = 0, endormi = false;
+  /** L'accueil n'est plus affiché : textures supprimées, contexte WebGL rendu, toile remplacée (le fond fixe reste). */
+  function liberer() {
+    if (!gl || endormi) return;
+    const g = gl;
+    cancelAnimationFrame(raf); raf = 0; clearTimeout(finTimer); pl = null;
+    clearTimeout(fondT); el('fond').style.visibility = ''; // la toile s'en va : l'image d'attente revient
+    for (const k of Object.keys(tex)) { if (tex[k] instanceof WebGLTexture) g.deleteTexture(tex[k]); delete tex[k]; }
+    for (const k of Object.keys(grosCharge)) delete grosCharge[k];
+    if (P) g.deleteProgram(P);
+    const ext = g.getExtension('WEBGL_lose_context');
+    gl = null; P = null; pret = false; endormi = true;
+    if (ext) ext.loseContext();
+    const n = cv.cloneNode(false); n.classList.remove('on'); n.width = n.height = 1; cv.replaceWith(n); cv = n;
+    B.liberations = (B.liberations || 0) + 1; B.gros = undefined;
+  }
+  /** Retour sur l'accueil : le décor se recompose (images en cache, fond fixe pendant ce temps). */
+  function reveiller() { if (!endormi) return; endormi = false; mort = false; B.reveils = (B.reveils || 0) + 1; init(); }
+  addEventListener('pageshow', e => { if (e.persisted && pret) retourSiBesoin(); });
+  // site déjà ouvert : on a basculé d'onglet, la page n'est pas partie ; au retour sans changement de visibilité, le premier geste la fait remonter
+  const reprise = () => { if (pl && pl.sens > 0 && pl.fini && pl.bascule && !document.hidden) { SS.del('baie.retour'); remonter(pl.i); } };
+  addEventListener('focus', reprise); addEventListener('pointermove', reprise, { passive: true });
+  if (RMB.addEventListener) RMB.addEventListener('change', () => { if (!modeDecor || !pret) return; vue = B.vue = Calc.vue(choixListe(), reduit(), true, true, B.msPremiere); majCibles(); dessine(); });
+  let mt = 0;
+  addEventListener('resize', () => { if (!modeDecor || !J) return; cancelAnimationFrame(mt); mt = requestAnimationFrame(mise); });
+
+  /** Image figée de la plongée vers le lieu i à « ms » (i = -1 : retour à la baie). Seulement pour les captures des tests hors écran. */
+  function apercu(i, ms, sens) {
+    if (!pret || !J) return false;
+    clearTimeout(finTimer);
+    if (i < 0 || i >= J.lieux.length) { pl = null; document.body.classList.remove('plonge'); dessine(); return true; }
+    prechargeGros(i); poseGros(i);
+    pl = { i, t0: 0, duree: sens < 0 ? Calc.dureeRemontee(false) : Calc.dureePlongee(0, false), sens: sens < 0 ? -1 : 1, gele: ms };
+    document.body.classList.add('plonge'); dessine();
+    return true;
+  }
+
+  el('ouvRetour').addEventListener('click', () => annuler(false));
+  return { init, lieux, ouvrir, mise, echec, reprise: repriseImages, apercu, liberer, reveiller, annuler, get pret() { return pret; }, get vue() { return vue; } };
+})();
+window.__baieDecor = Decor; // pour les tests hors écran
+
+// ---------- Changer de vue (baie / liste) ----------
+const ORIG = []; // place d'origine des cartes (vue liste)
+function rangeCartes(decor) {
+  const cote = el('cote'), ids = ['now', 'dtask', 'dtLive', 'focus', 'nuit', 'tabCard', 'priCard', 'mCard', 'lives', 'stats', 'defb', 'sgb', 'hint'];
+  if (!ORIG.length) for (const id of ids) { const n = el(id); ORIG.push([n, n.parentNode, n.nextSibling]); }
+  if (decor) for (const id of ids) cote.appendChild(el(id));
+  else for (const [n, p, s] of ORIG) p.insertBefore(n, s && s.parentNode === p ? s : null);
+}
+/** La ligne repliée des cartes : prochaine prière (ou le match en cours) · tâche du jour. */
+function majLigne() {
+  if (!modeDecor) return;
+  let p = '';
+  try { const k = COMMUN && D ? nowPick() : null; if (k && k.kind === 'prayer') p = k.pi.next.name + ' ' + hm(k.pi.nextAt); } catch { }
+  if (!p) { const n = document.querySelector('#now .nt'); p = n ? n.textContent.trim() : (D ? 'Prières' : 'Prières…'); }
+  const t = nuitD && nuitD.task && nuitD.task.text;
+  el('ligneP').textContent = p;
+  el('ligneT').textContent = t ? (nuitD.task.done ? 'Fait : ' : 'Tâche : ') + t : 'Ma tâche du jour : à choisir';
+}
+function tiroir(ouvrir) {
+  if (!modeDecor) return;
+  document.body.classList.toggle('tiroir', ouvrir);
+  el('ligne').setAttribute('aria-expanded', String(ouvrir));
+  B.tiroir = ouvrir;
+  if (ouvrir) avatars();
+}
+/** Avatars des lives (images de Twitch) : chargés quand on regarde la carte (tiroir ouvert, ou liste), jamais au repos sur la baie. */
+function avatars() {
+  if (modeDecor && !document.body.classList.contains('tiroir')) return;
+  const L = el('lives'); if (!L || !L.offsetParent || !L.getClientRects().length) return; // carte réellement à l'écran seulement
+  const imgs = document.querySelectorAll('#lives img[data-src]');
+  if (imgs.length) (B.avatars = B.avatars || []).push((B.vue || '?') + (document.body.classList.contains('tiroir') ? '+tiroir' : '') + '@' + Math.round(performance.now())); // trace pour le test « aucune requête externe »
+  for (const i of imgs) { i.src = i.dataset.src; i.removeAttribute('data-src'); }
+}
+el('ligne').addEventListener('click', () => { const o = !document.body.classList.contains('tiroir'); tiroir(o); if (o) majLigne(); });
+document.addEventListener('keydown', e => { if (e.key === 'Escape' && document.body.classList.contains('tiroir') && !e.defaultPrevented) { tiroir(false); el('ligne').focus(); } });
+document.addEventListener('mousedown', e => { if (document.body.classList.contains('tiroir') && !e.target.closest('#cote, #ligne, #menu, #avis')) tiroir(false); });
+/** « Et aussi » replié (fenêtre où les noms ne tiennent pas) : la liste s'ouvre au-dessus du bouton, la baie s'efface derrière. */
+function aussiOuvre(on) {
+  const bas = el('bas'), btn = el('aussiBtn');
+  on = !!on && bas.classList.contains('replie');
+  bas.classList.toggle('ouvert', on); document.body.classList.toggle('aussiOuvert', on);
+  btn.setAttribute('aria-expanded', String(on));
+  if (on) { const p = el('aussi').querySelector('.puce'); if (p) p.focus(); }
+}
+el('aussiBtn').addEventListener('click', () => aussiOuvre(!el('bas').classList.contains('ouvert')));
+document.addEventListener('keydown', e => { if (e.key === 'Escape' && el('bas').classList.contains('ouvert') && !e.defaultPrevented) { e.preventDefault(); aussiOuvre(false); el('aussiBtn').focus(); } });
+document.addEventListener('pointerdown', e => { if (el('bas').classList.contains('ouvert') && !el('bas').contains(e.target)) aussiOuvre(false); }, true);
+function passerListe(choisi) {
+  modeDecor = false;
+  if (choisi) LS.set('baie.vue', 'liste');
+  document.body.classList.remove('decor', 'large', 'etroit', 'plonge', 'retour', 'tiroir');
+  rangeCartes(false);
+  el('vueBtn').hidden = !choisi; majVueBtn();
+  B.vue = 'liste';
+  renderFavs(); avatars();
+}
+function majVueBtn() {
+  const b = el('vueBtn');
+  b.innerHTML = modeDecor ? '<span class="ic">&#xE8FD;</span>Liste' : '<span class="ic">&#xE909;</span>Baie';
+  b.title = modeDecor ? 'Voir les favoris en liste' : 'Revenir à la baie de nuit';
+}
+el('vueBtn').addEventListener('click', () => {
+  if (modeDecor) { passerListe(true); return; }
+  LS.set('baie.vue', 'baie'); location.reload(); // la baie se recharge proprement (images, chronométrage, repli)
+});
+if (modeDecor) { rangeCartes(true); if (!RMB.matches && SS.get('baie.retour')) document.body.classList.add('retour'); }
+else { el('vueBtn').hidden = false; majVueBtn(); }
+
+// ---------- Réception des données ----------
+function horloge() {
+  const d = new Date(), p2 = n => String(n).padStart(2, '0');
+  el('clock').textContent = p2(d.getHours()) + ':' + p2(d.getMinutes());
+  el('hello').textContent = d.getHours() < 4 ? 'Il est tard' : d.getHours() >= 18 ? 'Bonsoir' : 'Bonjour';
+  let txt = d.toLocaleDateString('fr-FR', { weekday: 'long', day: 'numeric', month: 'long' });
+  txt = txt.charAt(0).toUpperCase() + txt.slice(1);
+  if (D && D.prayers && D.prayers.hijri) txt += ' · ' + D.prayers.hijri;
+  el('date').textContent = txt;
+  if (COMMUN && D) { renderPrayers(); renderNow(); renderFocus(); renderMatches(); renderLives(); avatars(); }
+  if (COMMUN) renderNuit();
+  majLigne();
+}
+function recevoir(d) {
+  if (!d || typeof d !== 'object') return;
+  if (d.type === 'baieArret') { if (modeDecor) Decor.annuler(true); return; } // la fenêtre a arrêté le chargement (Échap, Arrêter) ou il a échoué
+  if (d.type === 'baieAvis') { avis(d.texte, d.erreur); if (!d.erreur && /ajouté/.test(d.texte)) { q.value = ''; majAjout(); el('videAide').hidden = true; if (typeof hideOmni === 'function') hideOmni(); else el('osug').hidden = true; } return; } // ajouté : la proposition de l'adresse se ferme aussi
+  if (COMMUN) {
+    if (d.type === 'nuit') { nuitD = d; nuitAt = Date.now(); dtPending = 0; dtErr = ''; renderNuit(); if (D) { renderMatches(); renderNow(); } majLigne(); return; }
+    if (d.type === 'error') { el('lverr').textContent = d.text; return; }
+    if (d.type === 'baieReste') { Decor.reprise(); return; } // la navigation n'a pas quitté la baie
+    if (d.type === 'baieDepart') { B.partie = true; return; } // une navigation part de cet onglet : les images coupées ne sont pas une panne
+    if (d.type === 'channelHits') { if (d.q && d.q === el('lvin').value.trim()) /* recherche tapée seulement : leurs avatars viennent de Twitch */ { sugg = d.hits || []; suggSel = -1; renderSugg(); } return; }
+    if (d.type === 'goTask') { goTask = true; if (nuitD) showTask(); return; }
+    if (d.type === 'omni') { if (d.q === q.value.trim()) { orows = d.rows || []; osel = Math.min(osel, Math.max(0, orows.length - 1)); renderOmni(); } return; }
+  }
+  if (d.type) return; // autres messages de l'accueil classique (« added »…) : rien à montrer ici
+  clearTimeout(attente);
+  el('berr').hidden = COMMUN;
+  const first = !D;
+  D = Object.assign(D || {}, d);
+  if (COMMUN) state = D;
+  document.body.classList.remove('dark', 'light', 'm8', 'sanctuary');
+  document.body.classList.add(D.theme || 'm8');
+  if (d.engines) {
+    const eng = el('eng'); eng.innerHTML = '';
+    for (const x of d.engines) { const o = new Option(x.name, x.id); o.selected = x.id === d.engine; eng.add(o); }
+    if (COMMUN) placeholder();
+  }
+  if (d.favs) { favs = d.favs; if (renomme >= favs.length) renomme = -1; }
+  if (d.tabs) tabs = d.tabs;
+  if (d.favs || d.tabs) { if (renomme < 0) renderFavs(); renderTabs(); } // un nom en cours de saisie n'est jamais effacé
+  if (COMMUN) renderStats();
+  horloge();
+  if (first && !location.hash) q.focus({ preventScroll: true });
+}
+
+if (!COMMUN) {
+  // baie-commun.js absent ou périmé : favoris et onglets marchent, la recherche aussi (sans propositions)
+  el('berr').textContent = 'Une partie de l’accueil n’a pas pu se charger (prières, tâche du jour, Bulle Focus). Relance LiteBrowser ; si ça revient, éteins « la baie de nuit » dans Réglages › Apparence.';
+  el('berr').hidden = false;
+  for (const id of ['now', 'focus']) el(id).hidden = true;
+  el('f').addEventListener('submit', e => { e.preventDefault(); const v = q.value.trim(); if (v) send({ type: 'search', q: v }); });
+  document.addEventListener('click', e => { const o = e.target.closest('[data-open]'); if (o) { e.preventDefault(); send({ type: 'openSettings', section: o.dataset.open || null }); } });
+  el('city').addEventListener('click', () => send({ type: 'city' }));
+}
+
+(function minute() { horloge(); setTimeout(minute, 60000 - Date.now() % 60000 + 30); })();
+document.addEventListener('visibilitychange', () => {
+  if (!COMMUN) { if (!document.hidden) horloge(); return; }
+  if (document.hidden) { clearTimeout(cdTimer); cdTimer = 0; } else horloge();
+});
+if (COMMUN && RMB.addEventListener) RMB.addEventListener('change', () => { if (D) renderNow(); });
+let arcResize = 0;
+addEventListener('resize', () => { fermeMenu(); if (!COMMUN) return; clearTimeout(arcResize); arcResize = setTimeout(() => { if (D) renderNow(); }, 150); });
+if (window.chrome && chrome.webview) {
+  chrome.webview.addEventListener('message', e => recevoir(e.data));
+  send({ type: 'ready' });
+  attente = setTimeout(() => {
+    if (D) return;
+    el('berr').textContent = 'LiteBrowser ne répond pas : les favoris et les onglets n’arrivent pas. Recharge la page (F5).';
+    el('berr').hidden = false;
+    el('favs').innerHTML = '<li class="state err">Favoris indisponibles pour l’instant.</li>';
+    el('tabs').innerHTML = '<li class="state err">Onglets indisponibles pour l’instant.</li>';
+    const ed = el('etatD'); ed.textContent = 'Favoris indisponibles pour l’instant.'; ed.hidden = false;
+  }, 5000);
+} else {
+  el('berr').textContent = 'Cette page ne s’ouvre que dans LiteBrowser.';
+  el('berr').hidden = false;
+}
+if (!location.hash) q.focus({ preventScroll: true });
+// Le décor se charge sans retarder l'accueil : juste après la première image de la page.
+// Le décor (contexte WebGL, images) attend la première image de la page : au lancement, créer le contexte WebGL coûte ~200 ms
+// et retardait l'affichage de l'accueil. L'image d'attente (fond.jpg), les cartes et la recherche s'affichent d'abord.
+function apresPremiereImage(f) {
+  let fait = false;
+  const go = () => { if (!fait) { fait = true; setTimeout(f, 0); } };
+  if (performance.getEntriesByName('first-contentful-paint').length) { go(); return; }
+  try { new PerformanceObserver((l, o) => { if (l.getEntriesByName('first-contentful-paint').length) { o.disconnect(); go(); } }).observe({ type: 'paint', buffered: true }); } catch { }
+  setTimeout(go, 400); // onglet caché ou mesure indisponible : on n'attend jamais plus
+}
+apresPremiereImage(() => document.documentElement.classList.add('peint'));
+if (modeDecor) apresPremiereImage(() => { if (!modeDecor) return; if (!el('fond').style.backgroundImage) el('fond').style.backgroundImage = 'url(baie/fond.jpg)'; Decor.init(); });
+// Le code repris de home.html appelle l’horloge de l’accueil classique : ici, celle de la baie.
+window.tick = () => horloge(); // à l’heure de la prière, « Maintenant » se redessine (cdLoop du code repris)
+})();
+</script>
+</body>
+</html>

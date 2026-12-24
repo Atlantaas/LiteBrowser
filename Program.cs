@@ -2639,7 +2639,7 @@ sealed class OmniPopup : Form
 partial class BrowserForm : Form
 {
     const string HomeHost = "litebrowser.home";
-    const string HomeUrl = "https://litebrowser.home/index.html";
+    static string HomeUrl => baieOn ? BaieUrl : AccueilUrl; // Zaki B1 : accueil classique ou baie de nuit (Features/Baie.cs)
     const string SettingsUrl = "https://litebrowser.home/settings.html";
 
     // Réglages ajoutés en v4 (tous modifiables depuis la page Réglages)
@@ -2808,7 +2808,7 @@ partial class BrowserForm : Form
     BrowserTab Cur => sel >= 0 && sel < tabs.Count ? tabs[sel] : null;
     CoreWebView2 Core => Cur?.View?.CoreWebView2;
     (string Id, string Name, string Url) Engine => Engines.First(e => e.Id == engineId);
-    static bool IsHome(string url) => url != null && url.StartsWith(HomeUrl, StringComparison.OrdinalIgnoreCase);
+    static bool IsHome(string url) => url != null && (url.StartsWith(AccueilUrl, StringComparison.OrdinalIgnoreCase) || IsBaie(url)); // Zaki B1 : les deux accueils
     static bool IsLocalPage(string url) => url != null && (url.StartsWith("https://" + HomeHost + "/", StringComparison.OrdinalIgnoreCase) || IsNurLivePage(url));
     static bool IsNurLivePage(string url) => url != null && url.StartsWith("https://" + NurLive.Host + "/", StringComparison.OrdinalIgnoreCase);
     const string MultiUrl = "https://litebrowser.home/multi.html";
@@ -2878,7 +2878,7 @@ partial class BrowserForm : Form
         toolbar.Height = S(48);
         backBtn = Btn(Glyphs.Back, "Page précédente (Alt+←)", () => Core?.GoBack());
         fwdBtn = Btn(Glyphs.Forward, "Page suivante (Alt+→)", () => Core?.GoForward());
-        reloadBtn = Btn(Glyphs.Refresh, "Actualiser (F5)", () => { if (Cur?.Loading == true) Core?.Stop(); else Core?.Reload(); });
+        reloadBtn = Btn(Glyphs.Refresh, "Actualiser (F5)", () => { if (Cur?.Loading == true) { if (!BaieEchap()) Core?.Stop(); } else Core?.Reload(); }); // Arrêter depuis la baie : l'accueil remonte (Features/Baie.cs)
         homeBtn = Btn(Glyphs.Home, "Page d’accueil", () => Core?.Navigate(HomeUrl));
         menuBtn = Btn(Glyphs.More, "Menu : onglet privé, favoris, historique, réglages…", ShowMenu);
         extBtn = Btn("", "Extensions (NordPass, TrendTrack…)", ShowExtensionsMenu);
@@ -3168,6 +3168,7 @@ partial class BrowserForm : Form
             catch { /* déjà présente / ouverte par une autre fenêtre */ }
         }
         Polices.CopyFor(homeDir); // @font-face des pages intégrées
+        BaieCopier(); // Zaki B1 : baie.html + code repris de home.html (Features/Baie.cs)
 
         // On coupe tout ce qui tourne en arrière-plan pour rien
         var opts = new CoreWebView2EnvironmentOptions(
@@ -3446,6 +3447,14 @@ partial class BrowserForm : Form
 
         core.NavigationStarting += (_, e) =>
         {
+            // la baie part (lien, adresse, favori) : ses images en cours vont être coupées, ce n'est pas une panne (Features/Baie.cs, juge 2)
+            if (IsBaie(core.Source) && !IsBaie(e.Uri))
+            {
+                try { core.PostWebMessageAsJson("{\"type\":\"baieDepart\"}"); } catch { }
+                EventHandler<CoreWebView2NavigationCompletedEventArgs> reste = null;
+                reste = (_, _) => { core.NavigationCompleted -= reste; if (IsBaie(core.Source)) try { core.PostWebMessageAsJson("{\"type\":\"baieReste\"}"); } catch { } }; // pas partie (téléchargement, arrêt) : la page reprend
+                core.NavigationCompleted += reste;
+            }
             // Nur Live déjà ouvert ailleurs (favori, tuile de l'accueil) : on y va, pas de deuxième exemplaire qui relancerait les lives
             if (IsNurLivePage(e.Uri) && !IsNurLivePage(core.Source))
             {
@@ -3627,6 +3636,7 @@ partial class BrowserForm : Form
     {
         if (i < 0 || i >= tabs.Count) return;
         RangementVu(Cur, i); // Zaki B : dernier regard sur l'onglet quitté et le nouveau (Features/Rangement.cs)
+        if (i != sel) BaieLueurCoupe(); // la lueur d'une plongée reste sur l'onglet quitté (Features/Baie.Lueur.cs)
         sel = i;
         addrEdited = false; // changement d'onglet : on affiche l'adresse du nouvel onglet
         SuiviKick();
@@ -3700,6 +3710,7 @@ partial class BrowserForm : Form
                 StopSuspend(t);
                 t.HasInput = await HasTypedText(core); // un formulaire en cours ne sera jamais libéré
                 try { await core.TrySuspendAsync(); } catch { /* ex : vidéo ou musique en cours */ }
+                BaieChange(); // Zaki B1 : « endormi » sur la baie
             };
             t.SuspendTimer = timer;
             timer.Start();
@@ -3985,7 +3996,7 @@ partial class BrowserForm : Form
     static bool IsSettings(string url) => url != null && url.StartsWith(SettingsUrl, StringComparison.OrdinalIgnoreCase);
 
     // Adresses lisibles des pages intégrées, comme chrome://settings : affichées dans la barre et tapables
-    static readonly (string Alias, string Url)[] LocalPages =
+    static (string Alias, string Url)[] LocalPages => new[] // Zaki B1 : l’accueil suit le réglage
     {
         ("litebrowser://historique", SettingsUrl + "#historique"),
         ("litebrowser://favoris", SettingsUrl + "#favoris"),
@@ -4063,6 +4074,7 @@ partial class BrowserForm : Form
             startup = startupMode,
             favbar = showFavBar,
             forceDark,
+            accueilBaie = baieOn, // Zaki B1
             adblock,
             blockedCount,
             blockedTotal,
@@ -4136,6 +4148,7 @@ partial class BrowserForm : Form
             case "startup": startupMode = S() == "home" ? "home" : "session"; break;
             case "favbar": if (B() != showFavBar) ToggleFavBar(); break;
             case "forceDark": if (B() != forceDark) ToggleForceDark(); break;
+            case "accueilBaie": BaieRegler(B()); break; // Zaki B1 (Features/Baie.cs)
             case "adblock": SetAdblock(B()); return;
             case "tracking":
                 trackingLevel = S() is "balanced" or "strict" ? S() : "basic";
@@ -4278,7 +4291,7 @@ partial class BrowserForm : Form
                 using var ms = new MemoryStream(bytes);
                 using var tmp = Image.FromStream(ms);
                 var bmp = new Bitmap(tmp);
-                BeginInvoke(new Action(() => { favIcons[host] = bmp; favBar.Invalidate(); }));
+                BeginInvoke(new Action(() => { favIcons[host] = bmp; favBar.Invalidate(); BaieIconeArrivee(host); })); // Zaki B1
             }
             catch { }
         });
@@ -5142,6 +5155,7 @@ partial class BrowserForm : Form
             engine = engineId,
             engines = Engines.Select(e => new { id = e.Id, name = e.Name }).ToArray(),
             tiles,
+            favs = BaieFavoris(IsBaie(core.Source)), tabs = BaieOnglets(IsBaie(core.Source)), // Zaki B1 : tous les favoris, onglets ouverts (Features/Baie.cs)
             m8 = HomeM8(),
             channels = channels.Select(ChannelData).ToArray(),
             prayers = HomePrayers(),
@@ -5186,6 +5200,7 @@ partial class BrowserForm : Form
             if (HandleFocusMessage(core, t, Str("type"), root)) return; // Bulle Focus (Features/Focus.cs)
             if (HandleReaderMessage(core, t, Str("type"), root)) return; // mode lecture (Features/Lecture.cs)
             if (HandleRangementMessage(core, t, Str("type"), root)) return; // Zaki B : onglets rangés (Features/Rangement.cs)
+            if (HandleBaieMessage(core, t, Str("type"), root)) return; // Zaki B1 : messages de la baie (Features/Baie.cs)
             switch (Str("type"))
             {
                 case "nlInit": SendNlInit(core); break;
@@ -6929,6 +6944,9 @@ partial class BrowserForm : Form
                 if (parts[1].StartsWith("fiabilite")) { await FiabiliteTest(parts[0], parts[1]); continue; } // L1 : Features/Fiabilite.cs
                 if (parts[1] == "onglets-mesures") { await OngletsMesuresTest(parts[0]); continue; } // Zaki L2 : Features/OngletsMatiere.Mesures.cs
                 if (parts[1] == "onglets-matiere") { await OngletsMatiereTest(parts[0]); continue; } // Zaki L2 : Features/OngletsMatiere.Test.cs
+                if (parts[1].StartsWith("baie-")) { await BaieTest(parts[0], parts[1]); continue; } // Zaki B1 : Features/Baie.Test.cs
+                if (parts[1] == "accueil-captures") { await AccueilCapturesTest(parts[0]); continue; } // phase finale : accueil avant refonte (Features/AccueilAvant.Test.cs)
+                if (parts[1] == "accueil-lancement") { await AccueilLancementTest(parts[0]); continue; } // phase finale : 1re image + repos (Features/AccueilAvant.Test.cs)
                 if (parts[1] == "youtube")
                 {
                     var yr = new List<string>();
@@ -8214,6 +8232,7 @@ partial class BrowserForm : Form
         FocusLoadSettings(); // Features/Focus.cs
         NuitLoadSettings(); // Features/Couvrefeu.cs
         ReaderLoadSettings(); // Features/Lecture.cs
+        BaieCharger(); // Zaki B1 : accueil.baie (Features/Baie.cs)
     }
 
     void SaveSettings()
@@ -8254,6 +8273,7 @@ partial class BrowserForm : Form
                 "omni.suggest=" + (searchSuggest ? "1" : "0"),
                 "sanctuary.share=" + (sanctuaryShare ? "1" : "0"),
                 "default.later=" + (defaultLater ? "1" : "0"),
+                "accueil.baie=" + (baieOn ? "1" : "0"), // Zaki B1
                 // réglages d'autres versions (ex. chemin Nur Live) : conservés tels quels
             }.Concat(settings.Where(kv => kv.Key.StartsWith("nurlive.") || kv.Key.StartsWith("focus.") || kv.Key.StartsWith("reader.") || kv.Key.StartsWith("curfew.") || kv.Key.StartsWith("day.") || kv.Key.StartsWith("matches.") || kv.Key.StartsWith("palette.") || kv.Key.StartsWith("vendredi.") /* Zaki C */ || kv.Key == SuggestionsAvis.Key /* DA K1 */).Select(kv => kv.Key + "=" + kv.Value))); // Zaki A : palette.usage (Features/Commandes.cs)
         }
@@ -8290,6 +8310,7 @@ partial class BrowserForm : Form
 
     protected override bool ProcessCmdKey(ref Message msg, Keys k)
     {
+        if (k == Keys.Escape && BaieEchap()) return true; // la baie charge un favori : Échap le coupe, l'accueil remonte (Features/Baie.cs)
         if (k == Keys.Escape && QrEscape()) return true; // Perf P2 : Échap ferme la carte QR (Features/Qr.cs)
         if (ToolsKey(k)) return true; // Features/Tools.cs : Ctrl+F, Ctrl+P, captures, image dans l'image
         if (SiteZoomKey(k)) return true;
