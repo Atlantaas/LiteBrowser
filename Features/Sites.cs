@@ -200,11 +200,11 @@ partial class BrowserForm
         {
             case Keys.Control | Keys.Oemplus:
             case Keys.Control | Keys.Shift | Keys.Oemplus:
-            case Keys.Control | Keys.Add: ZoomStep(Cur, 1); return true;
+            case Keys.Control | Keys.Add: ZoomStep(Cur, 1); ZoomBulle(); return true; // 5.4.0 : bulle de zoom (Features/Finition.Zoom.cs)
             case Keys.Control | Keys.OemMinus:
-            case Keys.Control | Keys.Subtract: ZoomStep(Cur, -1); return true;
+            case Keys.Control | Keys.Subtract: ZoomStep(Cur, -1); ZoomBulle(); return true;
             case Keys.Control | Keys.D0:
-            case Keys.Control | Keys.NumPad0: ZoomStep(Cur, 0); return true;
+            case Keys.Control | Keys.NumPad0: ZoomStep(Cur, 0); ZoomBulle(); return true;
         }
         return false;
     }
@@ -219,15 +219,12 @@ partial class BrowserForm
         bool show = t?.View?.CoreWebView2 != null && !SitePrefs.IsDefaultZoom(z);
         var label = SitePrefs.ZoomLabel(z);
         zoomBadge.Theme = theme;
-        bool relayout = show != zoomBadge.Visible || (show && zoomBadge.Text != label);
         if (zoomBadge.Text != label)
         {
             zoomBadge.Text = label;
-            zoomBadge.Width = zoomBadge.PreferredWidth;
             tip.SetToolTip(zoomBadge, $"Zoom : {label} · clique pour revenir à 100 %");
         }
-        zoomBadge.Visible = show;
-        if (relayout) addr.PerformLayout();
+        ZoomBadgeLargeur(show, zoomBadge.PreferredWidth); // 5.4.0 : le badge s'élargit au lieu de pousser le champ d'un coup (Features/Finition.Zoom.cs)
         zoomBadge.Invalidate();
         ShowNextPerm();
     }

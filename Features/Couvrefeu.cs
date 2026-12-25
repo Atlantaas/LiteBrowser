@@ -212,6 +212,7 @@ partial class BrowserForm
         int back = 0;
         foreach (var t in list)
         {
+            if (GardeRemetSon(t)) { back++; continue; } // 5.4.0 : onglet gardé pour Ctrl+Maj+T (Features/Finition.Reouvrir.cs)
             var c = t.View?.CoreWebView2;
             if (c == null || !c.IsMuted) continue;
             try { c.IsMuted = false; t.Muted = false; back++; } catch { }

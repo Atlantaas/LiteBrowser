@@ -303,10 +303,13 @@ partial class BrowserForm
     void EnsureFindBar()
     {
         if (findBar != null) return;
-        findBar = new FindBar(iconSmall, Polices.Ui(10f)) { Dock = DockStyle.Top, Height = S(40), Visible = false };
+        // 5.4.0 : carte qui flotte en haut à droite, par-dessus la page (elle ne la pousse plus de 40 px à chaque Ctrl+F / Échap)
+        findBar = new FindBar(iconSmall, Polices.Ui(10f)) { Carte = true, Size = new Size(S(400), S(48)), Visible = false };
         findBar.ApplyTheme(theme);
         Controls.Add(findBar);
-        Controls.SetChildIndex(findBar, Controls.GetChildIndex(content) + 1); // juste au-dessus de la page : elle la pousse vers le bas
+        findBar.BringToFront();
+        content.Resize += (_, _) => PlaceFindBar();
+        content.LocationChanged += (_, _) => PlaceFindBar();
         findBar.Box.TextChanged += (_, _) => _ = FindStart();
         findBar.Box.KeyDown += (_, e) =>
         {
@@ -327,6 +330,18 @@ partial class BrowserForm
         };
     }
 
+    /// En haut à droite de la page, 8 px sous la tête et 16 px du bord (comme Chrome) ; plus étroite si la fenêtre l'est.
+    void PlaceFindBar()
+    {
+        if (findBar == null) return;
+        int w = Math.Min(S(400), Math.Max(S(260), content.Width - S(32)));
+        var b = new Rectangle(content.Right - w - S(16), content.Top + S(8), w, S(48));
+        if (findBar.Bounds != b) findBar.Bounds = b;
+    }
+
+    /// Tests : la carte de recherche (ou null).
+    internal FindBar FindCard => findBar;
+
     /// Touches dans la case de recherche.
     bool FindKey(Keys k)
     {
@@ -346,7 +361,10 @@ partial class BrowserForm
         EnsureFindBar();
         findBar.ApplyTheme(theme);
         findHiddenByFullscreen = false;
-        if (!findBar.Visible) findBar.Visible = true;
+        bool entree = !findBar.Visible || Apparition.EnCours(findBar) && !Apparition.Ouvre(findBar);
+        PlaceFindBar();
+        if (!findBar.Visible) { findBar.Visible = true; findBar.BringToFront(); }
+        if (entree) Apparition.OuvrirEnfant(findBar, this, S(10), S(8), 160); // glisse de 8 px et fondu, 160 ms ; le champ a déjà le clavier
         BindFind(core);
         findBar.Box.Focus();
         findBar.Box.SelectAll();
@@ -492,6 +510,7 @@ partial class BrowserForm
         if (findBar == null) return;
         UnbindFind(stop: true);
         findHiddenByFullscreen = false;
+        if (findBar.Visible) Apparition.FermerEnfant(findBar, this, 120); // fondu de 120 ms depuis ce qui se voit
         findBar.Visible = false;
         findBar.SetCounter("");
         Cur?.View.Focus();
@@ -544,9 +563,10 @@ const s=document.createElement('canvas').captureStream(5);document.getElementByI
             bool handled = ProcessCmdKey(ref msg, Keys.Control | Keys.F);
             await Task.Delay(300);
             Check("Ctrl+F ouvre la barre de recherche", handled && findBar?.Visible == true);
-            Check("la barre pousse la page au lieu de la recouvrir",
-                findBar != null && findBar.Bottom <= content.Top && content.Top > viewTop0 && tab.View.Height < viewH0 && !findBar.Bounds.IntersectsWith(content.Bounds),
-                $"barre {findBar?.Bounds}, page {content.Bounds}, hauteur de la page {viewH0} → {tab.View.Height}");
+            // 5.4.0 : la recherche est une carte qui flotte en haut à droite, par-dessus la page, comme dans Chrome : la page ne bouge plus
+            Check("la carte de recherche flotte sur la page sans la pousser",
+                findBar != null && content.Top == viewTop0 && tab.View.Height == viewH0 && content.Bounds.Contains(findBar.Bounds) && Controls.GetChildIndex(findBar) < Controls.GetChildIndex(content),
+                $"carte {findBar?.Bounds}, page {content.Bounds}, hauteur de la page {viewH0} → {tab.View.Height}");
             Check("la barre est sous la barre d’outils", findBar != null && findBar.Top >= toolbar.Bottom && (!favBar.Visible || findBar.Top >= favBar.Bottom), $"barre d’outils {toolbar.Bounds}, favoris {favBar.Bounds}");
             findBar.Box.Text = "gentle mates";
             for (int i = 0; i < 30 && findBar.Counter != "1 / 12"; i++) await Task.Delay(100);
@@ -591,7 +611,7 @@ const s=document.createElement('canvas').captureStream(5);document.getElementByI
                 var want = tab.View.ClientSize;
                 Check("capture visible = taille de la page à l’écran", Math.Abs(img.Width - want.Width) <= 2 && Math.Abs(img.Height - want.Height) <= 2, $"{img.Width}×{img.Height} pour {want.Width}×{want.Height}");
                 Check("nom du fichier : titre + date", Path.GetFileName(vis).StartsWith("Test outils – Gentle Mates – " + DateTime.Now.ToString("yyyy-MM-dd")), Path.GetFileName(vis));
-                Check("dossier Images\\LiteBrowser (celui du test)", Path.GetDirectoryName(vis) == ShotsFolder(), Path.GetDirectoryName(vis));
+                Check("dossier Images\\LiteBrowser (celui du test)", Path.GetFullPath(Path.GetDirectoryName(vis)) == Path.GetFullPath(ShotsFolder()), Path.GetDirectoryName(vis)); // 5.4.0 : « C:/… » du test contre « C:\\… » : même dossier
             }
             Check("notification avec bouton « Ouvrir le dossier »", toolToast?.Visible == true && toolToast.ButtonText == "Ouvrir le dossier" && toolToast.HasAction,
                 $"« {toolToast?.Title} » · {toolToast?.Body} · bouton « {toolToast?.ButtonText} »");
@@ -786,6 +806,8 @@ sealed class FindBar : Panel
     public readonly TextBox Box = new() { BorderStyle = BorderStyle.None, TabStop = true };
     public readonly IconButton Prev, Next, CloseBtn;
     public string Counter { get; private set; } = "";
+    /// 5.4.0 : carte flottante (coins arrondis, filet tout autour) au lieu d'une bande sous la tête.
+    public bool Carte;
     Theme theme = Theme.M8;
     readonly Font glyphFont, counterFont, hintFont;
     Rectangle field;
@@ -809,6 +831,14 @@ sealed class FindBar : Panel
     }
 
     int Sc(int v) => LogicalToDeviceUnits(v);
+
+    protected override void OnResize(EventArgs e)
+    {
+        base.OnResize(e);
+        if (!Carte) return;
+        using var p = G.Round(new RectangleF(0, 0, Width, Height), Sc(10));
+        var old = Region; Region = new Region(p); old?.Dispose(); // coins arrondis : la page se voit autour
+    }
 
     public void SetCounter(string c)
     {
@@ -848,7 +878,11 @@ sealed class FindBar : Panel
         var g = e.Graphics;
         g.SmoothingMode = SmoothingMode.AntiAlias;
         g.Clear(theme.Bar);
-        using (var p = new Pen(theme.FieldBorder)) g.DrawLine(p, 0, Height - 1, Width, Height - 1);
+        if (Carte)
+            using (var p = new Pen(theme.Hairline))
+            using (var gp = G.Round(new RectangleF(.5f, .5f, Width - 1.5f, Height - 1.5f), Sc(10)))
+                g.DrawPath(p, gp);
+        else using (var p = new Pen(theme.FieldBorder)) g.DrawLine(p, 0, Height - 1, Width, Height - 1);
         // aide à gauche, seulement s’il reste de la place
         var hs = TextRenderer.MeasureText(Hint, hintFont);
         if (hs.Width + Sc(40) < field.Left)

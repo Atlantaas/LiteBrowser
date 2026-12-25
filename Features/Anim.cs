@@ -58,6 +58,8 @@ static class Anim
         internal Action<float> Step;
         internal Action Done;
         internal object Key;
+        /// 5.4.0 : départ pris à la première image (pas à la création) : un travail lourd juste après Run ne mange pas le début.
+        internal bool Differe;
         public bool Finished { get; internal set; }
         /// Arrête l'animation (sans appeler Done) : un nouvel état la remplace.
         public void Cancel() { Finished = true; tweens.Remove(this); }
@@ -66,13 +68,33 @@ static class Anim
     static readonly List<Tween> tweens = new();
     static readonly Stopwatch watch = Stopwatch.StartNew();
     static Timer clock;
-    public static int Running => tweens.Count + moteurs.Count;
+    public static int Running => tweens.Count + moteurs.Count + suivantes.Count;
+
+    // ---------- Travail remis à l'image suivante (5.4.0) ----------
+    // Un changement d'onglet bloquait 30 à 60 ms d'un coup (mesure onglets-mesures) : ce qui ne se voit pas tout de suite
+    // (titre de la fenêtre, bouclier, info-bulles) passe après la première image. WM_PAINT passe avant WM_TIMER : la nouvelle
+    // page et l'aiguille sont dessinées avant que ce travail ne tourne. Une même clé n'est faite qu'une fois.
+    static readonly List<(object Key, Action Faire)> suivantes = new();
+    public static void ImageSuivante(object key, Action faire)
+    {
+        for (int i = suivantes.Count - 1; i >= 0; i--) if (Equals(suivantes[i].Key, key)) suivantes.RemoveAt(i);
+        if (faire == null) return; // null : annule ce qui attendait (fait tout de suite par l'appelant)
+        suivantes.Add((key, faire));
+        Demarrer();
+    }
+    /// Fait tout de suite ce qui attend l'image suivante (tests, fermeture).
+    public static void FaireSuivantes()
+    {
+        if (suivantes.Count == 0) return;
+        var l = suivantes.ToArray(); suivantes.Clear();
+        foreach (var s in l) { try { s.Faire(); } catch (ObjectDisposedException) { } catch (Exception ex) { try { CrashLog.Write("travail différé", ex); } catch { } } }
+    }
 
     // ---------- Moteurs au temps réel (L2 : ressorts de la barre d'onglets) ----------
     // Un moteur reçoit à chaque image le temps écoulé depuis sa dernière image (ms, mesuré sur la même horloge que les
     // animations, donc figé / avancé avec elle dans les tests) et rend vrai tant qu'il bouge. Une seule horloge pour tout :
     // elle s'arrête quand plus rien ne bouge.
-    sealed class Moteur { internal object Key; internal Func<float, bool> Pas; internal long Dernier; }
+    sealed class Moteur { internal object Key; internal Func<float, bool> Pas; internal long Dernier; internal bool Premier = true; }
     static readonly List<Moteur> moteurs = new();
     /// Lance (ou garde) le moteur de clé key. Sans effet s'il tourne déjà.
     public static void Mouvoir(object key, Func<float, bool> pas)
@@ -81,9 +103,11 @@ static class Anim
         moteurs.Add(new Moteur { Key = key, Pas = pas, Dernier = Maintenant });
         Demarrer();
     }
+    /// Une animation (Run) de clé key est-elle en cours ?
+    public static bool Anime(object key) { foreach (var t in tweens) if (!t.Finished && Equals(t.Key, key)) return true; return false; }
     public static bool Meut(object key) { foreach (var m in moteurs) if (Equals(m.Key, key)) return true; return false; }
     /// Arrête le moteur de clé key (l'état posé par l'appelant reste).
-    public static void Arreter(object key) { moteurs.RemoveAll(m => Equals(m.Key, key)); if (tweens.Count == 0 && moteurs.Count == 0) clock?.Stop(); }
+    public static void Arreter(object key) { moteurs.RemoveAll(m => Equals(m.Key, key)); if (tweens.Count == 0 && moteurs.Count == 0 && suivantes.Count == 0) clock?.Stop(); }
     static void Demarrer()
     {
         if (clock == null)
@@ -112,12 +136,13 @@ static class Anim
     /// key : une nouvelle animation avec la même clé remplace l'ancienne (pas d'empilement).
     /// Sans animations (réglage Windows) : step(1) puis done, tout de suite.
     /// fade = vrai : un fondu court, gardé même avec « réduire les animations » (seuls les déplacements sautent).
-    public static Tween Run(int ms, Action<float> step, Action done = null, Func<float, float> ease = null, int delay = 0, object key = null, bool fade = false)
+    /// departDifere = vrai : l'horloge de l'animation part à sa première image (voir Tween.Differe).
+    public static Tween Run(int ms, Action<float> step, Action done = null, Func<float, float> ease = null, int delay = 0, object key = null, bool fade = false, bool departDifere = false)
     {
         if (key != null)
             for (int i = tweens.Count - 1; i >= 0; i--)
                 if (Equals(tweens[i].Key, key)) { tweens[i].Finished = true; tweens.RemoveAt(i); }
-        var tw = new Tween { Start = Maintenant, Duration = Math.Max(1, ms), Delay = Math.Max(0, delay), Ease = ease ?? OutCubic, Step = step, Done = done, Key = key };
+        var tw = new Tween { Start = Maintenant, Duration = Math.Max(1, ms), Delay = Math.Max(0, delay), Ease = ease ?? OutCubic, Step = step, Done = done, Key = key, Differe = departDifere };
         if ((!On && !fade) || ms <= 0)
         {
             tw.Finished = true;
@@ -132,14 +157,16 @@ static class Anim
 
     /// Tests hors écran (jury J1) : avance toutes les animations à l'heure actuelle avant une capture. Sans cela, les captures
     /// en rafale (messages prioritaires) affament le minuteur WM_TIMER et l'image montre une position périmée.
-    public static void Pump() { if (tweens.Count + moteurs.Count > 0) Tick(); }
+    public static void Pump() { if (tweens.Count + moteurs.Count + suivantes.Count > 0) Tick(); }
 
     static void Tick()
     {
+        FaireSuivantes();
         long now = Maintenant;
         foreach (var tw in tweens.ToArray())
         {
             if (tw.Finished) continue;
+            if (tw.Differe) { tw.Differe = false; tw.Start = now; }
             float t = Math.Clamp((now - tw.Start - tw.Delay) / (float)tw.Duration, 0, 1);
             if (now - tw.Start < tw.Delay) continue;
             try { tw.Step?.Invoke(tw.Ease(t)); }
@@ -161,6 +188,7 @@ static class Anim
         foreach (var m in moteurs.ToArray())
         {
             float dt = Math.Min(LiteCore.Ressort.PasMaxMs, Math.Max(0, now - m.Dernier)); // image perdue : 32 ms au plus
+            if (m.Premier) { m.Premier = false; dt = Math.Min(dt, 16); } // 5.4.0 : le travail fait juste après le départ ne compte pas comme du mouvement
             m.Dernier = now;
             bool encore;
             try { encore = m.Pas(dt); }
@@ -168,6 +196,6 @@ static class Anim
             catch (Exception ex) { encore = false; try { CrashLog.Write("mouvement arrêté", ex); } catch { } }
             if (!encore) moteurs.Remove(m);
         }
-        if (tweens.Count == 0 && moteurs.Count == 0) clock?.Stop();
+        if (tweens.Count == 0 && moteurs.Count == 0 && suivantes.Count == 0) clock?.Stop();
     }
 }

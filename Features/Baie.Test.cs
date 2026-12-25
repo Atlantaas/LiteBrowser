@@ -32,6 +32,7 @@ partial class BrowserForm
         }
         if (which == "baie-videos") { await BaieVideosTest(name); return; } // vidéos de contrôle de la plongée (Features/Baie.Video.Test.cs)
         if (which == "baie-premiere") { await BaiePremiereTest(name); return; } // diagnostic de la première image (Features/Baie.Premiere.Test.cs)
+        if (which == "baie-arrivee-survol") { await BaieArriveeMesure(name, true); return; } // variante réaliste : survol du lieu, 300 ms, puis clic
         if (which == "baie-arrivee") { await BaieArriveeMesure(name); return; } // la page arrive aussi vite depuis la baie (Features/Baie.Arrivee.Test.cs)
         if (which != "baie-donnees") return;
 

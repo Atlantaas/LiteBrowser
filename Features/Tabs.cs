@@ -332,7 +332,7 @@ partial class BrowserForm
             Url = IsLocalPage(url) ? "" : url,
             Place = t.IsHome || IsHome(url) || url == "" ? "Page d’accueil" : IsLocalPage(url) ? "Page de LiteBrowser" : Omni.Host(url),
             State = TabStateText(t),
-            Icon = t.Private || t.IsHome || t.LocalGlyph != null ? null : t.Icon,
+            Icon = t.Private ? null : t.IsHome ? Logo.Phare(LogicalToDeviceUnits(16)) : t.LocalGlyph != null ? null : t.Icon, // le phare pour l'accueil (Features/Logo.cs)
             Glyph = t.Private ? Glyphs.Private : t.IsHome ? Glyphs.Home : t.LocalGlyph ?? Glyphs.Globe,
             Current = t == Cur,
             Faded = t.Lazy || t.View.CoreWebView2?.IsSuspended == true,

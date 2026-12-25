@@ -36,6 +36,13 @@ partial class BrowserForm
         if (core == null || !baieCharge.Add(core)) return;
         EventHandler<CoreWebView2NavigationCompletedEventArgs> fin = null;
         EventHandler<CoreWebView2ContentLoadingEventArgs> arrive = null;
+        EventHandler<CoreWebView2NavigationStartingEventArgs> part = null;
+        part = (_, _) => // la navigation est partie (et cet évènement la retient tant qu'il n'a pas rendu la main) : la lueur se prépare juste après, pendant que le site répond (5.4.0)
+        {
+            core.NavigationStarting -= part;
+            if (lueur is { } l && from != null && from == Cur) BeginInvoke(new Action(() => BaieLueurPreparer(from.View, l.X, l.Y)));
+        };
+        core.NavigationStarting += part;
         arrive = (_, _) => // la page du site commence à s'afficher : la lueur de la plongée s'ouvre par-dessus elle (300 ms), page déjà cliquable
         {
             core.ContentLoading -= arrive;
@@ -44,7 +51,7 @@ partial class BrowserForm
         core.ContentLoading += arrive;
         fin = (_, e) =>
         {
-            core.NavigationCompleted -= fin; core.ContentLoading -= arrive; baieCharge.Remove(core);
+            core.NavigationCompleted -= fin; core.ContentLoading -= arrive; core.NavigationStarting -= part; baieCharge.Remove(core);
             bool demande = baieArretDemande.Remove(core); // Échap, « Échap pour revenir », Arrêter : sinon une annulation vient d'ailleurs (Bulle Focus, couvre-feu…)
             if (!e.IsSuccess && IsBaie(core.Source) && (demande || e.WebErrorStatus != CoreWebView2WebErrorStatus.OperationCanceled)) try { core.PostWebMessageAsJson("{\"type\":\"baieArret\"}"); } catch { }
         };
@@ -357,7 +364,7 @@ partial class BrowserForm
                     {
                         (double, double)? lueur = root.TryGetProperty("lueur", out var lu) && lu.ValueKind == JsonValueKind.Object && lu.TryGetProperty("x", out var lx) && lu.TryGetProperty("y", out var ly)
                             && lx.TryGetDouble(out var x) && ly.TryGetDouble(out var y) ? (x, y) : null;
-                        BaieSuivre(core, from, lueur); core.Navigate(url); from?.View.Focus();
+                        BaieSuivre(core, from, lueur); BaieNavigueQuand = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(); core.Navigate(url); from?.View.Focus();
                     }
                     return true;
                 }

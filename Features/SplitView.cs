@@ -334,7 +334,7 @@ partial class BrowserForm
     sealed class SplitSurface : Control
     {
         readonly BrowserForm f;
-        readonly ToolTip tip = new();
+        readonly Bulles tip = new(); // 5.4.0 : Features/Finition.Bulles.cs
         bool hoverGap, hoverClose, dragging;
         string tipShown;
 

@@ -494,6 +494,8 @@ let dragFrom = -1, menuFor = -1, renomme = -1, avisTimer = 0;
 const choixListe = () => LS.get('baie.vue') === 'liste';
 let modeDecor = !choixListe(); // la baie est tentée ; repli vers la liste si elle ne peut pas s'afficher
 const B = window.__baie = { vue: modeDecor ? 'chargement' : 'liste', raison: modeDecor ? '' : 'choix', msCompile: 0, msTextures: 0, msPremiere: 0, msPret: 0, images: 0, dessins: 0, plongees: 0, remontees: 0, vis: [], t0: performance.now() };
+/** Trace des tests (baie-arrivee) : n'agit que si un test a branché B.traceCb ; aucun coût sinon. */
+const trace = (n, d) => { if (B.traceCb) try { B.traceCb(n, performance.timeOrigin + performance.now(), d); } catch { } };
 if (modeDecor) document.body.classList.add('decor');
 
 function icone(x) {
@@ -993,6 +995,7 @@ void main(){
   function image(now) {
     raf = 0;
     if (!gl || mort) return;
+    if (pl) trace('image');
     const dt = dernier ? Math.min(64, now - dernier) : 16; dernier = now;
     let encore = false;
     const k = 1 - Math.exp(-dt / 60);
@@ -1197,7 +1200,8 @@ void main(){
   function prechargeGros(i) {
     const L = J && J.lieux[i];
     if (!L || !L.gros || !gl || grosCharge[i] || vue !== 'baie' || tex.grosI === i) return;
-    grosCharge[i] = Promise.all([charge(L.gros.base), L.gros.lum ? charge(L.gros.lum) : null]).then(([b, l]) => ({ b, l })).catch(() => null);
+    trace('gros.decode', i);
+    grosCharge[i] = Promise.all([charge(L.gros.base), L.gros.lum ? charge(L.gros.lum) : null]).then(([b, l]) => { trace('gros.decode.fin', i); return { b, l }; }).catch(() => null);
   }
   /** Où est la lampe dans un gros plan : centre des pixels les plus clairs d'une vignette 64 × 40 (uv), le milieu sinon. */
   function lampe(bmp) {
@@ -1216,7 +1220,7 @@ void main(){
     const p = grosCharge[i]; if (!p || !gl) return;
     const r = await p; grosCharge[i] = null;
     if (!r || !gl) return;
-    const g = gl;
+    const g = gl; trace('gros.upload', i);
     if (tex.gros) g.deleteTexture(tex.gros);
     if (tex.grosL) g.deleteTexture(tex.grosL);
     tex.gros = texture(r.b, false); tex.grosL = r.l ? texture(r.l, false) : null; tex.grosI = i; tex.grosW = r.b.width; tex.grosH = r.b.height;
@@ -1225,7 +1229,7 @@ void main(){
     g.uniform1f(U.uGrosLum, r.l ? 22 : -1); // une seule image : déjà développée (tons, grain), affichée telle quelle
     tex.grosLampe = lampe(r.b);
     r.b.close(); if (r.l) r.l.close();
-    B.gros = i;
+    B.gros = i; trace('gros.upload.fin', i);
     dessine();
   }
 
@@ -1239,7 +1243,7 @@ void main(){
     const n = +(LS.get('baie.plongees') || 0); LS.set('baie.plongees', String(n + 1));
     const duree = Calc.dureePlongee(n, reduit());
     const pt = duree && !f.open ? Calc.ecran(cadre, J.W, J.H, J.lieux[i].u, J.lieux[i].v) : null;
-    envoie(i, pt ? { x: Math.round(pt.x), y: Math.round(pt.y) } : null); // la navigation part tout de suite : la plongée ne la retarde jamais
+    trace('envoie', i); envoie(i, pt ? { x: Math.round(pt.x), y: Math.round(pt.y) } : null); // la navigation part tout de suite : la plongée ne la retarde jamais
     if (!duree) return;
     B.plongees++; B.dureeDerniere = duree; B.passee = false; B.finPlongee = 0;
     survoler(-1); fermeMenu(); tiroir(false);

@@ -3,12 +3,16 @@
 // la page est là et cliquable dès la première image, la lueur s'ouvre et s'efface en 300 ms (sortie douce).
 //  - L'image de la lueur est peinte une fois (dégradé radial centré sur la lumière visée) ; à chaque image, seule l'opacité globale
 //    change (UpdateLayeredWindow) : aucune allocation, aucun dessin.
+//  - 5.4.0 : la fenêtre calque et son image se préparent dès le clic (le dessin hors du fil de la fenêtre), pendant que le site
+//    répond ; au moment où la page arrive, il ne reste qu'à la montrer. Avant, ce dessin (≈ 25 ms) tombait juste à l'arrivée
+//    de la page et retardait son premier rendu (trace de baie-arrivee).
 //  - Jamais en mouvement réduit (réglage de Windows) ; la page ne l'envoie pas non plus quand elle est en mouvement réduit.
 using System;
 using System.Drawing;
 using System.Drawing.Drawing2D;
 using System.Drawing.Imaging;
 using System.Runtime.InteropServices;
+using System.Threading.Tasks;
 using System.Windows.Forms;
 using Microsoft.Web.WebView2.WinForms;
 
@@ -18,6 +22,8 @@ partial class BrowserForm
     LueurCalque baieLueur;
     /// Tests : nombre de lueurs montrées par-dessus une page arrivée, et durée de la dernière.
     public int BaieLueurs, BaieLueurDerniereMs;
+    /// Pour la trace de baie-arrivee : quand la dernière lueur s'est ouverte (ms depuis 1970) et ce qu'elle a coûté au fil de la fenêtre.
+    public double BaieLueurQuand, BaieLueurCoutMs, BaieNavigueQuand;
 
     /// Changement d'onglet : la lueur (calque au-dessus de la fenêtre) appartient à l'onglet quitté, elle part tout de suite.
     void BaieLueurCoupe()
@@ -27,19 +33,44 @@ partial class BrowserForm
         baieLueur.Cacher();
     }
 
+    /// Zone de la vue à l'écran et centre de la lueur en pixels (centre donné en px CSS de la page) ; faux si la vue n'est pas montrable.
+    static bool BaieLueurZone(WebView2 vue, double cx, double cy, out Rectangle b, out PointF centre)
+    {
+        b = default; centre = default;
+        if (vue == null || vue.IsDisposed || !vue.IsHandleCreated) return false;
+        b = vue.RectangleToScreen(vue.ClientRectangle);
+        if (b.Width < 8 || b.Height < 8) return false;
+        double z = vue.ZoomFactor > 0 ? vue.ZoomFactor : 1, dpi = vue.DeviceDpi / 96.0;
+        centre = new PointF((float)(cx * z * dpi), (float)(cy * z * dpi));
+        return true;
+    }
+
+    /// Dès le clic, pendant que le site répond : crée la fenêtre calque et peint son image hors du fil de la fenêtre.
+    /// À l'arrivée de la page, BaieLueur n'a plus qu'à la montrer (sinon ce travail retardait le premier rendu de la page).
+    void BaieLueurPreparer(WebView2 vue, double cx, double cy)
+    {
+        if (!Anim.On || !BaieLueurZone(vue, cx, cy, out var b, out var centre)) return;
+        baieLueur ??= new LueurCalque();
+        try { _ = baieLueur.Handle; } catch { return; } // la fenêtre existe déjà quand la page arrive
+        baieLueur.PreparerAuLoin(b, centre);
+    }
+
     /// Montre la lueur par-dessus la vue (centre en px CSS de la page, force de départ 0..1), puis l'efface en 300 ms.
     void BaieLueur(WebView2 vue, double cx, double cy, double force)
     {
-        if (vue == null || vue.IsDisposed || !vue.IsHandleCreated || !Anim.On || force <= 0) return;
-        var b = vue.RectangleToScreen(vue.ClientRectangle);
-        if (b.Width < 8 || b.Height < 8) return;
-        double z = vue.ZoomFactor > 0 ? vue.ZoomFactor : 1, dpi = vue.DeviceDpi / 96.0;
-        var centre = new PointF((float)(cx * z * dpi), (float)(cy * z * dpi));
+        if (!Anim.On || force <= 0 || !BaieLueurZone(vue, cx, cy, out var b, out var centre)) return;
+        if (baieLueur is { Occupe: true }) // l'image se peint encore (site très rapide) : on la montre dès qu'elle est prête
+        {
+            baieLueur.Apres(() => { try { BeginInvoke(new Action(() => { if (!vue.IsDisposed && vue == Cur?.View && !IsBaie(vue.CoreWebView2?.Source ?? "")) BaieLueur(vue, cx, cy, force); })); } catch { } });
+            return;
+        }
+        long c0 = System.Diagnostics.Stopwatch.GetTimestamp(); BaieLueurQuand = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
         baieLueur ??= new LueurCalque();
         if (!baieLueur.Preparer(b, centre)) return;
         if (!baieLueur.Montrer(this, b)) return;
         float depart = (float)Math.Clamp(force, 0, 1);
         baieLueur.Peindre(depart);
+        BaieLueurCoutMs = System.Diagnostics.Stopwatch.GetElapsedTime(c0).TotalMilliseconds;
         BaieLueurs++;
         var t0 = Environment.TickCount64;
         Anim.Run(BaieLueurMs, t => baieLueur?.Peindre(depart * (1 - t)),
@@ -79,8 +110,34 @@ partial class BrowserForm
         protected override void OnPaintBackground(PaintEventArgs e) { }
         protected override void OnPaint(PaintEventArgs e) { }
 
+        /// Dessin en cours hors du fil de la fenêtre (préparé au clic) : l'image n'est ni montrée, ni libérée, ni repeinte avant sa fin.
+        Task dessin = Task.CompletedTask;
+        public bool Occupe => !dessin.IsCompleted;
+        public void Apres(Action a) => dessin.ContinueWith(_ => a(), TaskScheduler.Default);
+
+        /// Au clic : alloue l'image ici (fil de la fenêtre), la peint ailleurs. Rien si une lueur est encore à l'écran ou déjà peinte ainsi.
+        public void PreparerAuLoin(Rectangle b, PointF centre)
+        {
+            if (IsDisposed || Occupe || Visible || !Allouer(b)) return;
+            pos = b.Location;
+            if (centrePeint == centre) return;
+            var sz = taille; var px = bits;
+            dessin = Task.Run(() => { Dessiner(px, sz, centre); centrePeint = centre; });
+        }
+
         /// Peint la lueur une fois pour cette taille et ce centre (ARGB prémultiplié) : cœur crème opaque, halo chaud, bords transparents.
         public bool Preparer(Rectangle b, PointF centre)
+        {
+            if (Occupe) return false;
+            if (!Allouer(b)) return false;
+            pos = b.Location;
+            if (centrePeint == centre) return true;
+            Dessiner(bits, taille, centre);
+            centrePeint = centre;
+            return true;
+        }
+
+        bool Allouer(Rectangle b)
         {
             if (taille != b.Size)
             {
@@ -92,8 +149,12 @@ partial class BrowserForm
                 ancien = SelectObject(dc, dib);
                 taille = b.Size; centrePeint = new PointF(-1, -1);
             }
-            pos = b.Location;
-            if (centrePeint == centre) return true;
+            return true;
+        }
+
+        /// Le dessin seul, sur les pixels donnés : peut tourner hors du fil de la fenêtre (aucun objet de fenêtre touché).
+        static void Dessiner(IntPtr bits, Size b, PointF centre)
+        {
             using (var toile = new Bitmap(b.Width, b.Height, b.Width * 4, PixelFormat.Format32bppPArgb, bits))
             using (var g = Graphics.FromImage(toile))
             {
@@ -114,8 +175,6 @@ partial class BrowserForm
                 };
                 g.FillRectangle(br, 0, 0, b.Width, b.Height);
             }
-            centrePeint = centre;
-            return true;
         }
 
         public bool Montrer(IWin32Window proprio, Rectangle b)
@@ -141,6 +200,7 @@ partial class BrowserForm
 
         void Liberer()
         {
+            try { dessin.Wait(500); } catch { } // jamais libérer les pixels sous un dessin en cours
             if (dc != IntPtr.Zero) { if (ancien != IntPtr.Zero) SelectObject(dc, ancien); DeleteDC(dc); dc = IntPtr.Zero; }
             if (dib != IntPtr.Zero) { DeleteObject(dib); dib = IntPtr.Zero; }
             taille = Size.Empty;

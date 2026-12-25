@@ -29,21 +29,33 @@ partial class BrowserForm
         {
             await Task.Delay(2500); // démarrage posé
             // ---- a. images perdues
-            for (int pass = 1; pass <= 2; pass++)
+            // 5.4.0 : 5 passages (avant / après comparables), bilan des 5 à la fin
+            var tousGaps = new List<long>();
+            for (int pass = 1; pass <= 5; pass++)
             {
                 var sw = Stopwatch.StartNew(); var stamps = new List<long>();
                 var marques = new List<string>();
                 void M(string quoi, Action a) { long t0 = sw.ElapsedMilliseconds; a(); marques.Add($"{quoi}@{t0}+{sw.ElapsedMilliseconds - t0}"); }
                 async Task MA(string quoi, Func<Task> a) { long t0 = sw.ElapsedMilliseconds; var tk = a(); marques.Add($"{quoi}@{t0}+{sw.ElapsedMilliseconds - t0}(sync)"); await tk; marques.Add($"{quoi}.fin@{sw.ElapsedMilliseconds}"); }
-                Anim.Run(4000, _ => stamps.Add(sw.ElapsedMilliseconds), key: "mesure-sonde");
-                await MA("ouvrir", () => NewTab("https://example.com/")); await Task.Delay(300); M("changer", () => SelectTab(0)); await Task.Delay(300); M("fermer", () => CloseTab(tabs.Count - 1)); await Task.Delay(300);
-                await MA("ouvrir2", () => NewTab()); await Task.Delay(300); M("changer2", () => SelectTab(0)); await Task.Delay(2500);
+                // 5.4.0 : avancée de l'aiguille aux 3 images qui suivent chaque changement d'onglet (le départ ne doit plus sauter)
+                var aig = new List<string>(); int suivre = 0; long tChg = 0;
+                Anim.Run(4000, _ =>
+                {
+                    stamps.Add(sw.ElapsedMilliseconds);
+                    if (suivre > 0) { aig.Add($"{strip.NeedleK:0.00}@+{sw.ElapsedMilliseconds - tChg}"); if (--suivre == 0) aig.Add("/"); }
+                }, key: "mesure-sonde");
+                void Changer(int k) { tChg = sw.ElapsedMilliseconds; SelectTab(k); suivre = 3; }
+                await MA("ouvrir", () => NewTab("https://example.com/")); await Task.Delay(300); M("changer", () => Changer(0)); await Task.Delay(300); M("fermer", () => CloseTab(tabs.Count - 1)); await Task.Delay(300);
+                await MA("ouvrir2", () => NewTab()); await Task.Delay(300); M("changer2", () => Changer(0)); await Task.Delay(2500);
                 var gaps = stamps.Zip(stamps.Skip(1), (x, y) => y - x).ToList();
                 I($"  écarts > 32 ms (fin à t ms) : {string.Join(" ", stamps.Zip(stamps.Skip(1), (x, y) => (y - x, y)).Where(p => p.Item1 > 32).Select(p => $"{p.Item1}@{p.y}"))} · actions : {string.Join(" ", marques)}");
                 I($"images perdues, passage {pass} : {stamps.Count} images en {(stamps.Count > 1 ? stamps[^1] - stamps[0] : 0)} ms · écart médian {gaps.OrderBy(x => x).ElementAtOrDefault(gaps.Count / 2)} ms · max {gaps.DefaultIfEmpty().Max()} ms · >32 ms : {gaps.Count(x => x > 32)} · >50 ms : {gaps.Count(x => x > 50)} · liste>32 : {string.Join(",", gaps.Where(x => x > 32))}");
+                tousGaps.AddRange(gaps);
+                I($"  aiguille aux 3 images après chaque changement (avancée@ms depuis le geste) : {string.Join(" ", aig)}");
                 while (tabs.Count > 1) CloseTab(tabs.Count - 1);
                 await Task.Delay(800);
             }
+            I($"bilan des 5 passages : >32 ms : {tousGaps.Count(x => x > 32)} · >50 ms : {tousGaps.Count(x => x > 50)} · pire {tousGaps.DefaultIfEmpty().Max()} ms · médian {tousGaps.OrderBy(x => x).ElementAtOrDefault(tousGaps.Count / 2)} ms");
 
             // ---- b. Ctrl+T → accueil rempli
             var ct = new List<long>();

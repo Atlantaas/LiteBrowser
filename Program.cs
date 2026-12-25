@@ -56,7 +56,7 @@ static class Program
             Process.Start(np);
             return;
         }
-        if (!AppPaths.Dev && BrowserForm.SmokeReport == null) DefaultBrowser.Register();
+        if (!AppPaths.Dev && BrowserForm.SmokeReport == null) { DefaultBrowser.Register(); IconesWindows.ApresMaj(); } // nouveau logo : les raccourcis épinglés relisent l'icône (Features/Logo.cs)
         Updater.CleanupOld();
 
         // Journal des plantages : %LOCALAPPDATA%\LiteBrowser\crash.log (et à côté du rapport en mode test)
@@ -524,6 +524,12 @@ class IconButton : Control
     string badge;
 
     public string Glyph { get => glyph; set { if (glyph != value) { glyph = value; Invalidate(); } } }
+    /// La souris est sur le bouton (5.4.0 : recharger / arrêter ne change pas sous la main).
+    public bool Hovered => hover;
+    /// Échelle de l'icône (impulsion de l'étoile, Features/Finition.Favori.cs) : 1 au repos.
+    public float Echelle = 1;
+    /// Icône montrée à la place de Glyph le temps d'un effet (coche de fin de téléchargement), ou null.
+    public string Substitut;
     /// Petit compteur en bas à droite (ex. nombre de pubs bloquées sur la page).
     public string Badge { get => badge; set { if (badge != value) { badge = value; Invalidate(); } } }
 
@@ -553,6 +559,8 @@ class IconButton : Control
     float hoverK;
     void FadeHover(bool on) { float from = hoverK; Anim.Run(120, k => { hoverK = Anim.Lerp(from, on ? 1 : 0, k); Invalidate(); }, null, Anim.Linear, key: (this, "hov")); }
     protected override void OnMouseEnter(EventArgs e) { hover = true; FadeHover(true); base.OnMouseEnter(e); }
+    /// Tests hors écran : survol simulé (la souris n'est jamais déplacée).
+    internal void SimulerSurvol(bool on) { if (on) OnMouseEnter(EventArgs.Empty); else OnMouseLeave(EventArgs.Empty); }
     protected override void OnMouseLeave(EventArgs e) { hover = down = false; presse.Relache(); FadeHover(false); base.OnMouseLeave(e); }
     protected override void OnMouseDown(MouseEventArgs e) { down = true; if (e.Button == MouseButtons.Left) presse.Appui(); Invalidate(); base.OnMouseDown(e); }
     protected override void OnMouseUp(MouseEventArgs e) { down = false; presse.Relache(); Invalidate(); base.OnMouseUp(e); }
@@ -579,7 +587,20 @@ class IconButton : Control
         var col = !Enabled || Dim ? G.Mix(BackColor, Theme.Sub, .45f) : Highlight ? Theme.Accent : G.Mix(Theme.Sub, Theme.Text, Math.Max(hk, open ? 1 : 0));
         var gr = ClientRectangle;
         gr.Offset(0, presse.Decalage); // l'icône s'enfonce d'un pixel à l'appui (pas avec « réduire les animations »)
-        TextRenderer.DrawText(g, glyph, Font, gr, col, G.Center);
+        var gl = Substitut ?? glyph;
+        if (Math.Abs(Echelle - 1) < .001f) TextRenderer.DrawText(g, gl, Font, gr, col, G.Center);
+        else
+        {
+            // impulsion : TextRenderer ignore les transformations, l'icône passe par GDI+ le temps de l'animation (220 ms)
+            var st = g.Save();
+            g.TextRenderingHint = System.Drawing.Text.TextRenderingHint.AntiAliasGridFit;
+            g.TranslateTransform(gr.X + gr.Width / 2f, gr.Y + gr.Height / 2f);
+            g.ScaleTransform(Echelle, Echelle);
+            using (var br = new SolidBrush(col))
+            using (var sf = new StringFormat(StringFormat.GenericTypographic) { Alignment = StringAlignment.Center, LineAlignment = StringAlignment.Center })
+                g.DrawString(gl, Font, br, 0, 0, sf);
+            g.Restore(st);
+        }
         if (!string.IsNullOrEmpty(badge))
         {
             var f = badgeFont ??= Polices.Mono(7.5f);
@@ -1060,7 +1081,18 @@ partial class TabStrip : Control
             selected = value; EnsureVisible(value);
         }
     }
-    public int SpinAngle;
+    /// Angle du cadran de chargement (degrés), calculé sur le temps (un tour par seconde) : BrowserForm.Tourner.
+    public float SpinAngle;
+    /// 5.4.0 : seul le cadran de l'onglet i est redessiné (avant : toute la bande 25 fois par seconde).
+    public void InvalidateSpinner(int i)
+    {
+        if (i < 0 || i >= Tabs.Count) return;
+        if (Animating) { Invalidate(); return; } // la bande bouge déjà : elle est redessinée en entier
+        var r = TabRect(i);
+        int isz = Sc(16);
+        int x = i < PinnedCount() ? r.X + (r.Width - isz) / 2 : r.X + Sc(12);
+        Invalidate(new Rectangle(x - Sc(2), r.Top + r.Height / 2 - isz / 2 - Sc(2), isz + Sc(4), isz + Sc(4)));
+    }
     public Theme Theme = Theme.Light;
     public event Action<int> TabSelect, TabClose, TabMute;
     public event Action<int, Point> TabMenu;
@@ -1098,7 +1130,7 @@ partial class TabStrip : Control
     }
 
     readonly Font icons;
-    readonly ToolTip tip = new();
+    readonly Bulles tip = new(); // 5.4.0 : bulles aux couleurs de la tête (Features/Finition.Bulles.cs)
     int hover = -1;
     bool hoverClose, hoverPlus, hoverAudio, hoverList, hoverLeft, hoverRight;
     // Animation : la largeur des onglets glisse vers sa cible, le trou d'un onglet fermé se referme, la barre défile en douceur.
@@ -1158,7 +1190,8 @@ partial class TabStrip : Control
         x += FantomesAvant(i); // Zaki L2 : pastilles qui se replient (C3)
         return x;
     }
-    Rectangle TabRect(int i)
+    /// Place de l'onglet i d'après la mise en page (TabRect y ajoute l'épinglage animé : Features/Finition.Epingle.cs).
+    Rectangle TabRectBase(int i)
     {
         int p = PinnedCount();
         if (i < p) return new Rectangle(Sc(8) + i * PinW, Sc(6), PinW, Height - Sc(6));
@@ -1278,14 +1311,17 @@ partial class TabStrip : Control
 
             var pill = PillOf(r);
             DessinerNaissance(g, i, r, sel); // Zaki L2 : C2, la pastille d'un onglet de fond qui naît
-            if (hov && !sel)
+            float sk = sel ? 0 : SurvolK(t, i); // 5.4.0 : survol en fondu, à l'entrée (120 ms) comme à la sortie (180 ms) : Features/Finition.Survol.cs
+            var sousCroix = Theme.Deep;
+            if (sk > 0)
             {
                 // survol d'un onglet de la bande : pastille discrète (l'onglet actif, lui, est la porte dessinée plus haut)
                 var fill = G.Mix(Theme.Deep, Theme.Bar, .55f);
                 if (t.Private) fill = G.Mix(fill, Theme.AccentSoft, .5f);
-                g.FillPath(J1Brush(G.Mix(Theme.Deep, fill, hoverK)), Rond(pill, Sc(8))); // Zaki L2 : pinceau et tracé gardés
+                sousCroix = G.Mix(Theme.Deep, fill, sk);
+                g.FillPath(J1Brush(sousCroix), Rond(pill, Sc(8))); // Zaki L2 : pinceau et tracé gardés
             }
-            else if (i + 1 < Tabs.Count && i + 1 != Selected && i + 1 != hover && !(t.Pinned && !Tabs[i + 1].Pinned))
+            else if (i + 1 < Tabs.Count && i + 1 != Selected && SurvolK(Tabs[i + 1], i + 1) <= 0 && !(t.Pinned && !Tabs[i + 1].Pinned))
             {
                 int cy0 = r.Top + r.Height / 2;
                 g.DrawLine(J1Pen(Theme.Hairline), r.Right, cy0 - Sc(7), r.Right, cy0 + Sc(7));
@@ -1309,7 +1345,7 @@ partial class TabStrip : Control
                 g.FillEllipse(J1Brush(RecueilGlyphe(Theme.Accent, sel)), cxd - Sc(1), cyd - Sc(1), Sc(2), Sc(2));
             }
             else if (t.Private) TextRenderer.DrawText(g, Glyphs.Private, icons, ir, RecueilGlyphe(Theme.Text, sel), cf); // Jury J1 : toutes les icônes à 50 % pendant le recueil
-            else if (t.IsHome) TextRenderer.DrawText(g, Glyphs.Home, icons, ir, RecueilGlyphe(Theme.Sub, sel), cf);
+            else if (t.IsHome) { if (!Logo.Dessiner(g, ir, recueil.Dim > 0 ? 1 - .5f * Math.Min(1, recueil.Dim) : 1f)) TextRenderer.DrawText(g, Glyphs.Home, icons, ir, RecueilGlyphe(Theme.Sub, sel), cf); } // le phare (Features/Logo.cs)
             else if (t.LocalGlyph != null) TextRenderer.DrawText(g, t.LocalGlyph, icons, ir, RecueilGlyphe(sel ? Theme.Text : Theme.Sub, sel), cf); // Perf P3
             else if (t.Icon != null) { g.InterpolationMode = InterpolationMode.HighQualityBicubic; RecueilIcone(g, t.Icon, ir); } // Perf P3 : icône à 50 % pendant le recueil
             else TextRenderer.DrawText(g, Glyphs.Globe, icons, ir, RecueilGlyphe(Theme.Sub, sel), cf);
@@ -1329,7 +1365,7 @@ partial class TabStrip : Control
             }
 
             var cr = CloseRect(r);
-            int textRight = sel || hov ? cr.Left - Sc(4) : r.Right - Sc(10);
+            int textRight = cr.Left - Sc(4); // 5.4.0 : place de la croix toujours réservée, le titre ne change plus de longueur au survol
             bool audio = HasAudio(t) && r.Width > Sc(90);
             if (audio)
             {
@@ -1340,17 +1376,19 @@ partial class TabStrip : Control
             }
             int tx = ir.Right + Sc(8);
             var textRect = new Rectangle(tx, r.Top, Math.Max(0, textRight - tx), r.Height);
-            if (TitreK(t) > 0) TextRenderer.DrawText(g, t.Title, sel ? SemiFont : Font, textRect, TitreCouleur(i, RecueilTexte(sel || hov ? Theme.Text : Theme.Sub), sel), // Zaki L2 : fondu de naissance (C1) · Perf P3 : Sub pendant le recueil ; onglet libéré : marqué par son point, titre lisible
+            if (TitreK(t) > 0) TextRenderer.DrawText(g, t.Title, sel ? SemiFont : Font, textRect, TitreCouleur(i, RecueilTexte(sel ? Theme.Text : G.Mix(Theme.Sub, Theme.Text, sk)), sel), // Zaki L2 : fondu de naissance (C1) · Perf P3 : Sub pendant le recueil ; onglet libéré : marqué par son point, titre lisible
                 TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix |
                 TextFormatFlags.SingleLine | TextFormatFlags.NoPadding | TextFormatFlags.PreserveGraphicsClipping);
 
-            if (sel || hov)
+            if (sel || sk > 0)
             {
                 // Zaki L2 · R2 : à l'appui, le fond de la croix se remplit d'accent doux (80 ms) et la croix s'enfonce de 1 px
                 bool presse = croixTab == t && CroixK > 0;
                 if (hov && hoverClose || presse) g.FillPath(J1Brush(presse ? CroixPresse.Fond(Theme.Hover, Theme.AccentSoft) : Theme.Hover), Rond(cr, Sc(6)));
                 if (presse) cr.Offset(0, CroixPresse.Decalage);
-                TextRenderer.DrawText(g, Glyphs.Close, icons, cr, RecueilTexte(Theme.Text), cf); // Jury J1 : la croix s'atténue avec la tête
+                var croix = RecueilTexte(Theme.Text);
+                if (!sel && !presse) croix = G.Mix(sousCroix, croix, sk); // 5.4.0 : la croix vient et s'en va avec la pastille
+                TextRenderer.DrawText(g, Glyphs.Close, icons, cr, croix, cf); // Jury J1 : la croix s'atténue avec la tête
             }
         }
         for (int i = 0; i < Tabs.Count; i++) if (i != tenu) Onglet(i);
@@ -1361,6 +1399,7 @@ partial class TabStrip : Control
         g.ResetClip();
         DrawNeedle(g, view, pc);
         DessinerFilets(g, view); // Zaki L2 : C4, le filet qui court sous l'onglet retrouvé
+        DessinerRepere(g); // 5.4.0 : repère d'insertion d'une fenêtre qu'on rattache (Features/Finition.Repere.cs)
         PaintExtra?.Invoke(g); // repères dessinés par la fenêtre (vue partagée)
         // Bords qui débordent : fondu discret + petite flèche
         if (LeftArrowShown) DrawArrow(g, LeftArrow(), true, hoverLeft);
@@ -1480,7 +1519,7 @@ partial class TabStrip : Control
         elastMs = -1; // Jury J1 : un changement d'onglet reprend l'aiguille élastique là où elle est
         float dist = tx + tw / 2 - (x + w / 2);
         if (rafale) { Anim.Run(0, null, key: (this, "needle")); needleK = 1; Invalidate(); return; }
-        Anim.Run(Courbes.DureeAiguille(dist), k => { needleK = k; Invalidate(); }, () => { needleK = 1; Invalidate(); }, k => Anim.Needle(k, dist), key: (this, "needle"));
+        Anim.Run(Courbes.DureeAiguille(dist), k => { needleK = k; Invalidate(); }, () => { needleK = 1; Invalidate(); }, k => Anim.Needle(k, dist), key: (this, "needle"), departDifere: true); // 5.4.0 : part à la 1re image, après le travail de SelectTab
     }
 
     /// Démarrage : l'aiguille part du bord gauche, sans largeur, et se pose sous l'onglet actif.
@@ -1497,6 +1536,8 @@ partial class TabStrip : Control
         Anim.Run(300, k => { needleK = k; Invalidate(); }, () => { needleK = 1; Invalidate(); }, Anim.OutCubic, delay: door ? 120 : 0, key: (this, "needle")); // Perf P3 : 300 ms, OutCubic, sans dépassement
     }
     public bool NeedleSettled => needleK >= 1;
+    /// Avancée de l'aiguille (0 → 1) : tests de mesure (onglets-mesures, finition).
+    public float NeedleK => needleK;
     public RectangleF NeedleBounds { get { var (x, w) = NeedleNow(); return new RectangleF(x, Sc(6), w, Math.Max(3, Sc(3))); } }
 
     void DrawNeedle(Graphics g, Rectangle view, int pc)
@@ -1517,15 +1558,7 @@ partial class TabStrip : Control
             g.FillPath(J1Brush(Color.FromArgb(64, col)), G.Round(HaloPath, RectangleF.Inflate(r, Sc(3), Sc(2)), h)); // Jury J1 : tracé et pinceau gardés
         }
         var p = G.Round(NeedlePath, r, h / 2f);
-        bool loading = t.ProgressAlpha > 0 && t.Progress > 0 && t.Progress < 1;
-        if (loading)
-        {
-            // la page charge : l'aiguille se remplit comme une trotteuse (rail à 30 %, partie faite pleine)
-            g.FillPath(J1Brush(Color.FromArgb(77, col)), p); // Zaki L2 : pinceau et tracé gardés
-            var done = new RectangleF(r.X, r.Y, Math.Max(h, r.Width * t.Progress), h);
-            g.FillPath(J1Brush(col), Rond(done, h / 2f));
-        }
-        else g.FillPath(J1Brush(col), p);
+        g.FillPath(J1Brush(col), p); // 5.4.0 : l'aiguille ne se remplit plus pendant le chargement (le cadran de l'onglet suffit)
         if (sheenK >= 0)
         {
             // page chargée : un reflet clair parcourt l'aiguille
@@ -1560,8 +1593,7 @@ partial class TabStrip : Control
     protected override void OnDpiChangedAfterParent(EventArgs e) { base.OnDpiChangedAfterParent(e); semiFont = null; monoFont = null; Invalidate(); }
 
     // survol d'un onglet : la pastille apparaît en fondu (120 ms)
-    float hoverK = 1;
-    void FadeHoverIn() => Anim.Run(120, k => { hoverK = k; Invalidate(); }, null, Anim.Linear, key: (this, "tabhov"));
+    float hoverK = 1; // force du survol de l'onglet sous la souris (fondus : Features/Finition.Survol.cs)
 
     void DrawArrow(Graphics g, Rectangle a, bool left, bool hot)
     {
@@ -1629,7 +1661,7 @@ partial class TabStrip : Control
         {
             bool tipChange = h != hover || hp != hoverPlus || ha != hoverAudio || hl != hoverList;
             if (h != hover) HoverTab?.Invoke(h);
-            if (h != hover && h >= 0 && h != Selected) FadeHoverIn();
+            if (h != hover) SurvolChange(hover, h); // 5.4.0 : entrée 120 ms, sortie 180 ms
             hover = h; hoverClose = hc; hoverPlus = hp; hoverAudio = ha; hoverList = hl; hoverLeft = hal; hoverRight = har;
             Invalidate();
             if (tipChange) // le titre complet est dans la carte d'aperçu : pas de bulle en double
@@ -1642,6 +1674,7 @@ partial class TabStrip : Control
     protected override void OnMouseLeave(EventArgs e)
     {
         base.OnMouseLeave(e);
+        SurvolChange(hover, -1); // 5.4.0 : la pastille s'efface en 180 ms
         hover = -1; hoverClose = hoverPlus = hoverAudio = hoverList = hoverLeft = hoverRight = false;
         CroixAnnule(); // Zaki L2
         EndCloseFreeze(); // la souris quitte la barre : les onglets reprennent leur largeur, en glissant
@@ -1709,7 +1742,7 @@ class FavBar : Control
     public event Action<Graphics> PaintExtra;
 
     readonly Font icons;
-    readonly ToolTip tip = new();
+    readonly Bulles tip = new(); // 5.4.0 : bulles aux couleurs de la tête (Features/Finition.Bulles.cs)
     readonly List<(Rectangle R, int Index)> slots = new();
     Rectangle moreRect = Rectangle.Empty;
     public Rectangle MoreRect => moreRect;
@@ -2537,6 +2570,9 @@ sealed class OmniPopup : Form
         }
     }
 
+    // 5.4.0 : coins arrondis par Windows 11 (l'ombre suit) ; sans effet ailleurs
+    protected override void OnHandleCreated(EventArgs e) { base.OnHandleCreated(e); Dwm.Round(Handle); }
+
     int Sc(int v) => LogicalToDeviceUnits(v);
     int RowH => Sc(38);
     int Pad => Sc(6);
@@ -2547,7 +2583,8 @@ sealed class OmniPopup : Form
         Rows = rows;
         if (!keepSelection) Selected = 0;
         Selected = Math.Clamp(Selected, 0, Math.Max(0, rows.Count - 1));
-        hover = -1;
+        var souris = PointToClient(Cursor.Position);
+        hover = Visible && ClientRectangle.Contains(souris) ? RowAt(souris) : -1; // 5.4.0 : la ligne sous la souris reste éclairée quand les suggestions arrivent
         Invalidate();
     }
 
@@ -2564,7 +2601,7 @@ sealed class OmniPopup : Form
         var g = e.Graphics;
         g.SmoothingMode = SmoothingMode.AntiAlias;
         g.Clear(theme.Bar);
-        using (var pen = new Pen(theme.FieldBorder)) g.DrawRectangle(pen, 0, 0, Width - 1, Height - 1);
+        using (var pen = new Pen(theme.FieldBorder)) using (var bord = G.Round(new RectangleF(.5f, .5f, Width - 1.5f, Height - 1.5f), Sc(8))) g.DrawPath(pen, bord);
         for (int i = 0; i < Rows.Count; i++)
         {
             var row = Rows[i];
@@ -2691,7 +2728,7 @@ partial class BrowserForm : Form
     readonly HashSet<string> suggestSet = new(StringComparer.OrdinalIgnoreCase);
     readonly AutoCompleteStringCollection suggestions = new();
     readonly Dictionary<string, string> settings = new();
-    readonly ToolTip tip = new();
+    readonly Bulles tip = new(); // 5.4.0 : bulles aux couleurs de la tête (Features/Finition.Bulles.cs)
 
     readonly TabStrip strip;
     readonly Panel toolbar = new() { Dock = DockStyle.Top };
@@ -2763,7 +2800,6 @@ partial class BrowserForm : Form
     }
     ExtensionPopup extPopup;
     bool updateReady, updateBusy, updateLoud;
-    readonly System.Windows.Forms.Timer spin = new() { Interval = 40 };
     readonly Font iconFont, iconSmall;
     readonly string dataDir, favPath, histPath, settingsPath, homeDir;
 
@@ -2878,13 +2914,14 @@ partial class BrowserForm : Form
         toolbar.Height = S(48);
         backBtn = Btn(Glyphs.Back, "Page précédente (Alt+←)", () => Core?.GoBack());
         fwdBtn = Btn(Glyphs.Forward, "Page suivante (Alt+→)", () => Core?.GoForward());
-        reloadBtn = Btn(Glyphs.Refresh, "Actualiser (F5)", () => { if (Cur?.Loading == true) { if (!BaieEchap()) Core?.Stop(); } else Core?.Reload(); }); // Arrêter depuis la baie : l'accueil remonte (Features/Baie.cs)
+        reloadBtn = Btn(Glyphs.Refresh, "Actualiser (F5)", () => { if (reloadBtn.Glyph == Glyphs.Stop) { if (!BaieEchap()) Core?.Stop(); } else Core?.Reload(); }); // 5.4.0 : le bouton fait ce qu'il montrait au clic (Arrêter ne relance jamais la page) // Arrêter depuis la baie : l'accueil remonte (Features/Baie.cs)
         homeBtn = Btn(Glyphs.Home, "Page d’accueil", () => Core?.Navigate(HomeUrl));
         menuBtn = Btn(Glyphs.More, "Menu : onglet privé, favoris, historique, réglages…", ShowMenu);
         extBtn = Btn("", "Extensions (NordPass, TrendTrack…)", ShowExtensionsMenu);
 
         addr = new AddressBox(iconFont, iconSmall, Polices.Ui(10.5f));
-        addr.Star.Click += (_, _) => ToggleFavorite();
+        addr.Star.Click += (_, _) => FavoriGeste(); // Features/Finition.Favori.cs
+        reloadBtn.MouseLeave += (_, _) => { if (reloadBtn.Glyph == Glyphs.Stop && Cur?.Loading != true) UpdateUi(); };
         tip.SetToolTip(addr.Star, "Ajouter / retirer des favoris (Ctrl+D)");
         addr.Shield.Click += (_, _) => ShowShieldMenu();
         addr.Qr.Click += (_, _) => ToggleQrCard(); // Zaki A : Features/Qr.cs
@@ -3014,19 +3051,12 @@ partial class BrowserForm : Form
         favBar.Visible = FavBarShown;
         RefreshFavBar();
 
-        spin.Tick += (_, _) =>
-        {
-            bool anyLoading = tabs.Exists(t => t.Loading);
-            if (anyLoading) { strip.SpinAngle = (strip.SpinAngle + 12) % 360; /* cadran : un tour en 1,2 s */ strip.Invalidate(); }
-            bool bar = StepProgress(Cur);
-            if (!anyLoading && !bar) spin.Stop(); // aucun minuteur ne tourne quand rien ne charge
-        };
 
         ApplyTheme();
         UpdatePlaceholder();
         UpdateUi();
         PagesInit(); // Features/PetitsSoucis_pages.cs
-        Shown += (_, _) => strip.Wind(); // « mise à l'heure » : l'aiguille part du bord et se pose sous l'onglet actif
+        Shown += (_, _) => { strip.Wind(); if (ShotsDir == null) Logo.Allumer(strip); }; // « mise à l'heure » : l'aiguille part du bord et se pose sous l'onglet actif ; le phare s'allume une fois
 
         Load += async (_, _) =>
         {
@@ -3121,7 +3151,7 @@ partial class BrowserForm : Form
         foreach (var btn in new[] { backBtn, fwdBtn, reloadBtn, homeBtn }) { btn.SetBounds(x, y, b, b); x += b + S(2); }
         menuBtn.SetBounds(toolbar.Width - S(8) - b, y, b, b);
         extBtn.SetBounds(menuBtn.Left - S(2) - b, y, b, b);
-        int right = extBtn.Left - S(8);
+        int right = PlaceDlBtn(extBtn.Left, y, b) - S(8); // 5.4.0 : bouton des téléchargements (Features/Finition.Telechargements.cs)
         int ah = S(34), ax = x + S(6);
         // Les pastilles ne s'affichent que s'il reste assez de place pour la barre d'adresse
         foreach (var pill in new[] { prayerChip, focusChip, updatePill })
@@ -3177,7 +3207,9 @@ partial class BrowserForm : Form
             // (plus de --renderer-process-limit : à 3, tous les sites partageaient 3 processus et une page bloquée les bloquait tous ;
             //  la mémoire est tenue par l'économiseur qui libère les onglets inactifs)
 
-            "--disable-features=Translate,msSmartScreenProtection,msEdgeShoppingAssistant,AutofillServerCommunication");
+            "--disable-features=Translate,msSmartScreenProtection,msEdgeShoppingAssistant,AutofillServerCommunication" +
+            (ShotsDir != null ? " --use-fake-device-for-media-stream" : "")); // tests hors écran : jamais la vraie caméra ni le vrai micro
+        ArgumentsMoteur = opts.AdditionalBrowserArguments;
         opts.AreBrowserExtensionsEnabled = true;
 
         // Juste après une mise à jour, l'ancien moteur (autres options) peut encore être en train de se fermer : on réessaie
@@ -3437,12 +3469,21 @@ partial class BrowserForm : Form
         // Téléchargements : on suit chaque fichier et on prévient clairement en cas de souci
         core.DownloadStarting += (_, e) =>
         {
-            WatchDownload(e.DownloadOperation);
+            // 5.4.0 : notre bouton, son anneau et sa carte à la place du panneau de WebView2 (Features/Finition.Telechargements.cs)
+            e.Handled = true;
             smokeDownload?.TrySetResult(e.DownloadOperation);
-            if (!downloadAsk || SmokeReport != null) return;
-            // « Demander où enregistrer » : choix du dossier et du nom, hors de l'évènement WebView2 (Features/PetitsSoucis_pages.cs)
+            if (!downloadAsk || SmokeReport != null) { TelechargementDemarre(e.DownloadOperation, e.ResultFilePath, t); return; }
+            // « Demander où enregistrer » : choix du dossier et du nom, hors de l'évènement WebView2 (Features/PetitsSoucis_pages.cs).
+            // Bouton, envol et carte seulement APRÈS le choix ; rien du tout si la boîte est annulée.
             var d = e.GetDeferral();
-            BeginInvoke(new Action(() => { try { AskDownloadPath(e); } catch { } finally { d.Complete(); } }));
+            var op = e.DownloadOperation;
+            BeginInvoke(new Action(() =>
+            {
+                string choisi = null;
+                try { choisi = AskDownloadPath(e); } catch { }
+                finally { d.Complete(); }
+                if (choisi != null) TelechargementDemarre(op, choisi, t);
+            }));
         };
 
         core.NavigationStarting += (_, e) =>
@@ -3471,7 +3512,7 @@ partial class BrowserForm : Form
             if (t == Cur) UpdateShield();
             t.Loading = true;
             if (!e.IsRedirected) { t.Progress = 0.02f; t.ProgressTarget = 0.3f; t.ProgressAlpha = 1; t.NavStartedAt = DateTime.Now; }
-            if (!spin.Enabled) spin.Start();
+            Tourner();
             strip.Invalidate();
             if (t == Cur) UpdateUi();
         };
@@ -3546,7 +3587,8 @@ partial class BrowserForm : Form
             if (t.FadePending)
             {
                 t.FadePending = false;
-                try { await core.ExecuteScriptAsync("document.documentElement.animate([{opacity:0},{opacity:1}],{duration:170,easing:'ease-out'})"); } catch { }
+                // pas sur une page d'erreur : elle fondrait depuis le noir (le fond sous la page n'est pas celui du thème) ; elle a déjà ses couleurs
+                try { await core.ExecuteScriptAsync("location.protocol==='chrome-error:'||document.documentElement.animate([{opacity:0},{opacity:1}],{duration:170,easing:'ease-out'})"); } catch { }
                 Reveal(t);
             }
             if (!IsNurLivePage(core.Source) && !core.Source.StartsWith(MultiUrl, StringComparison.OrdinalIgnoreCase)) return;
@@ -3652,7 +3694,8 @@ partial class BrowserForm : Form
         else ShowTabViews(i);
         strip.Selected = i;
         strip.Invalidate();
-        UpdateUi();
+        uiDiffere = true; // 5.4.0 : titre de la fenêtre et bouclier après la 1re image (Anim.ImageSuivante)
+        try { UpdateUi(); } finally { uiDiffere = false; }
         ToolsTabChanged();
         MenusTabChanged(); // Features/PetitsSoucis_menus.cs : propositions et Lens de l'ancien onglet refermés
         if (pageFullscreen && Core?.ContainsFullScreenElement != true) PageFullscreenChanged(false);
@@ -3804,9 +3847,12 @@ partial class BrowserForm : Form
         SaveSessionSoon();
         strip.AnimateClose(i);
         tabs.RemoveAt(i);
-        content.Controls.Remove(t.View);
-        t.View.Dispose(); // libère réellement les processus du moteur
-        t.Icon?.Dispose();
+        if (tabs.Count == 0 || !GarderFerme(t, src)) // 5.4.0 : page gardée 60 s pour Ctrl+Maj+T (Features/Finition.Reouvrir.cs)
+        {
+            content.Controls.Remove(t.View);
+            t.View.Dispose(); // libère réellement les processus du moteur
+            t.Icon?.Dispose();
+        }
         if (tabs.Count == 0) { Close(); return; }
         if (i == sel && SplitPartner(t) is BrowserTab half) { SelectTab(tabs.IndexOf(half)); return; } // vue partagée : l'autre moitié reste affichée
         // fenêtre ouverte par un site (connexion, extension…) : on revient à l'onglet qui l'a ouverte
@@ -3884,11 +3930,13 @@ partial class BrowserForm : Form
         int i = tabs.IndexOf(t);
         if (i < 0) return;
         var current = Cur;
+        var avant = strip.PlacesDessinees(); // 5.4.0 : l'onglet glisse vers sa nouvelle place (Features/Finition.Epingle.cs)
         tabs.RemoveAt(i);
         t.Pinned = !t.Pinned;
         int pinned = tabs.TakeWhile(x => x.Pinned).Count();
         tabs.Insert(pinned, t); // fin du groupe épinglé (ou juste après lui en le détachant)
         SelectTab(tabs.IndexOf(current));
+        strip.AnimerEpingle(t, avant);
         SaveSessionSoon();
     }
 
@@ -4051,6 +4099,7 @@ partial class BrowserForm : Form
         suggestSet.Clear();
         foreach (var f in favorites) AddSuggestion(f.Url);
         closedTabs.Clear();
+        LibererGardes(); // 5.4.0 : les pages gardées pour Ctrl+Maj+T partent aussi
         SaveSession(); // L1 : la session ne garde plus les onglets fermés effacés
         RangementClear(); // Zaki B : la liste des onglets rangés part avec l'historique
         var c = MainCore();
@@ -4417,6 +4466,16 @@ partial class BrowserForm : Form
 
     void UpdateUi()
     {
+        // 5.4.0 : les icônes du champ (étoile, bouclier, QR) qui apparaissent ou disparaissent relançaient chacune la mise en page
+        // du champ (5 à 16 ms chacune au changement d'onglet) : une seule mise en page à la fin
+        addr.SuspendLayout();
+        try { UpdateUiCorps(); }
+        finally { addr.ResumeLayout(true); }
+        FinitionPageChangee(); // Features/Finition.Favori.cs : la carte du favori suit la page
+    }
+
+    void UpdateUiCorps()
+    {
         var t = Cur;
         var c = Core;
         string src = c?.Source ?? "";
@@ -4438,33 +4497,76 @@ partial class BrowserForm : Form
 
         backBtn.Enabled = c?.CanGoBack == true;
         fwdBtn.Enabled = c?.CanGoForward == true;
-        reloadBtn.Glyph = t?.Loading == true ? Glyphs.Stop : Glyphs.Refresh;
-        tip.SetToolTip(reloadBtn, t?.Loading == true ? "Arrêter le chargement" : "Actualiser (F5)");
+        // 5.4.0 (comme Chrome) : « Arrêter » ne repasse pas à « Actualiser » sous la souris ; il bascule quand elle s'en va
+        bool arret = t?.Loading == true || (reloadBtn.Hovered && reloadBtn.Glyph == Glyphs.Stop && reloadPour == t);
+        reloadPour = t;
+        reloadBtn.Glyph = arret ? Glyphs.Stop : Glyphs.Refresh;
+        tip.SetToolTip(reloadBtn, arret ? "Arrêter le chargement" : "Actualiser (F5)");
 
-        Text = (ShotsDir != null ? "TEST – ne pas fermer (2 min) – " : "") +
-            (t == null ? "LiteBrowser" : t.Title + (t.Private ? " – LiteBrowser (privé)" : " – LiteBrowser"));
-        UpdateShield();
+        if (uiDiffere) Anim.ImageSuivante((this, "ui-tard"), UpdateUiTard);
+        else { Anim.ImageSuivante((this, "ui-tard"), null); UpdateUiTard(); }
         UpdateSiteUi();
         PagesUi();
     }
 
+    bool uiDiffere;
+    BrowserTab reloadPour; // onglet pour lequel le bouton recharger / arrêter est posé
+    /// La partie de UpdateUi qui ne se voit pas à la première image d'un changement d'onglet (barre de titre, bouclier : 10 à 30 ms).
+    void UpdateUiTard()
+    {
+        if (IsDisposed) return;
+        var t = Cur;
+        var titre = (ShotsDir != null ? "TEST – ne pas fermer (2 min) – " : "") +
+            (t == null ? "LiteBrowser" : t.Title + (t.Private ? " – LiteBrowser (privé)" : " – LiteBrowser"));
+        if (Text != titre) Text = titre;
+        addr.SuspendLayout();
+        try { UpdateShield(); }
+        finally { addr.ResumeLayout(true); }
+    }
+
     void UpdatePlaceholder() => addr.Box.PlaceholderText = $"Rechercher avec {Engine.Name} ou saisir une adresse  ·  :yt, :w, :tw…";
 
-    /// Fait avancer la barre de chargement de l'onglet affiché. false quand elle n'a plus rien à animer.
-    bool StepProgress(BrowserTab t)
+    // ---------- Chargement (5.4.0) : un seul signe, le cadran de l'onglet ----------
+    // Avant : cadran à 25 i/s (+12° par tic de 40 ms) qui redessinait toute la bande, aiguille qui se remplissait et trotteuse
+    // sous la tête, trois signes pour un seul état. Le cadran tourne maintenant sur l'horloge Anim (60 i/s), d'après le temps
+    // écoulé (un tour par seconde), et seuls les cadrans des onglets qui chargent sont redessinés. Moins d'animations (Windows) :
+    // le cadran reste fixe, aiguille à midi, et rien ne tourne. L'avancée (Progress) reste calculée pour le reflet de fin et les tests.
+    static readonly object CleCadran = "cadran-chargement";
+    bool SpinOn => Anim.Meut((this, CleCadran));
+
+    void Tourner()
+    {
+        if (IsDisposed) return;
+        Anim.Mouvoir((this, CleCadran), dt =>
+        {
+            if (IsDisposed) return false;
+            bool anyLoading = false;
+            for (int i = 0; i < tabs.Count; i++) if (tabs[i].Loading) { anyLoading = true; break; }
+            if (anyLoading)
+            {
+                strip.SpinAngle = Anim.On ? (strip.SpinAngle + dt * .36f) % 360 : 0;
+                if (Anim.On || strip.SpinAngle != 0) for (int i = 0; i < tabs.Count; i++) if (tabs[i].Loading) strip.InvalidateSpinner(i);
+            }
+            bool bar = StepProgress(Cur, dt);
+            return (anyLoading && Anim.On) || bar; // moins d'animations : plus rien ne tourne une fois le cadran posé
+        });
+    }
+
+    /// Fait avancer le chargement de l'onglet affiché (au temps réel : dt en ms). false quand il n'y a plus rien à faire.
+    bool StepProgress(BrowserTab t, float dt = 40)
     {
         if (t == null || t.ProgressAlpha <= 0) return false;
+        float k = dt / 40f; // les constantes d'origine valaient pour un tic de 40 ms
         if (t.Loading && t.Progress >= t.ProgressTarget - 0.01f && t.ProgressTarget < 0.92f)
-            t.ProgressTarget += (0.92f - t.ProgressTarget) * 0.03f; // page lente : la barre continue d'avancer doucement
-        t.Progress += (t.ProgressTarget - t.Progress) * (SystemInformation.UIEffectsEnabled ? 0.22f : 1f);
+            t.ProgressTarget += (0.92f - t.ProgressTarget) * (1 - MathF.Pow(1 - 0.03f, k)); // page lente : l'avancée continue doucement
+        t.Progress += (t.ProgressTarget - t.Progress) * (Anim.On ? 1 - MathF.Pow(1 - 0.22f, k) : 1f);
         if (!t.Loading && t.Progress > 0.985f)
         {
             if (t.Progress < 1 && t == Cur) strip.Sheen(); // fin du chargement : reflet sur l'aiguille
             t.Progress = 1;
-            t.ProgressAlpha -= 0.12f; // fondu de sortie (~300 ms)
+            t.ProgressAlpha -= 0.12f * k; // fin (~300 ms)
             if (t.ProgressAlpha <= 0) { t.ProgressAlpha = 0; t.Progress = 0; }
         }
-        InvalidateTrotteuse();
         return t.ProgressAlpha > 0;
     }
 
@@ -4533,7 +4635,8 @@ partial class BrowserForm : Form
         // en passant sur un écran à une autre échelle, donc on ne la compare pas).
         bool moving = false;
         w.ResizeBegin += (_, _) => moving = IsCaptionGrab(w, Cursor.Position);
-        w.ResizeEnd += (_, _) => { if (!w.IsDisposed && moving && OverTabStrip(Cursor.Position)) ReattachAt(w, Cursor.Position); moving = false; };
+        w.Move += (_, _) => { if (moving) RepereSuivre(w, Cursor.Position); }; // 5.4.0 : repère d'insertion pendant le glisser
+        w.ResizeEnd += (_, _) => { strip.RepereInsertion(null); if (!w.IsDisposed && moving && OverTabStrip(Cursor.Position)) ReattachAt(w, Cursor.Position); moving = false; };
     }
 
     /// La souris a pris la fenêtre par sa barre de titre (pas par un bord ni un coin).
@@ -4582,10 +4685,11 @@ partial class BrowserForm : Form
         var timer = new System.Windows.Forms.Timer { Interval = 12 };
         timer.Tick += (_, _) =>
         {
-            if (w.IsDisposed) { timer.Stop(); timer.Dispose(); return; }
+            if (w.IsDisposed) { timer.Stop(); timer.Dispose(); strip.RepereInsertion(null); return; }
             var c = Cursor.Position;
             w.Location = new Point(c.X - grab.X, c.Y - grab.Y);
-            if ((MouseButtons & MouseButtons.Left) != 0) return;
+            if ((MouseButtons & MouseButtons.Left) != 0) { RepereSuivre(w, c); return; } // 5.4.0 : où l'onglet reviendra
+            strip.RepereInsertion(null);
             timer.Stop(); timer.Dispose();
             w.TopMost = false;
             if (OverTabStrip(c)) ReattachAt(w, c); // relâchée sur la barre d'onglets : l'onglet y retourne, là où tu l'as lâché
@@ -4851,8 +4955,8 @@ partial class BrowserForm : Form
         if (rows.Count == 0 || !AddrActive) { HideOmni(); return; }
         omni.ApplyTheme(theme);
         omni.SetRows(rows, keepSelection);
-        var p = addr.PointToScreen(new Point(0, addr.Height + S(4)));
-        omni.Bounds = new Rectangle(p.X, p.Y, addr.Width, omni.PreferredHeight);
+        var p = addr.PointToScreen(new Point(0, addr.Height + S(2))); // 5.4.0 : collée au champ, la hauteur glisse (Features/Finition.Omni.cs)
+        OmniPoser(new Rectangle(p.X, p.Y, addr.Width, omni.PreferredHeight));
         if (!omni.Visible) PaletteOuvrir(); else Apparition.Finir(omni); // Zaki L3 · C7 : la palette naît de la barre, jamais animée pendant qu'on tape
     }
 
@@ -4885,7 +4989,7 @@ partial class BrowserForm : Form
             await Task.Delay(120, cts.Token); // on attend une petite pause dans la frappe
             var list = await SuggestFor(t, cts.Token);
             if (cts.IsCancellationRequested || !AddrActive || omniTyped.Trim() != t) return;
-            omniSuggest = list;
+            omniSuggest = SuggestionsStables(SuggestionsMontrees(), list, 5); // 5.4.0 : les lignes déjà montrées gardent leur place
             omniSuggestFor = t;
             if (omni.Selected <= 0) OmniRefresh(); // pas pendant que tu choisis avec les flèches
         }
@@ -4979,6 +5083,7 @@ partial class BrowserForm : Form
     void ApplyTheme()
     {
         theme = Theme.ById(themeName);
+        Bulles.ThemeCourant = theme; // 5.4.0 : info-bulles aux couleurs de la tête
         BackColor = theme.Deep;
         strip.Theme = theme;
         favBar.Theme = theme;
@@ -5012,6 +5117,7 @@ partial class BrowserForm : Form
             if (c != null && IsHome(c.Source)) SendHomeData(c);
         }
         ApplyScheme();
+        FinitionTheme(); // 5.4.0 : pages d'erreur aux couleurs du nouveau thème (Features/Finition.Erreurs.cs)
     }
 
     CoreWebView2PreferredColorScheme Scheme() =>
@@ -5048,21 +5154,10 @@ partial class BrowserForm : Form
         SuspendLayout();
         strip.Visible = toolbar.Visible = !on;
         favBar.Visible = !on && showFavBar && favorites.Count > 0;
-        if (on)
-        {
-            prevState = WindowState;
-            fullNormal = WindowState == FormWindowState.Normal ? Bounds : RestoreBounds; // avant de retirer les bords
-            FormBorderStyle = FormBorderStyle.None;
-            WindowState = FormWindowState.Normal;
-            if (Offscreen) OffscreenFullscreen(); else WindowState = FormWindowState.Maximized;
-        }
-        else
-        {
-            FormBorderStyle = FormBorderStyle.Sizable;
-            WindowState = FormWindowState.Normal;
-            if (prevState == FormWindowState.Normal && fullNormal.Width > 0) Bounds = fullNormal; // F11 aller-retour : même taille, même place
-            if (prevState == FormWindowState.Maximized) WindowState = FormWindowState.Maximized;
-        }
+        // 5.4.0 : plus d'éclair. Avant : bords retirés, passage par « Normal » puis « Agrandi » : Windows jouait deux animations
+        // à la suite (restaurer puis agrandir), à l'entrée comme à la sortie. Maintenant les transitions de la fenêtre sont coupées
+        // le temps du changement, et la fenêtre change d'état une seule fois (Features/Finition.PleinEcran.cs).
+        PleinEcranSansEclair(on);
         ResumeLayout();
         if (on && !pageFullscreen) FullscreenHint(); // F11 : comment en sortir (vidéo en plein écran : le site le dit déjà)
         // Nur Live : son bouton Plein écran suit aussi F11 et Échap, pas seulement son propre bouton
@@ -5977,22 +6072,7 @@ partial class BrowserForm : Form
         if (history.Count > 1000) { history.RemoveRange(0, history.Count - 500); SaveList(histPath, history); }
     }
 
-    void ToggleFavorite()
-    {
-        var c = Core;
-        if (c == null || Cur.IsHome || string.IsNullOrEmpty(c.Source) || IsLocalPage(c.Source)) return; // pas d'étoile sur les pages de LiteBrowser : pas de favori invisible
-        int i = favorites.FindIndex(f => f.Url == c.Source);
-        if (i >= 0) favorites.RemoveAt(i);
-        else
-        {
-            favorites.Add((Clean(c.DocumentTitle is { Length: > 0 } t ? t : c.Source), c.Source));
-            AddSuggestion(c.Source);
-        }
-        SaveList(favPath, favorites);
-        RefreshFavBar();
-        UpdateUi();
-        RefreshHomeTabs();
-    }
+    // (5.4.0 : Ctrl+D et l'étoile passent par FavoriGeste, Features/Finition.Favori.cs)
 
     // ---------- Test automatique de bout en bout (lancé par la CI sur un vrai Windows) ----------
 
@@ -6132,6 +6212,8 @@ partial class BrowserForm : Form
     // ---------- Captures d'écran automatiques (vérification visuelle en développement) ----------
 
     public static readonly string ShotsDir = Environment.GetEnvironmentVariable("LITEBROWSER_SHOTS");
+    /// Options données au moteur (tests : vérifier les faux périphériques avant tout essai de capture).
+    internal static string ArgumentsMoteur = "";
     /// LITEBROWSER_HORS_ECRAN : fenêtre de test hors de l'écran, sans activation ni barre des tâches.
     static readonly bool Offscreen = ShotsDir != null && Environment.GetEnvironmentVariable("LITEBROWSER_HORS_ECRAN") == "1";
 
@@ -6927,6 +7009,7 @@ partial class BrowserForm : Form
                 if (parts[1] == "lecture") { await ReaderTest(parts[0]); continue; } // Features/Lecture.cs
                 if (parts[1] == "motion") { await MotionTest(parts[0]); continue; } // Features/Motion.cs
                 if (parts[1] == "barre") { await BarreTest(parts[0]); continue; } // Features/BarreTest.cs
+                if (parts[1] == "finition") { await FinitionTest(parts[0]); continue; } // 5.4.0 : Features/Finition.Test.cs
                 if (parts[1] == "nlpont") { await NlPontTest(parts[0]); continue; } // Features/BarreTest.cs (sans son)
                 if (parts[1] == "priere") { await PriereTest(parts[0]); continue; } // Features/BarreTest.cs
                 if (parts[1] == "nurlive-flash") { await NurLiveFlashTest(parts[0]); continue; } // flash blanc à l'ouverture d'un live (Features/NurLiveFlash.cs)
@@ -6945,6 +7028,7 @@ partial class BrowserForm : Form
                 if (parts[1] == "onglets-mesures") { await OngletsMesuresTest(parts[0]); continue; } // Zaki L2 : Features/OngletsMatiere.Mesures.cs
                 if (parts[1] == "onglets-matiere") { await OngletsMatiereTest(parts[0]); continue; } // Zaki L2 : Features/OngletsMatiere.Test.cs
                 if (parts[1].StartsWith("baie-")) { await BaieTest(parts[0], parts[1]); continue; } // Zaki B1 : Features/Baie.Test.cs
+                if (parts[1] == "logo") { await LogoTest(parts[0]); continue; } // 5.4.0 : le logo phare (Features/Logo.Test.cs)
                 if (parts[1] == "accueil-captures") { await AccueilCapturesTest(parts[0]); continue; } // phase finale : accueil avant refonte (Features/AccueilAvant.Test.cs)
                 if (parts[1] == "accueil-lancement") { await AccueilLancementTest(parts[0]); continue; } // phase finale : 1re image + repos (Features/AccueilAvant.Test.cs)
                 if (parts[1] == "youtube")
@@ -7064,7 +7148,7 @@ partial class BrowserForm : Form
                     }
                     for (int i = 0; i < 200 && Cur.Loading; i++) await Task.Delay(100);
                     await Task.Delay(1500);
-                    r.Add($"barre vue jusqu'à {seen:0.00}, capture en cours de chargement : {shots == 1}, effacée après chargement : {Cur.ProgressAlpha == 0} (minuteur arrêté : {!spin.Enabled})");
+                    r.Add($"barre vue jusqu'à {seen:0.00}, capture en cours de chargement : {shots == 1}, effacée après chargement : {Cur.ProgressAlpha == 0} (cadran arrêté : {!SpinOn})");
                     ShowTabCard(tabs.Count - 1);
                     await Task.Delay(400);
                     r.Add($"carte d'aperçu affichée : {tabCard?.Visible == true}");
@@ -7313,26 +7397,7 @@ partial class BrowserForm : Form
 
     // ---------- Téléchargements ----------
 
-    void WatchDownload(CoreWebView2DownloadOperation op)
-    {
-        op.StateChanged += (_, _) =>
-        {
-            if (op.State == CoreWebView2DownloadState.Completed)
-            {
-                var file = op.ResultFilePath;
-                Notify("Téléchargement terminé", Path.GetFileName(file), () =>
-                {
-                    try { Process.Start("explorer.exe", "/select,\"" + file + "\""); } catch { }
-                });
-            }
-            else if (op.State == CoreWebView2DownloadState.Interrupted &&
-                     op.InterruptReason != CoreWebView2DownloadInterruptReason.UserCanceled &&
-                     op.InterruptReason != CoreWebView2DownloadInterruptReason.UserShutdown)
-            {
-                Notify("Téléchargement interrompu", Path.GetFileName(op.ResultFilePath) + " – " + DownloadReason(op.InterruptReason));
-            }
-        };
-    }
+    // (5.4.0 : le suivi des téléchargements et la notification « fenêtre réduite » sont dans Features/Finition.Telechargements.cs)
 
     static string DownloadReason(CoreWebView2DownloadInterruptReason r) => r switch
     {
@@ -8075,7 +8140,7 @@ partial class BrowserForm : Form
         var fav = MI("Favoris");
         bool canFav = Cur != null && !Cur.IsHome && !IsLocalPage(Core?.Source);
         bool isFav = canFav && favorites.Exists(f => f.Url == Core?.Source);
-        var addFav = MI(isFav ? "Retirer cette page des favoris" : "Ajouter cette page aux favoris", ToggleFavorite, "Ctrl+D");
+        var addFav = isFav ? MI("Retirer cette page des favoris", () => RetirerFavori(Core?.Source)) : MI("Ajouter cette page aux favoris", FavoriGeste, "Ctrl+D");
         addFav.Enabled = canFav;
         fav.DropDownItems.Add(addFav);
         fav.DropDownItems.Add(new ToolStripSeparator());
@@ -8090,7 +8155,7 @@ partial class BrowserForm : Form
         for (int i = history.Count - 1, n = 0; i >= 0 && n < 20; i--, n++) hist.DropDownItems.Add(LinkItem(history[i]));
         if (history.Count == 0) hist.DropDownItems.Add(new ToolStripMenuItem(historySave ? "(vide)" : "(historique désactivé)") { Enabled = false });
         m.Items.Add(hist);
-        m.Items.Add(MI("Téléchargements", () => Core?.OpenDefaultDownloadDialog(), "Ctrl+J"));
+        m.Items.Add(MI("Téléchargements", MontrerTelechargements, "Ctrl+J"));
         m.Items.Add(new ToolStripSeparator());
 
         // Réglages rapides (tout le reste est dans la page Réglages)
@@ -8312,6 +8377,7 @@ partial class BrowserForm : Form
     {
         if (k == Keys.Escape && BaieEchap()) return true; // la baie charge un favori : Échap le coupe, l'accueil remonte (Features/Baie.cs)
         if (k == Keys.Escape && QrEscape()) return true; // Perf P2 : Échap ferme la carte QR (Features/Qr.cs)
+        if (k == Keys.Escape && FinitionEchap()) return true; // 5.4.0 : cartes de la tête (Features/Finition*.cs)
         if (ToolsKey(k)) return true; // Features/Tools.cs : Ctrl+F, Ctrl+P, captures, image dans l'image
         if (SiteZoomKey(k)) return true;
         if (TabKey(k)) return true; // Ctrl+Pg.préc/Pg.suiv (+ Maj : déplacer l'onglet), PetitsSoucis_onglets.cs
@@ -8321,7 +8387,7 @@ partial class BrowserForm : Form
             case Keys.Control | Keys.Shift | Keys.N: _ = NewTab(priv: true); return true;
             case Keys.F2: OpenPalette(); return true; // palette de commandes (Features/Commandes.cs)
             case Keys.Control | Keys.H: OpenSettings("historique"); return true;
-            case Keys.Control | Keys.J: Core?.OpenDefaultDownloadDialog(); return true;
+            case Keys.Control | Keys.J: MontrerTelechargements(); return true; // 5.4.0 : notre carte, plus le panneau d'Edge
             case Keys.Control | Keys.Oemcomma: OpenSettings(); return true;
             case Keys.Control | Keys.Shift | Keys.Delete: ClearData(); return true;
             case Keys.Control | Keys.Shift | Keys.T: ReopenClosed(); return true;
@@ -8332,7 +8398,7 @@ partial class BrowserForm : Form
             case Keys.Control | Keys.E:
             case Keys.Alt | Keys.D:
             case Keys.F6: addr.Box.Focus(); addr.Box.SelectAll(); return true;
-            case Keys.Control | Keys.D: ToggleFavorite(); return true;
+            case Keys.Control | Keys.D: FavoriGeste(); return true; // 5.4.0 : n'efface plus un favori, montre sa carte
             case Keys.Control | Keys.Shift | Keys.B: ToggleFavBar(); return true;
             case Keys.Control | Keys.Shift | Keys.L: StartLens(); return true;
             case Keys.Control | Keys.Shift | Keys.A: ShowTabSearch(); return true;

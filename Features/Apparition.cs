@@ -34,6 +34,7 @@ static class Apparition
         public Anim.Tween Tw;
         public Rectangle Bornes;
         public int Rayon;
+        public float Glisse, Dy; // 5.4.0 : cartes posées sur la page (OuvrirEnfant) : marge du haut et décalage vertical montré
     }
     static readonly Dictionary<Control, Etat> etats = new();
 
@@ -106,6 +107,7 @@ static class Apparition
             e.F.Preparer(img, b, rayon);
             e.Bornes = b;
         }
+        e.Glisse = 0; e.Dy = 0;
         e.O = Origine(b, boutonEcran);
         e.A = a0; e.S = s0;
         if (!e.F.Montrer(proprio, b)) { Opacite(cible, 1); return; }
@@ -154,6 +156,7 @@ static class Apparition
             e.F.Preparer(img, b, e.Rayon);
             e.Bornes = b;
             e.O = new PointF(b.Width / 2f, 0);
+            e.Glisse = 0; e.Dy = 0;
         }
         e.Tw?.Cancel();
         e.Ouvre = false;
@@ -168,11 +171,80 @@ static class Apparition
     {
         if (e.F == null || e.F.IsDisposed) return;
         long t0 = Stopwatch.GetTimestamp();
-        e.F.Peindre(e.S, e.A, e.O);
+        e.F.Peindre(e.S, e.A, e.O, e.Glisse + e.Dy);
         double ms = (Stopwatch.GetTimestamp() - t0) * 1000.0 / Stopwatch.Frequency;
         Images++;
         if (ms > PireImageMs) PireImageMs = ms;
     }
+
+    // ---------------- Cartes posées sur la page (5.4.0 : recherche dans la page) ----------------
+    // Un contrôle enfant ne sait pas être transparent. Il est posé tout de suite à sa place, vrai, avec le clavier (on peut taper
+    // dès la première image), mais derrière la page dans l'ordre des fenêtres ; son fantôme glisse de `glisse` px vers le bas
+    // en apparaissant, puis le vrai contrôle passe devant et le fantôme s'en va. Moins d'animations : fondu de 120 ms, sans glisser.
+    public static void OuvrirEnfant(Control c, IWin32Window proprio, int rayon, int glisse, int ms)
+    {
+        if (c == null || c.IsDisposed || !c.Visible) return;
+        var e = De(c);
+        var b = c.RectangleToScreen(c.ClientRectangle);
+        if (b.Width <= 0 || b.Height <= 0) { c.BringToFront(); return; }
+        bool reprise = e.Tw is { Finished: false } && !e.Ouvre && e.F is { Visible: true };
+        float a0 = reprise ? e.A : 0;
+        int g = Anim.On ? Math.Max(0, glisse) : 0;
+        float y0 = reprise ? Math.Min(0, e.Glisse + e.Dy - g) : -g;
+        e.Tw?.Cancel();
+        e.Ouvre = true; e.Rayon = rayon; e.S = 1;
+        var img = new Bitmap(b.Width, b.Height, PixelFormat.Format32bppArgb);
+        try { c.DrawToBitmap(img, new Rectangle(Point.Empty, b.Size)); }
+        catch { img.Dispose(); c.BringToFront(); return; }
+        var zone = new Rectangle(b.X, b.Y - g, b.Width, b.Height + g);
+        e.F ??= new Fantome();
+        e.F.Preparer(img, zone, rayon, b.Size);
+        e.Bornes = zone; e.Glisse = g; e.Dy = y0; e.A = a0; e.O = PointF.Empty;
+        c.SendToBack();
+        if (!e.F.Montrer(proprio, zone)) { PoserEnfant(c, e); return; }
+        Peindre(e);
+        e.Tw = Anim.Run(Anim.On ? ms : Reduit, k => { e.A = a0 + (1 - a0) * k; e.Dy = y0 * (1 - k); Peindre(e); },
+            () => PoserEnfant(c, e), Anim.On ? Courbe : Anim.OutCubic, key: (c, "apparition"), fade: true);
+    }
+
+    static void PoserEnfant(Control c, Etat e)
+    {
+        e.Tw?.Cancel();
+        e.A = 1; e.Dy = 0;
+        if (!c.IsDisposed && c.Visible) { c.BringToFront(); c.Update(); } // le vrai contrôle d'abord, puis le fantôme s'en va
+        e.F?.Hide();
+    }
+
+    /// La carte posée sur la page se ferme (à appeler juste avant de la cacher) : opacité seule, ms, depuis ce qui se voit.
+    public static void FermerEnfant(Control c, IWin32Window proprio, int ms)
+    {
+        if (c == null || c.IsDisposed) return;
+        var e = De(c);
+        bool enCours = e.Tw is { Finished: false } && e.F is { Visible: true };
+        float a0 = enCours ? e.A : 1;
+        if (!enCours)
+        {
+            if (!c.Visible) { e.Tw?.Cancel(); return; }
+            var b = c.RectangleToScreen(c.ClientRectangle);
+            if (b.Width <= 0 || b.Height <= 0) return;
+            var img = new Bitmap(b.Width, b.Height, PixelFormat.Format32bppArgb);
+            try { c.DrawToBitmap(img, new Rectangle(Point.Empty, b.Size)); }
+            catch { img.Dispose(); return; }
+            e.F ??= new Fantome();
+            e.F.Preparer(img, b, e.Rayon, b.Size);
+            e.Bornes = b; e.Glisse = 0; e.Dy = 0; e.S = 1; e.O = PointF.Empty;
+        }
+        e.Tw?.Cancel();
+        e.Ouvre = false;
+        e.A = a0;
+        if (!e.F.Montrer(proprio, e.Bornes)) return;
+        Peindre(e);
+        int d = Math.Max(1, (int)Math.Round(ms * a0));
+        e.Tw = Anim.Run(d, k => { e.A = a0 * (1 - k); Peindre(e); }, () => { e.A = 0; e.F?.Hide(); }, Anim.OutCubic, key: (c, "apparition"), fade: true);
+    }
+
+    /// Tests : opacité et décalage vertical montrés par le fantôme d'une carte posée sur la page.
+    public static (float A, float Dy, bool Visible) MontreEnfant(Control c) => etats.TryGetValue(c, out var e) ? (e.A, e.Dy, e.F is { Visible: true }) : (0, 0, false);
 
     /// Tests : l'image que montre le fantôme (copie), ou null.
     public static Bitmap Image(Control cible) => etats.TryGetValue(cible, out var e) && e.F is { Visible: true } ? e.F.Copie() : null;
@@ -232,7 +304,7 @@ static class Apparition
         protected override void OnPaintBackground(PaintEventArgs e) { }
         protected override void OnPaint(PaintEventArgs e) { }
 
-        public void Preparer(Bitmap img, Rectangle b, int rayon)
+        public void Preparer(Bitmap img, Rectangle b, int rayon, Size? formeTaille = null)
         {
             if (taille != b.Size)
             {
@@ -252,7 +324,8 @@ static class Apparition
             image?.Dispose(); pinceau?.Dispose(); forme?.Dispose();
             image = img;
             pinceau = new TextureBrush(image, WrapMode.Clamp);
-            forme = rayon > 0 ? G.Round(new RectangleF(0, 0, b.Width, b.Height), rayon) : Rect(b.Size);
+            var fs = formeTaille ?? b.Size;
+            forme = rayon > 0 ? G.Round(new RectangleF(0, 0, fs.Width, fs.Height), rayon) : Rect(fs);
             pos = b.Location;
         }
         static GraphicsPath Rect(Size s) { var p = new GraphicsPath(); p.AddRectangle(new Rectangle(Point.Empty, s)); return p; }
@@ -269,7 +342,7 @@ static class Apparition
             return true;
         }
 
-        public void Peindre(float s, float a, PointF o)
+        public void Peindre(float s, float a, PointF o, float dy = 0)
         {
             if (g == null || !IsHandleCreated) return;
             g.ResetTransform();
@@ -277,7 +350,7 @@ static class Apparition
             if (a > 0)
             {
                 g.CompositingMode = CompositingMode.SourceOver;
-                g.TranslateTransform(o.X * (1 - s), o.Y * (1 - s));
+                g.TranslateTransform(o.X * (1 - s), o.Y * (1 - s) + dy);
                 g.ScaleTransform(s, s);
                 g.FillPath(pinceau, forme);
                 g.CompositingMode = CompositingMode.SourceCopy;

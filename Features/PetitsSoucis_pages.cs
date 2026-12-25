@@ -103,6 +103,10 @@ partial class BrowserForm
             try { if (e.WebMessageAsJson.StartsWith("{\"lbBackgroundLink\"")) lastBgClick = (t, DateTime.Now); } catch { }
         };
         try { await core.AddScriptToExecuteOnDocumentCreatedAsync(BackgroundLinkJs); } catch { }
+        // 5.4.0 : page d'erreur masquée dès sa création (plus d'éclair de la page d'Edge), rechargement au retour du réseau (Features/Finition.Erreurs.cs)
+        await PoserMasque(core);
+        await SuivreCapture(t, core); // 5.4.0 : une page qui capture n'est jamais gardée pour Ctrl+Maj+T (Features/Finition.Reouvrir.cs)
+        BrancherReseau();
     }
 
     // ================== Barre d'adresse ==================
@@ -120,7 +124,7 @@ partial class BrowserForm
             tip.SetToolTip(addr, trouble == "cert" ? "Certificat du site invalide : connexion non sécurisée" : "Page inaccessible : rien n’a été chargé depuis ce site");
         }
         bool fav = !home && favorites.Exists(f => f.Url == src);
-        tip.SetToolTip(addr.Star, fav ? "Retirer des favoris (Ctrl+D)" : "Ajouter aux favoris (Ctrl+D)");
+        tip.SetToolTip(addr.Star, fav ? "Modifier ce favori (Ctrl+D)" : "Ajouter aux favoris (Ctrl+D)");
     }
 
     // ================== Pages d'erreur ==================
@@ -144,7 +148,10 @@ partial class BrowserForm
             _ => ("Impossible d’ouvrir cette page", "« " + host + " » a refusé ou coupé la connexion. Vérifie ta connexion, puis réessaie."),
         };
         static string Hex(Color c) => $"#{c.R:X2}{c.G:X2}{c.B:X2}";
-        var data = JsonSerializer.Serialize(new { title, text, cert, bg = Hex(theme.Strip), card = Hex(theme.Bar), fg = Hex(theme.Text), sub = Hex(theme.Sub), accent = Hex(theme.Accent), line = Hex(theme.FieldBorder) });
+        bool auto = !cert && ErreurReseau(status); // 5.4.0 : rechargement seul au retour du réseau (Features/Finition.Erreurs.cs)
+        // adresse peut-être mal tapée : on ne promet pas un rechargement « dès que la connexion revient » sous « vérifie qu'elle est bien écrite »
+        string autoTexte = status == CoreWebView2WebErrorStatus.HostNameNotResolved ? "Si c’est ta connexion, la page se rechargera seule." : "La page se recharge seule dès que la connexion revient.";
+        var data = JsonSerializer.Serialize(new { title, text, cert, auto, autoTexte, scheme = ThemeClair ? "light" : "dark", bg = Hex(theme.Strip), card = Hex(theme.Bar), fg = Hex(theme.Text), sub = Hex(theme.Sub), accent = Hex(theme.Accent), line = Hex(theme.FieldBorder) });
         try { await core.ExecuteScriptAsync("(" + BrandErrorJs + ")(" + data + ")"); } catch { }
     }
 
@@ -176,10 +183,11 @@ if(d.cert){
  if(!re){re=document.createElement('button');re.onclick=()=>location.reload();}
  btn(re,true);re.textContent='Réessayer';actions.append(re);
 }
+if(d.auto)card.append(E('p','margin:16px 0 0;font:400 13px/1.5 '+font+';color:'+d.sub+';',d.autoTexte));
 if(code)card.append(E('div','margin-top:22px;font:12px Consolas,monospace;color:'+d.sub+';opacity:.75;',code));
 const keep=[...document.body.children].filter(n=>n.tagName==='SCRIPT'||n.tagName==='TEMPLATE');
 document.body.replaceChildren(root,...keep);root.append(card);
-S(document.body,'margin:0;background:'+d.bg+';');S(document.documentElement,'background:'+d.bg+';color-scheme:dark;');
+const fixe='transition:none!important;animation:none!important;opacity:1!important;';S(document.body,'margin:0;background:'+d.bg+';'+fixe);S(document.documentElement,'background:'+d.bg+';color-scheme:'+d.scheme+';visibility:visible;'+fixe);
 return 'ok';}catch(e){return 'erreur '+e.message;}}";
 
     static string HostOf(string url) => Uri.TryCreate(url ?? "", UriKind.Absolute, out var u) ? u.Host : "";
@@ -387,7 +395,8 @@ return 'ok';}catch(e){return 'erreur '+e.message;}}";
 
     void FullscreenTo(bool on)
     {
-        if (fullscreenTest != null) { fullscreen = on; fullscreenTest(on); return; }
+        // test sans toucher à la fenêtre : la bulle F11 vient quand même (même chemin que SetFullscreen)
+        if (fullscreenTest != null) { fullscreen = on; fullscreenTest(on); if (on) FullscreenHint(); else if (!pageFullscreen) fsHint?.Hide(); return; }
         SetFullscreen(on);
     }
 
@@ -437,7 +446,8 @@ return 'ok';}catch(e){return 'erreur '+e.message;}}";
 
     /// « Demander où enregistrer » : la boîte de Windows, puis le panneau des téléchargements (progression, Ouvrir, Dossier)
     /// s'affiche comme pour les autres fichiers (avant, il était masqué : aucun retour pendant le téléchargement).
-    void AskDownloadPath(CoreWebView2DownloadStartingEventArgs e)
+    /// Rend le chemin choisi, ou null si la boîte est annulée (le téléchargement est alors annulé).
+    string AskDownloadPath(CoreWebView2DownloadStartingEventArgs e)
     {
         string chosen;
         if (askSavePathTest != null) chosen = askSavePathTest(e.ResultFilePath);
@@ -457,8 +467,11 @@ return 'ok';}catch(e){return 'erreur '+e.message;}}";
             };
             chosen = dlg.ShowDialog(this) == DialogResult.OK ? dlg.FileName : null;
         }
-        if (chosen == null) { e.Cancel = true; return; }
+        if (chosen == null) { e.Cancel = true; return null; }
+        // 5.4.0 : chemin Windows complet, par prudence (un chemin qui mêle « / » et « \ » peut être refusé par le moteur)
+        try { chosen = Path.GetFullPath(chosen); } catch { }
         e.ResultFilePath = chosen;
+        return chosen;
     }
 
     /// Notifications pendant le test : notées, jamais affichées sur l'écran.
@@ -490,7 +503,9 @@ return 'ok';}catch(e){return 'erreur '+e.message;}}";
         async Task Nav(string url) { Core.Navigate(url); await Task.Delay(300); await Until(() => Cur?.Loading == false, 15000); await Task.Delay(400); }
         notifyTest = new List<string>();
         fullscreenTest = _ => { };
-        var dl = Path.Combine(ShotsDir, "telechargements");
+        // 5.4.0 : chemin Windows complet. LITEBROWSER_SHOTS arrive souvent en « C:/… » : le dossier par défaut du profil devenait
+        // « C:/…\telechargements », que le moteur refuse (« impossible d'écrire le fichier ») ; c'était le test, pas LiteBrowser.
+        var dl = Path.GetFullPath(Path.Combine(ShotsDir, "telechargements"));
         Directory.CreateDirectory(dl);
 
         // Touche envoyée au vrai champ (message Windows), Ctrl tenu dans l'état clavier de ce fil seulement : sans focus, sans fenêtre
@@ -680,13 +695,16 @@ return 'ok';}catch(e){return 'erreur '+e.message;}}";
             await Nav("https://example.com/");
             UpdateUi();
             var tipAdd = tip.GetToolTip(addr.Star);
-            ToggleFavorite();
+            FavoriGeste();
             var tipDel = tip.GetToolTip(addr.Star);
-            ToggleFavorite();
-            C("la bulle de l'étoile dit ce que fera le clic", tipAdd == "Ajouter aux favoris (Ctrl+D)" && tipDel == "Retirer des favoris (Ctrl+D)", $"« {tipAdd} » puis « {tipDel} »");
+            int nAvant = favorites.Count;
+            FavoriGeste(); FavoriGeste(); // 5.4.0 : referme puis rouvre la carte, sans rien effacer
+            C("la bulle de l'étoile dit ce que fera le clic", tipAdd == "Ajouter aux favoris (Ctrl+D)" && tipDel == "Modifier ce favori (Ctrl+D)", $"« {tipAdd} » puis « {tipDel} »");
+            C("Ctrl+D sur un favori ne l'efface pas : la carte se rouvre", favorites.Count == nAvant && CarteFavori is { Visible: true } && CarteFavori.Titre == "Dans tes favoris", $"{favorites.Count}/{nAvant} · « {CarteFavori?.Titre} »");
+            RetirerFavori(Core.Source); FermerCarteFavori();
             await Nav(SettingsUrl);
             int nf = favorites.Count;
-            ToggleFavorite();
+            FavoriGeste();
             C("Ctrl+D sur une page de LiteBrowser (Réglages) ne crée plus de favori invisible", favorites.Count == nf && !addr.Star.Visible, favorites.Count + " favoris");
 
             // 10. Plein écran
@@ -739,10 +757,11 @@ return 'ok';}catch(e){return 'erreur '+e.message;}}";
             Core.DownloadStarting -= Got;
             bool panel = false; try { panel = Core.IsDefaultDownloadDialogOpen; } catch { }
             C("« Demander où enregistrer » : le fichier va où tu l'as choisi", op?.State == CoreWebView2DownloadState.Completed && File.Exists(Path.Combine(dl, "choisi-lb-test.txt")), op?.ResultFilePath ?? "rien");
-            C("… et le panneau des téléchargements s'affiche (avant : masqué, aucun retour)", panel);
-            await Until(() => notifyTest.Any(n => n.StartsWith("Téléchargement terminé")), 3000);
-            C("fin du téléchargement signalée", notifyTest.Any(n => n.StartsWith("Téléchargement terminé · choisi-lb-test.txt")), string.Join(" | ", notifyTest));
-            try { Core.CloseDefaultDownloadDialog(); } catch { }
+            // 5.4.0 : le retour visible est le bouton des téléchargements et sa carte (le panneau d'Edge reste masqué)
+            C("… et la carte des téléchargements s'affiche (avant : masqué, aucun retour)", !panel && CarteTelechargements is { Visible: true } && DlBouton is { Visible: true }, $"panneau d'Edge {panel}");
+            await Until(() => DernierTelechargementEtat.StartsWith("Terminé"), 3000);
+            C("fin du téléchargement signalée", DernierTelechargementEtat.StartsWith("Terminé") && CarteTelechargements is { Visible: true }, DernierTelechargementEtat + " | " + string.Join(" | ", notifyTest));
+            DlFermerCarte();
             downloadAsk = false; askSavePathTest = null;
             var english = Enum.GetValues<CoreWebView2DownloadInterruptReason>().Where(v => v != CoreWebView2DownloadInterruptReason.None)
                 .Select(v => (v, DownloadReason(v))).Where(x => x.Item2.Contains(x.v.ToString()) || x.Item2.StartsWith("raison")).Select(x => x.v.ToString()).ToList();
@@ -768,8 +787,7 @@ return 'ok';}catch(e){return 'erreur '+e.message;}}";
 /// Bulle « Appuie sur F11 / Échap pour quitter le plein écran » : ne prend jamais le focus, laisse passer les clics, s'efface seule.
 sealed class FullscreenHint : Form
 {
-    readonly System.Windows.Forms.Timer life = new() { Interval = 2600 };
-    System.Windows.Forms.Timer fadeOut;
+    readonly System.Windows.Forms.Timer life = new() { Interval = 3000 };
     readonly Font font = Polices.Ui(10.5f);
     Theme theme = Theme.M8;
     public string Message { get; private set; } = "";
@@ -781,7 +799,7 @@ sealed class FullscreenHint : Form
         StartPosition = FormStartPosition.Manual;
         SetStyle(ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer | ControlStyles.UserPaint | ControlStyles.ResizeRedraw, true);
         life.Tick += (_, _) => { life.Stop(); FadeAway(); };
-        VisibleChanged += (_, _) => { if (!Visible) { life.Stop(); StopFade(); } };
+        VisibleChanged += (_, _) => { if (!Visible) { life.Stop(); Anim.Run(0, null, key: (this, "pilule")); } };
     }
 
     protected override bool ShowWithoutActivation => true;
@@ -807,32 +825,39 @@ sealed class FullscreenHint : Form
     {
         theme = t;
         Message = text;
-        StopFade();
         var sz = TextRenderer.MeasureText(text, font, Size.Empty, TextFormatFlags.NoPrefix);
         int w = sz.Width + Sc(44), h = sz.Height + Sc(22);
-        Bounds = new Rectangle(area.Left + (area.Width - w) / 2, area.Top + Sc(28), w, h);
-        using (var p = G.Round(new RectangleF(0, 0, w, h), h / 2f)) Region = new Region(p);
+        var fin = new Rectangle(area.Left + (area.Width - w) / 2, area.Top + Sc(28), w, h);
+        if (Size != fin.Size) using (var p = G.Round(new RectangleF(0, 0, w, h), h / 2f)) Region = new Region(p);
         BackColor = t.Bar;
         Invalidate();
-        if (!Visible) { Opacity = 0; Show(owner); }
-        Fade.Start(this, 140);
+        // 5.4.0 : descend de 12 px en apparaissant (200 ms, OutCubic), reste 3 s, sort en 160 ms ; reprise depuis l'état courant.
+        // Moins d'animations : fondu de 120 ms, sans glisser.
+        bool neuf = !Visible;
+        if (neuf) { Opacity = 0; Bounds = new Rectangle(fin.X, fin.Y - (Anim.On ? Sc(12) : 0), w, h); Show(owner); }
+        double a0 = Opacity; int y0 = neuf ? Top : fin.Y - (int)Math.Round((1 - a0) * (Anim.On ? Sc(12) : 0));
+        if (!neuf) Bounds = new Rectangle(fin.X, y0, w, h);
+        Final = fin;
+        Anim.Run(Anim.On ? 200 : 120, k =>
+        {
+            if (IsDisposed) return;
+            Opacity = a0 + (1 - a0) * k;
+            int y = (int)Math.Round(y0 + (fin.Y - y0) * k);
+            if (Top != y) Top = y;
+        }, () => { if (!IsDisposed) { Opacity = 1; Bounds = fin; } }, Anim.OutCubic, key: (this, "pilule"), fade: true);
         life.Stop(); life.Start();
     }
 
-    void StopFade() { if (fadeOut == null) return; fadeOut.Stop(); fadeOut.Dispose(); fadeOut = null; }
+    /// Place finale de la bulle (tests).
+    public Rectangle Final { get; private set; }
 
     void FadeAway()
     {
-        StopFade();
-        fadeOut = new System.Windows.Forms.Timer { Interval = 15 };
-        fadeOut.Tick += (_, _) =>
-        {
-            if (IsDisposed) { StopFade(); return; }
-            Opacity = Math.Max(0, Opacity - 0.08);
-            if (Opacity <= 0) Hide();
-        };
-        fadeOut.Start();
+        double a0 = Opacity;
+        Anim.Run(Math.Max(1, (int)(160 * a0)), k => { if (!IsDisposed) Opacity = a0 * (1 - k); }, () => { if (!IsDisposed) { Opacity = 0; Hide(); } }, Anim.OutCubic, key: (this, "pilule"), fade: true);
     }
+    /// Tests : la fin de vie est arrivée (comme 3 s plus tard).
+    public void FinDeVie() { if (life.Enabled) { life.Stop(); FadeAway(); } }
 
     protected override void OnPaint(PaintEventArgs e)
     {

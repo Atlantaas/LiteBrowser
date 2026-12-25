@@ -133,6 +133,7 @@ partial class BrowserForm
         int back = 0;
         foreach (var t in list)
         {
+            if (GardeRemetSon(t)) { back++; continue; } // 5.4.0 : onglet fermé mais gardé pour Ctrl+Maj+T (Features/Finition.Reouvrir.cs)
             var c = t.View?.CoreWebView2;
             if (c == null || !c.IsMuted) continue; // fermé, libéré, ou son déjà remis à la main
             try { c.IsMuted = false; t.Muted = false; back++; } catch { }
@@ -311,10 +312,10 @@ partial class BrowserForm
             case "zoomIn": ZoomStep(t, 1); break;
             case "zoomOut": ZoomStep(t, -1); break;
             case "zoomReset": ZoomStep(t, 0); break;
-            case "favorite": ToggleFavorite(); break;
+            case "favorite": FavoriGeste(); break;
             case "favBar": ToggleFavBar(); break;
             case "history": OpenSettings("historique"); break;
-            case "downloads": t?.View.CoreWebView2?.OpenDefaultDownloadDialog(); break;
+            case "downloads": MontrerTelechargements(); break;
             case "settings": OpenSettings(); break;
             case "clearData": ClearData(); break;
             case "adblock": SetAdblock(!adblock); break;

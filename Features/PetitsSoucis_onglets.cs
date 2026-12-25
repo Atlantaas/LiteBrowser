@@ -239,6 +239,21 @@ partial class BrowserForm
         int k = closedPlaces.FindLastIndex(p => p.Url == url);
         var place = k >= 0 ? closedPlaces[k] : default;
         if (k >= 0) closedPlaces.RemoveAt(k);
+        // 5.4.0 : page gardée (fermée il y a moins de 60 s) : elle revient telle quelle, historique compris (Features/Finition.Reouvrir.cs)
+        if (Reprendre(url) is BrowserTab garde)
+        {
+            int pcG = tabs.TakeWhile(x => x.Pinned).Count();
+            garde.Pinned = k >= 0 && place.Pinned;
+            int toG = k >= 0 ? TabPlace.InGroup(place.Index, place.Pinned, pcG, tabs.Count) : Math.Min(tabs.Count, sel + 1);
+            garde.Grow = 1;
+            tabs.Insert(toG, garde);
+            strip.AnimateOpen(garde);
+            SelectTab(toG);
+            strip.Retrouve(garde);
+            strip.Invalidate();
+            SaveSessionSoon();
+            return;
+        }
         int before = tabs.Count;
         _ = NewTab(url);
         if (tabs.Count != before + 1 || sel < 0 || sel >= tabs.Count) return;
@@ -365,13 +380,13 @@ partial class BrowserForm
 
     // ---------- 12. F11 ----------
 
-    /// Un peu après le passage en plein écran : la fenêtre a fini de changer de taille (sinon la notification repartirait aussitôt).
-    async void FullscreenHint()
+    /// 5.4.0 : une seule bulle pour F11 et pour la vidéo en plein écran (la pilule FullscreenHint, en haut au centre). La fenêtre
+    /// a déjà sa taille finale (un seul changement, Features/Finition.PleinEcran.cs) : la bulle vient tout de suite.
+    void FullscreenHint()
     {
-        await Task.Delay(300);
         if (!IsDisposed && fullscreen && !pageFullscreen) ShowFullscreenHint();
     }
-    void ShowFullscreenHint() => ToolMessage("Plein écran", "Appuie sur F11 pour en sortir.");
+    void ShowFullscreenHint() => ShowFsHint("Appuie sur F11 pour quitter le plein écran");
 
     /// Test hors écran : le plein écran ne doit jamais agrandir la fenêtre sur ton écran. Elle prend la taille d'un écran
     /// en restant hors de vue : mêmes changements de taille et de place qu'un vrai plein écran (ceux qui ferment la notification).
@@ -738,8 +753,10 @@ partial class BrowserForm
             var area = content.RectangleToScreen(content.ClientRectangle);
             C("F11 tapé dans la page : plein écran (barres cachées, taille de l'écran, hors de ton écran)", fullscreen && !toolbar.Visible && !strip.Visible && FormBorderStyle == FormBorderStyle.None && Size == Screen.PrimaryScreen.Bounds.Size && Right < 0,
                 $"plein écran {fullscreen}, {Bounds}");
-            C("plein écran F11 : « Appuie sur F11 pour en sortir » s'affiche après le changement de taille, dans la fenêtre", lastToolMessage == "Plein écran" && toolToast is { Visible: true } && area.Contains(toolToast.Bounds),
-                toolToast == null ? "pas de notification" : $"{toolToast.Visible} {toolToast.Bounds} dans {area}");
+            // 5.4.0 : une seule bulle pour F11 et la vidéo (la pilule en haut au centre), plus le message de la barre d'outils
+            C("plein écran F11 : « Appuie sur F11 pour quitter » s'affiche, centrée en haut, dans la fenêtre", fsHint is { Visible: true } && fsHint.Message.Contains("F11") && area.Contains(fsHint.Bounds)
+                && Math.Abs(fsHint.Left + fsHint.Width / 2 - (Left + Width / 2)) <= 2 && toolToast is not { Visible: true },
+                fsHint == null ? "pas de bulle" : $"« {fsHint.Message} » {fsHint.Visible} {fsHint.Bounds} dans {area}");
             await Shot("5_f11");
             try
             {
@@ -748,15 +765,15 @@ partial class BrowserForm
                 Bitmap shot; using (var img = Image.FromFile(file)) shot = new Bitmap(img);
                 using (shot)
                 {
-                    using var tb = new Bitmap(toolToast.Width, toolToast.Height);
-                    toolToast.DrawToBitmap(tb, new Rectangle(Point.Empty, toolToast.Size));
-                    using (var g = Graphics.FromImage(shot)) g.DrawImage(tb, new Point(toolToast.Left - Left, toolToast.Top - Top));
+                    using var tb = new Bitmap(fsHint.Width, fsHint.Height);
+                    fsHint.DrawToBitmap(tb, new Rectangle(Point.Empty, fsHint.Size));
+                    using (var g = Graphics.FromImage(shot)) g.DrawImage(tb, new Point(fsHint.Left - Left, fsHint.Top - Top));
                     shot.Save(file, System.Drawing.Imaging.ImageFormat.Png);
                 }
             }
             catch { }
             await PcPageKey(f11.View, Keys.F11); await Task.Delay(600);
-            C("F11 à nouveau : plein écran quitté, fenêtre remise comme avant, notification partie", !fullscreen && toolbar.Visible && strip.Visible && FormBorderStyle == FormBorderStyle.Sizable && Bounds == beforeFull && toolToast is not { Visible: true },
+            C("F11 à nouveau : plein écran quitté, fenêtre remise comme avant, notification partie", !fullscreen && toolbar.Visible && strip.Visible && FormBorderStyle == FormBorderStyle.Sizable && Bounds == beforeFull && fsHint is not { Visible: true },
                 $"plein écran {fullscreen}, {Bounds} (avant {beforeFull})");
             // jamais sur Nur Live / le multistream : toute la fenêtre est aux lecteurs Twitch
             await NewTab(MultiUrl); await Task.Delay(2500);
@@ -764,7 +781,7 @@ partial class BrowserForm
             C("onglet multistream ouvert (lecteurs Twitch)", KeepsPlaying(multi.View.CoreWebView2), Url(multi));
             toolToast?.Hide();
             SetFullscreen(true); await Task.Delay(900);
-            C("F11 sur le multistream : aucune notification par-dessus les lecteurs", fullscreen && toolToast is not { Visible: true }, toolToast == null ? "pas de notification" : $"visible {toolToast.Visible}");
+            C("F11 sur le multistream : aucune notification par-dessus les lecteurs", fullscreen && toolToast is not { Visible: true } && fsHint is not { Visible: true }, fsHint == null ? "pas de bulle" : $"visible {fsHint.Visible}");
             SetFullscreen(false); await Task.Delay(400);
             CloseTab(tabs.IndexOf(multi)); CloseTab(tabs.IndexOf(f11)); await Settle();
             C("la fenêtre de test n'a jamais été agrandie ni mise en plein écran sur ton écran", WindowState == FormWindowState.Normal && !fullscreen && Location.X < -3000);

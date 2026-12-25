@@ -52,28 +52,7 @@ partial class BrowserForm
         if (host != HeadBottom) return;
         int W = host.Width, H = host.Height;
         using (var p = new Pen(theme.Hairline)) g.DrawLine(p, 0, H - 1, W, H - 1);
-        var t = Cur;
-        if (t == null || t.ProgressAlpha <= 0 || t.Progress <= 0) return;
-        int a = (int)(255 * Math.Clamp(t.ProgressAlpha, 0, 1));
-        // graduations du cadran : un trait tous les 24 px, le long du rail
-        {
-            int step = S(24), th = S(3);
-            using var tp = new Pen(Color.FromArgb(a, G.Mix(theme.Strip, theme.Sub, .45f)));
-            for (int x = step; x < W; x += step) g.DrawLine(tp, x, H - 1 - th, x, H - 1);
-        }
-        int w = (int)(W * Math.Min(1, t.Progress)), h = Math.Max(2, S(2));
-        // trait à 55 % : le rose plein reste à l'aiguille de l'onglet et au focus du champ ; seule la tête est pleine
-        using (var b = new SolidBrush(Color.FromArgb(a * 55 / 100, theme.Accent))) g.FillRectangle(b, 0, H - h, w, h);
-        // tête de l'aiguille : un trait vertical de 2 × 6 px au bout du remplissage
-        if (w > S(4) && t.Progress < 0.999f)
-            using (var b = new SolidBrush(Color.FromArgb(a, theme.Accent))) g.FillRectangle(b, w - h, H - S(7), h, S(7));
-    }
-
-    void InvalidateTrotteuse()
-    {
-        strip.InvalidateNeedle(); // l'aiguille de l'onglet actif se remplit avec le chargement
-        var host = HeadBottom;
-        host.Invalidate(new Rectangle(0, host.Height - S(9), host.Width, S(9)));
+        // 5.4.0 : plus de trotteuse de chargement ici : un seul signe, le cadran de l'onglet (BrowserForm.Tourner)
     }
     // (Zaki L3 · C7 : le glissement des menus est remplacé par l'apparition depuis le bouton, Features/Apparition.cs)
 

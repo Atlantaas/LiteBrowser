@@ -241,6 +241,7 @@ partial class TabStrip
     /// Onglet dessiné devant les autres : celui qu'on tient, puis celui qu'on vient de lâcher, jusqu'à ce qu'il soit posé.
     int IndexDessus()
     {
+        if (EpingleDessus() is int ep and >= 0) return ep; // 5.4.0 : l'onglet qui s'épingle passe devant (Features/Finition.Epingle.cs)
         if (dessus != null && dessus != tenuTab && (!matieres.TryGetValue(dessus, out var m) || m.Decal == null)) dessus = null;
         return dessus == null ? -1 : Tabs.IndexOf(dessus);
     }
