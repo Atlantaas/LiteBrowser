@@ -326,27 +326,74 @@ static class Program
         var c = M8.ReadNurLiveCache(cache);
         Check("cache Nur Live relu", c != null && c.Value.Matches.Count == 1 && c.Value.Matches[0].Streams[0].Key == "valorant_emea" && c.Value.FetchedAt == 1999999000000);
 
-        var svcCache = Path.Combine(Path.GetTempPath(), "lb-m8-own.json");
-        File.Delete(svcCache);
-        int calls = 0;
-        var svc = new M8Service(svcCache) { GapMs = 0 };
-        svc.Fetch = _ => { calls++; return Task.FromResult(new System.Net.Http.HttpResponseMessage((System.Net.HttpStatusCode)429)); };
-        svc.RefreshAsync().Wait();
-        Check("429 de Liquipedia : arrêt au 1er appel, rien de cassé", calls == 1 && svc.Matches.Count == 0 && !svc.Loading, "appels : " + calls);
-
-        int pageIdx = 0;
-        svc.Fetch = u =>
+        // ---------- Matchs : seulement les fichiers de Nur Live, aucune demande à Liquipedia ----------
+        Section("M8 : lecture des fichiers de Nur Live (aucune demande réseau)");
         {
-            if (!u.Contains("action=parse")) return Task.FromResult(new System.Net.Http.HttpResponseMessage(System.Net.HttpStatusCode.NotFound));
-            var p = M8.Pages[pageIdx++];
-            var html = File.ReadAllText(Path.Combine(Fixtures, "m8", p.Game + ".html"));
-            var json = System.Text.Json.JsonSerializer.Serialize(new { parse = new Dictionary<string, object> { ["text"] = new Dictionary<string, string> { ["*"] = html } } });
-            return Task.FromResult(new System.Net.Http.HttpResponseMessage(System.Net.HttpStatusCode.OK) { Content = new System.Net.Http.StringContent(json) });
-        };
-        svc.RefreshAsync().Wait();
-        Check("7 pages lues et cache enregistré", pageIdx == 7 && File.Exists(svcCache) && svc.Tournaments.Count == 2, $"pages {pageIdx}, tournois {svc.Tournaments.Count}");
-        var again = new M8Service(svcCache);
-        Check("cache relu au démarrage suivant", again.Tournaments.Count == 2 && again.FetchedAtMs > 0);
+            string Tmp() { var d = Path.Combine(Path.GetTempPath(), "lb-m8-" + Guid.NewGuid().ToString("N")); Directory.CreateDirectory(d); return d; }
+            long t0 = 1_800_000_000_000;
+            string Cache(long at, string errors = "[]", int n = 1) =>
+                "{\"matches\":[" + string.Join(",", Enumerable.Range(0, n).Select(i => "{\"id\":\"valorant:" + i + "\",\"game\":\"valorant\",\"ts\":" + (t0 / 1000 + 86400 + i * 3600) + ",\"opponent\":\"Fnatic\",\"opponentShort\":\"FNC\",\"status\":\"upcoming\",\"url\":\"u\",\"streams\":[]}")) +
+                "],\"tournaments\":[],\"errors\":" + errors + ",\"fetchedAt\":" + at + "}";
+            var own = Path.Combine(Tmp(), "matches-cache.json");
+
+            // Nur Live absent
+            var absent = new M8Service(own, Path.Combine(Path.GetTempPath(), "lb-pas-de-nurlive-" + Guid.NewGuid().ToString("N"), "matches-cache.json"));
+            absent.Relire(t0);
+            var ea = absent.Etat(t0);
+            Check("sans Nur Live : raison dite, jamais « Vérifie ta connexion »", !absent.NurLiveTrouve && ea.Grave && ea.Titre.Contains("Nur Live n’est pas sur ce PC") && !ea.Detail.Contains("connexion"), ea.Titre);
+
+            // Nur Live récent, nouvelle garde sans erreur, avec clé
+            var nl = Tmp(); var nlc = Path.Combine(nl, "matches-cache.json");
+            File.WriteAllText(nlc, Cache(t0 - 40 * 60_000));
+            File.WriteAllText(Path.Combine(nl, "liquipedia-cle.txt"), "x");
+            File.WriteAllText(Path.Combine(nl, "liquipedia-garde.json"), "{\"derniereDemande\":" + (t0 - 40 * 60_000) + ",\"derniereReussite\":" + (t0 - 40 * 60_000) + ",\"refus\":0,\"pauseJusqua\":0,\"raison\":\"\"}");
+            var s1 = new M8Service(own, nlc); s1.Relire(t0);
+            var e1 = s1.Etat(t0);
+            Check("Nur Live récent : matchs repris, source Nur Live", s1.Matches.Count == 1 && s1.Source == "Nur Live" && s1.FetchedAtMs == t0 - 40 * 60_000);
+            Check("récent : pas d’alerte, âge dit (40 min)", !e1.Grave && e1.Detail.Contains("il y a 40 min"), e1.Detail);
+            Check("copie gardée par LiteBrowser", File.Exists(own) && new M8Service(own).Matches.Count == 1);
+
+            // Vieux de 6 jours : âge réel, jamais « à jour »
+            File.WriteAllText(nlc, Cache(t0 - 6 * 86400_000L));
+            var s2 = new M8Service(own, nlc); s2.Relire(t0);
+            var e2 = s2.Etat(t0);
+            Check("6 jours : âge réel affiché, signalé comme ancien", e2.Vieux && e2.Grave && e2.Detail.Contains("il y a 6 jours"), e2.Titre + " / " + e2.Detail);
+
+            // Garde : limite, pause de 3 h
+            File.WriteAllText(Path.Combine(nl, "liquipedia-garde.json"), "{\"derniereDemande\":" + t0 + ",\"derniereReussite\":0,\"refus\":2,\"pauseJusqua\":" + (t0 + 3 * 3600_000L) + ",\"raison\":\"limite\"}");
+            var s3 = new M8Service(own, nlc); s3.Relire(t0);
+            var e3 = s3.Etat(t0);
+            Check("limite : « Liquipedia demande de patienter », nouvel essai dans 3 h", e3.Grave && e3.Titre == "Liquipedia demande de patienter" && e3.Detail.Contains("dans 3 h"), e3.Detail);
+
+            // Garde sans clé
+            File.Delete(Path.Combine(nl, "liquipedia-cle.txt"));
+            File.WriteAllText(Path.Combine(nl, "liquipedia-garde.json"), "{\"derniereDemande\":0,\"derniereReussite\":0,\"refus\":0,\"pauseJusqua\":0,\"raison\":\"\"}");
+            var s4 = new M8Service(own, nlc); s4.Relire(t0);
+            Check("sans clé : « Planning en pause : Nur Live a besoin d’une clé »", s4.Etat(t0).Titre.Contains("clé") && !s4.NurLiveACle, s4.Etat(t0).Titre);
+            File.WriteAllText(Path.Combine(nl, "liquipedia-garde.json"), "{\"raison\":\"cle-refusee\",\"pauseJusqua\":" + (t0 + 86400_000L) + "}");
+            File.WriteAllText(Path.Combine(nl, "liquipedia-cle.txt"), "x");
+            var s4b = new M8Service(own, nlc); s4b.Relire(t0);
+            Check("clé refusée : dit", s4b.Etat(t0).Titre == "Liquipedia refuse la clé de Nur Live");
+
+            // Ancien Nur Live : fetchedAt remis à l'heure alors que tout a échoué (429 partout)
+            var old = Tmp(); var oldc = Path.Combine(old, "matches-cache.json");
+            var errs = "[" + string.Join(",", M8.Pages.Select(p => "{\"game\":\"" + p.Game + "\",\"error\":\"limite Liquipedia (429)\"}")) + "]";
+            File.WriteAllText(oldc, Cache(t0 - 60_000, errs));
+            var s5 = new M8Service(Path.Combine(Tmp(), "m.json"), oldc); s5.Relire(t0);
+            var e5 = s5.Etat(t0);
+            Check("ancien Nur Live tout en 429 : pas pris pour frais", s5.FetchedAtMs == 0 && e5.Grave && e5.Titre.Contains("limite") && e5.Detail.Contains("inconnue"), e5.Titre + " / " + e5.Detail);
+
+            // Le dossier « NurLive » est le premier cherché par l'appli
+            var rootDir = new DirectoryInfo(AppContext.BaseDirectory);
+            while (rootDir != null && !File.Exists(Path.Combine(rootDir.FullName, "LiteBrowser.csproj"))) rootDir = rootDir.Parent;
+            string Root = rootDir?.FullName ?? ".";
+            Check("Program : dossier NurLive lu en premier", File.ReadAllText(Path.Combine(Root, "Program.cs")).Contains("Path.Combine(appData, \"NurLive\", \"matches-cache.json\")"));
+            // Aucune demande à Liquipedia dans le code de l'appli
+            var srcs = Directory.GetFiles(Root, "*.cs").Concat(Directory.GetFiles(Path.Combine(Root, "Features"), "*.cs")).Where(f => !f.EndsWith(".Test.cs"))
+                .Select(File.ReadAllText).Concat(new[] { File.ReadAllText(Path.Combine(Root, "home.html")), File.ReadAllText(Path.Combine(Root, "baie.html")) });
+            Check("aucun appel à api.php ni à l’API Liquipedia dans l’appli", !srcs.Any(t => t.Contains("api.php") || t.Contains("api.liquipedia.net")));
+            Check("le fichier de clé de Nur Live n’est jamais lu", !File.ReadAllText(Path.Combine(Root, "M8.cs")).Contains("ReadAllText(Path.Combine(dir, \"liquipedia-cle"));
+        }
 
         // ---------- Tournois hors page d'équipe (Coupe de France Slash 2026, page réelle) ----------
         Section("M8 : tournois hors page d'équipe");
@@ -367,15 +414,6 @@ static class Program
         var nlTours = M8.UndatedAsTournaments(mliDuring);
         Check("Nur Live : sans heure, présenté comme tournoi à venir", nlTours.Count == 1 && nlTours[0].Name.Contains("M8 vs " + mliDuring[0].OpponentShort) && nlTours[0].When.Contains("horaire à venir"), nlTours.Count == 1 ? nlTours[0].Name : "");
         Check("Nur Live : avec heure, match normal", M8.UndatedAsTournaments(mli).Count == 0);
-        M8Page PgOf(string g) => M8.Pages.First(p => p.Game == g);
-        var fair = M8.FairOrder(new[] {
-            (PgOf("rocketleague"), "RL1", false), (PgOf("rocketleague"), "RL2", false), (PgOf("rocketleague"), "RL3", false),
-            (PgOf("rocketleague"), "connu", true), (PgOf("callofduty"), "CDL", false) });
-        Check("lecture équitable : connu d'abord, puis CoD avant le 2e RL", fair[0].Item2 == "connu" && fair.FindIndex(x => x.Item2 == "CDL") < fair.FindIndex(x => x.Item2 == "RL2"), string.Join(",", fair.Select(x => x.Item2)));
-        var seasonJson = "{\"query\":{\"pages\":{\"1\":{\"title\":\"" + cdlTitle + "\",\"revisions\":[{\"timestamp\":\"2026-11-03T20:31:05Z\"}]},\"2\":{\"title\":\"Call of Duty League/Season 8\",\"revisions\":[{\"timestamp\":\"2026-11-03T20:31:05Z\"}]},\"3\":{\"title\":\"Some Old Page\",\"revisions\":[{\"timestamp\":\"2026-11-03T20:31:05Z\"}]}}}}";
-        var seasonCands = M8.TournamentCandidates(seasonJson, new DateTime(2026, 11, 4, 20, 0, 0, DateTimeKind.Utc));
-        Check("page de ligue par saison (sans année) retenue", seasonCands.Contains(cdlTitle) && !seasonCands.Contains("Some Old Page"), string.Join(", ", seasonCands));
-
         var cdf = File.ReadAllText(Path.Combine(Fixtures, "m8", "rl_cdf_slash_2026.html"));
         long cdfNow = DateTimeOffset.Parse("2026-11-01T19:00:00Z").ToUnixTimeMilliseconds();
         var cm = M8.ParseTournamentPage(cdf, "rocketleague", "rocketleague", "NEO/Coupe de France Slash/2026", cdfNow);
@@ -390,41 +428,9 @@ static class Program
             first == null ? "" : string.Join(",", first.Streams.Select(x => x.Platform + ":" + x.Key)));
         Check("phases traduites", M8.StageFr("Semifinals") == "Demi-finales" && M8.StageFr("Grand Final") == "Finale" && M8.StageFr("Week 3") == "Semaine 3");
 
-        var bl = File.ReadAllText(Path.Combine(Fixtures, "m8", "backlinks_rocketleague.json"));
-        var cands = M8.TournamentCandidates(bl, new DateTime(2026, 11, 1, 19, 5, 0, DateTimeKind.Utc));
-        Check("pages liées à M8 : Coupe de France en tête", cands.Count > 0 && cands[0] == "NEO/Coupe de France Slash/2026", cands.FirstOrDefault());
-        Check("transferts / rumeurs / vieux tournois écartés", !cands.Any(c => c.Contains("Transfers") || c.Contains("Rumours") || c.Contains("2024")));
-
         var merged = M8Service.Merge(new[] { new M8Match { Id = "rocketleague:ID_1", Game = "rocketleague", Ts = 1793644200, Opponent = "Karmine Corp", OpponentShort = "KC" } }, cm);
         Check("fusion sans doublon avec la page d'équipe", merged.Count == 10, merged.Count.ToString());
 
-        // service complet : page d'équipe vide + liens + page du tournoi
-        var tCache = Path.Combine(Path.GetTempPath(), "lb-m8-tour-" + Guid.NewGuid().ToString("N") + ".json");
-        var tsvc = new M8Service(tCache) { GapMs = 0, QueryGapMs = 0 };
-        var urls = new List<string>();
-        string Wrap(string html) => System.Text.Json.JsonSerializer.Serialize(new { parse = new Dictionary<string, object> { ["text"] = new Dictionary<string, string> { ["*"] = html } } });
-        var nowIso = DateTime.UtcNow.AddHours(-1).ToString("yyyy-MM-ddTHH:mm:ssZ");
-        var blNow = "{\"query\":{\"pages\":{\"1\":{\"title\":\"NEO/Coupe de France Slash/" + DateTime.UtcNow.Year + "\",\"revisions\":[{\"timestamp\":\"" + nowIso + "\"}]}}}}";
-        // la page du tournoi, décalée pour que les matchs soient à venir
-        long shift = DateTimeOffset.UtcNow.ToUnixTimeSeconds() + 86400 - 1793644200;
-        var cdfNowHtml = System.Text.RegularExpressions.Regex.Replace(cdf, "data-timestamp=\"(\\d+)\"", m => $"data-timestamp=\"{long.Parse(m.Groups[1].Value) + shift}\"");
-        tsvc.Fetch = u =>
-        {
-            urls.Add(u);
-            string body = u.Contains("generator=backlinks") ? (u.Contains("/rocketleague/") ? blNow : "{}")
-                : u.Contains("Coupe_de_France") ? Wrap(cdfNowHtml) : Wrap("<p>rien</p>");
-            return Task.FromResult(new System.Net.Http.HttpResponseMessage(System.Net.HttpStatusCode.OK) { Content = new System.Net.Http.StringContent(body) });
-        };
-        tsvc.RefreshAsync().Wait();
-        var cur = tsvc.Current(DateTimeOffset.UtcNow.ToUnixTimeMilliseconds());
-        Check("service : matchs de la Coupe de France affichés", cur.Count(m => m.Tournament.StartsWith("Coupe de France")) == 10, cur.Count.ToString());
-        Check("service : 7 recherches de liens + 1 page de tournoi lue", urls.Count(u => u.Contains("backlinks")) == 7 && urls.Count(u => u.Contains("Coupe_de_France")) == 1,
-            string.Join(" ", urls.Select(u => u.Contains("backlinks") ? "L" : u.Contains("Coupe") ? "T" : "P")));
-        var tagain = new M8Service(tCache);
-        Check("service : matchs du tournoi gardés au redémarrage", tagain.Current(DateTimeOffset.UtcNow.ToUnixTimeMilliseconds()).Count == 10);
-        urls.Clear();
-        tsvc.RefreshAsync().Wait();
-        Check("service : tournoi déjà lu → pas relu avant 30 min", urls.Count(u => u.Contains("Coupe_de_France")) == 0);
     }
 
     // ------------------------------------------------------------------

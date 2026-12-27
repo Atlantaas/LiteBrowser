@@ -1249,6 +1249,36 @@ partial class TabStrip : Control
 
     bool HasClose(int i) => !Tabs[i].Pinned && (i == Selected || i == hover);
     Rectangle CloseRect(Rectangle r) { int s = Sc(20); return new Rectangle(r.Right - s - Sc(8), r.Top + (r.Height - s) / 2, s, s); }
+    /// Le titre dépasse-t-il de sa place ? (mesure gardée par titre, police et largeur : rien recalculé à chaque image)
+    readonly Dictionary<(string, Font), int> largeursTitres = new();
+    bool TitreDeborde(string titre, Font f, int place)
+    {
+        if (string.IsNullOrEmpty(titre)) return false;
+        if (!largeursTitres.TryGetValue((titre, f), out var w))
+        {
+            if (largeursTitres.Count > 400) largeursTitres.Clear();
+            w = TextRenderer.MeasureText(titre, f, new Size(int.MaxValue, int.MaxValue), TextFormatFlags.SingleLine | TextFormatFlags.NoPrefix | TextFormatFlags.NoPadding).Width;
+            largeursTitres[(titre, f)] = w;
+        }
+        return w > place;
+    }
+    /// Fondu de la couleur du fond, de transparent (à gauche) à plein (à droite) : la fin d'un titre s'efface au lieu d'être coupée.
+    /// Pinceaux de fondu gardés (couleur, taille) et seulement déplacés : rien de créé à chaque image.
+    static readonly Dictionary<(int, int, int), LinearGradientBrush> fondusTitre = new();
+    static void FonduTitre(Graphics g, Rectangle zone, Color fond)
+    {
+        if (zone.Width <= 0 || zone.Height <= 0) return;
+        var cle = (fond.ToArgb(), zone.Width, zone.Height);
+        if (!fondusTitre.TryGetValue(cle, out var b))
+        {
+            if (fondusTitre.Count > 64) { foreach (var v in fondusTitre.Values) v.Dispose(); fondusTitre.Clear(); }
+            b = new LinearGradientBrush(new Rectangle(-1, 0, zone.Width + 2, zone.Height), Color.FromArgb(0, fond), fond, LinearGradientMode.Horizontal);
+            fondusTitre[cle] = b;
+        }
+        b.ResetTransform();
+        b.TranslateTransform(zone.X, zone.Y);
+        g.FillRectangle(b, zone);
+    }
     /// Pastille dessinée dans la cellule de l'onglet (Chronographe : onglets flottants, rayon 8).
     RectangleF PillOf(Rectangle r) => new(r.X + Sc(2), r.Y + Sc(1), r.Width - Sc(4), r.Height - Sc(6));
     /// Le haut-parleur se place juste avant la croix (ou au bord si la croix est masquée).
@@ -1365,21 +1395,35 @@ partial class TabStrip : Control
             }
 
             var cr = CloseRect(r);
-            int textRight = cr.Left - Sc(4); // 5.4.0 : place de la croix toujours réservée, le titre ne change plus de longueur au survol
+            // Tour du 27 déc. : titres plus lisibles quand les onglets sont serrés. Sur un onglet de fond, le titre va jusqu'au bord
+            // (la croix n'y est dessinée qu'au survol, par-dessus) et il s'efface en fondu au lieu d'être coupé par « … ».
+            // Le titre ne change jamais de longueur au survol : la croix vient le recouvrir.
+            int textRight = sel ? cr.Left - Sc(4) : (int)pill.Right - Sc(8);
+            var fondTitre = sel ? (t.Private ? G.Mix(Theme.Bar, Theme.AccentSoft, .6f) : Theme.Bar) : sousCroix;
             bool audio = HasAudio(t) && r.Width > Sc(90);
-            if (audio)
-            {
-                var ar = AudioRect(i, r);
-                if (hov && hoverAudio) g.FillPath(J1Brush(Theme.Hover), Rond(ar, Sc(6)));
-                DrawAudio(g, ar, t.Muted);
-                textRight = ar.Left - Sc(4);
-            }
+            Rectangle arAudio = Rectangle.Empty;
+            if (audio) { arAudio = AudioRect(i, r); textRight = Math.Min(textRight, arAudio.Left - Sc(4)); }
             int tx = ir.Right + Sc(8);
             var textRect = new Rectangle(tx, r.Top, Math.Max(0, textRight - tx), r.Height);
-            if (TitreK(t) > 0) TextRenderer.DrawText(g, t.Title, sel ? SemiFont : Font, textRect, TitreCouleur(i, RecueilTexte(sel ? Theme.Text : G.Mix(Theme.Sub, Theme.Text, sk)), sel), // Zaki L2 : fondu de naissance (C1) · Perf P3 : Sub pendant le recueil ; onglet libéré : marqué par son point, titre lisible
-                TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix |
-                TextFormatFlags.SingleLine | TextFormatFlags.NoPadding | TextFormatFlags.PreserveGraphicsClipping);
+            if (TitreK(t) > 0 && textRect.Width > 0)
+            {
+                var tf = sel ? SemiFont : Font;
+                TextRenderer.DrawText(g, t.Title, tf, textRect, TitreCouleur(i, RecueilTexte(sel ? Theme.Text : G.Mix(Theme.Sub, Theme.Text, sk)), sel), // Zaki L2 : fondu de naissance (C1) · Perf P3 : Sub pendant le recueil ; onglet libéré : marqué par son point, titre lisible
+                    TextFormatFlags.VerticalCenter | TextFormatFlags.NoPrefix | TextFormatFlags.SingleLine | TextFormatFlags.NoPadding | TextFormatFlags.PreserveGraphicsClipping);
+                if (TitreDeborde(t.Title, tf, textRect.Width)) FonduTitre(g, new Rectangle(textRect.Right - Sc(18), r.Top + Sc(4), Sc(18), r.Height - Sc(10)), fondTitre);
+            }
+            if (audio)
+            {
+                if (hov && hoverAudio) g.FillPath(J1Brush(Theme.Hover), Rond(arAudio, Sc(6)));
+                DrawAudio(g, arAudio, t.Muted);
+            }
 
+            if (!sel && sk > 0)
+            {
+                // la croix arrive au survol : elle recouvre la fin du titre (fondu puis fond plein), sans le raccourcir
+                FonduTitre(g, new Rectangle(cr.Left - Sc(16), r.Top + Sc(4), Sc(16), r.Height - Sc(10)), sousCroix);
+                g.FillRectangle(J1Brush(sousCroix), new Rectangle(cr.Left, r.Top + Sc(4), Math.Max(0, (int)pill.Right - Sc(4) - cr.Left), r.Height - Sc(10)));
+            }
             if (sel || sk > 0)
             {
                 // Zaki L2 · R2 : à l'appui, le fond de la croix se remplit d'accent doux (80 ms) et la croix s'enfonce de 1 px
@@ -3009,8 +3053,9 @@ partial class BrowserForm : Form
         channelsPath = Path.Combine(dataDir, "chaines.json");
         firedPath = Path.Combine(dataDir, "alertes.json");
         var appData = Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData);
+        // Matchs : seulement ce que Nur Live a relevé (son dossier de données est « NurLive »). Aucune demande à Liquipedia.
         m8 = new M8Service(Path.Combine(dataDir, "matches-cache.json"),
-            Path.Combine(appData, "nur-live", "matches-cache.json"), Path.Combine(appData, "Nur Live", "matches-cache.json"));
+            Path.Combine(appData, "NurLive", "matches-cache.json"), Path.Combine(appData, "nur-live", "matches-cache.json"), Path.Combine(appData, "Nur Live", "matches-cache.json"));
         m8.Updated += () => { if (IsHandleCreated) BeginInvoke(new Action(RefreshLocalPages)); };
         LoadM8Settings();
         LoadChannels(appData);
@@ -5205,12 +5250,15 @@ partial class BrowserForm : Form
     {
         long now = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
         var list = m8.Current(now).Where(m => m.Status != "finished" && (!m8Games.TryGetValue(m.Game, out var on) || on)).ToList();
+        if (m8.LuAtMs == 0) m8.Relire(now);
+        var etat = m8.Etat(now);
         return new
         {
-            loading = m8.Loading,
-            // refonte v5 : vraie erreur seulement si AUCUNE page de jeu n'a pu être lue (une page en échec sur sept n'en est pas une)
-            error = !m8.Loading && m8.Errors.Count > 0 && m8.Errors.Count >= M8.Pages.Count(p => !m8Games.TryGetValue(p.Game, out var on) || on)
-                ? "Impossible de charger les matchs. Vérifie ta connexion." : null,
+            loading = false,
+            // la vraie raison et l'âge des derniers matchs (jamais « Vérifie ta connexion » quand c'est Liquipedia qui refuse)
+            etat = new { titre = etat.Titre, detail = etat.Detail, grave = etat.Grave, vieux = etat.Vieux },
+            statut = etat.Grave && etat.Titre.Length > 0 ? etat.Titre
+                : m8.FetchedAtMs > 0 ? "Relevés il y a " + M8Service.Age(now - m8.FetchedAtMs) + (m8.Source == "Nur Live" ? " (Nur Live)" : "") : "",
             updated = m8.FetchedAtMs > 0 ? m8.FetchedAtMs : (long?)null,
             source = m8.Source,
             notify = m8Notify,
@@ -6176,7 +6224,7 @@ partial class BrowserForm : Form
             r["lives"] = liveStatus.Select(kv => $"{kv.Key} {(kv.Value.Live == true ? "LIVE" : kv.Value.Live == false ? "off" : "?")}").ToList();
             r["homeLiveCards"] = JsString(await home.ExecuteScriptAsync("String(document.querySelectorAll('.ch').length)"));
 
-            // Matchs M8 (7 jeux) : premier passage sur Liquipedia (31 s entre les pages)
+            // Matchs M8 : lus dans les fichiers de Nur Live (aucune demande à Liquipedia)
             SmokeStep(r, "matchs");
             for (int i = 0; i < 260 && (m8.Loading || m8.FetchedAtMs == 0); i++) await Task.Delay(1000);
             r["m8Source"] = m8.Source;
@@ -7029,6 +7077,7 @@ partial class BrowserForm : Form
                 if (parts[1] == "onglets-matiere") { await OngletsMatiereTest(parts[0]); continue; } // Zaki L2 : Features/OngletsMatiere.Test.cs
                 if (parts[1].StartsWith("baie-")) { await BaieTest(parts[0], parts[1]); continue; } // Zaki B1 : Features/Baie.Test.cs
                 if (parts[1] == "logo") { await LogoTest(parts[0]); continue; } // 5.4.0 : le logo phare (Features/Logo.Test.cs)
+                if (parts[1] == "tour27") { await Tour27Test(parts[0]); continue; } // tour du 27 déc. (Features/Tour27.Test.cs)
                 if (parts[1] == "accueil-captures") { await AccueilCapturesTest(parts[0]); continue; } // phase finale : accueil avant refonte (Features/AccueilAvant.Test.cs)
                 if (parts[1] == "accueil-lancement") { await AccueilLancementTest(parts[0]); continue; } // phase finale : 1re image + repos (Features/AccueilAvant.Test.cs)
                 if (parts[1] == "youtube")
@@ -7172,7 +7221,7 @@ partial class BrowserForm : Form
                 if (parts[1] == "brave") { await BraveTest(parts[0]); continue; }
                 if (parts[1] == "matchs")
                 {
-                    // vrai passage sur Liquipedia (31 s entre les pages), puis accueil et liste des matchs
+                    // relecture des fichiers de Nur Live, puis accueil et liste des matchs
                     await RefreshMatches(force: true);
                     for (int i = 0; i < 300 && m8.Loading; i++) await Task.Delay(1000);
                     SelectTab(Math.Max(0, tabs.FindIndex(x => IsHome(x.View.CoreWebView2?.Source))));
@@ -7435,11 +7484,11 @@ partial class BrowserForm : Form
 
     async Task RefreshMatches(bool force = false)
     {
-        if (m8 == null || m8.Loading) return;
+        if (m8 == null) return;
         long now = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
         if (!force && !m8.IsStale(now)) { RefreshLocalPages(); return; }
         lastMatchTry = DateTime.Now;
-        await m8.RefreshAsync(force);
+        await m8.RefreshAsync(force); // relit seulement les fichiers de Nur Live
     }
 
     // ---------- Horaires de prière ----------
@@ -7643,9 +7692,9 @@ partial class BrowserForm : Form
             UpdatePrayerChip();
         }
         VendrediTick(); // Zaki C : ligne Al-Kahf et rappel de Jumu'a (Features/Vendredi.cs)
-        // Matchs : rafraîchis toutes les heures (et 15 min d'attente après un échec)
+        // Matchs : fichiers de Nur Live relus toutes les 5 min (lecture locale, aucune demande à Liquipedia)
         long nowMs = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
-        if (m8 != null && m8.IsStale(nowMs) && !m8.Loading && DateTime.Now - lastMatchTry > TimeSpan.FromMinutes(15)) _ = RefreshMatches();
+        if (m8 != null && m8.IsStale(nowMs)) _ = RefreshMatches();
         MatchAlerts(nowMs);
     }
 

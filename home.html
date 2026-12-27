@@ -436,12 +436,7 @@ kbd{font:400 12px var(--mono);background:var(--field);border:1px solid var(--lin
       </div></div>
   </header>
 
-  <section class="now" id="now" aria-label="Maintenant"><div class="r1"><span>Maintenant</span></div><div class="sk" style="width:40%"></div><div class="sk" style="width:65%"></div></section>
-  <div class="dtask" id="dtask" hidden></div>
-  <div class="sr" id="dtLive" aria-live="polite"></div>
-  <div class="focus" id="focus"></div>
-  <div class="nuit" id="nuit" hidden></div>
-
+  <!-- tour du 27 déc. : la recherche d’abord, juste sous l’en-tête (elle était 5e, sous la prière, la tâche, la Bulle Focus et le couvre-feu) -->
   <div class="search">
     <form id="f" autocomplete="off">
       <span class="ic">&#xE721;</span>
@@ -451,6 +446,12 @@ kbd{font:400 12px var(--mono);background:var(--field);border:1px solid var(--lin
     </form>
     <div class="qhelp" id="qhelp">Raccourcis : <kbd>:yt</kbd> YouTube, <kbd>:w</kbd> Wikipédia, <kbd>:tw</kbd> Twitch, <kbd>:a</kbd> Amazon. Exemple : <kbd>:yt lofi</kbd> puis Entrée.</div>
   </div>
+
+  <section class="now" id="now" aria-label="Maintenant"><div class="r1"><span>Maintenant</span></div><div class="sk" style="width:40%"></div><div class="sk" style="width:65%"></div></section>
+  <div class="dtask" id="dtask" hidden></div>
+  <div class="sr" id="dtLive" aria-live="polite"></div>
+  <div class="focus" id="focus"></div>
+  <div class="nuit" id="nuit" hidden></div>
 
   <div class="stats" id="stats" hidden>
     <span class="full"><b class="num" id="stB">0</b> pubs et pisteurs bloqués</span>
@@ -473,7 +474,7 @@ kbd{font:400 12px var(--mono);background:var(--field);border:1px solid var(--lin
         <div style="display:flex;align-items:center;gap:4px;min-width:0">
           <span class="card-s" id="mstatus"></span>
           <button class="link" id="mset" title="Alertes et jeux suivis" aria-label="Alertes et jeux suivis">&#x2699;</button>
-          <button class="link" id="mrefresh" title="Actualiser" aria-label="Actualiser les matchs">&#x21bb;</button>
+          <button class="link" id="mrefresh" title="Relire les matchs relevés par Nur Live" aria-label="Relire les matchs relevés par Nur Live">&#x21bb;</button>
         </div>
       </div>
       <div class="settings" id="settings">
@@ -694,12 +695,12 @@ function m8Error(m8) {
 }
 function renderMatches() {
   const m8 = state.m8 || {}, box = $('matches'), list = m8.matches || [];
-  const offline = navigator.onLine === false;
+  // Les matchs viennent de Nur Live (LiteBrowser ne demande rien à Liquipedia) : la vraie raison et l’âge, jamais « à jour » par défaut.
+  const et = m8.etat || null;
   const st = $('mstatus');
-  st.classList.toggle('warn', offline && !!m8.updated);
-  st.textContent = m8.updated
-    ? (offline ? 'Dernière mise à jour à ' : 'Mis à jour à ') + hm(new Date(m8.updated)) + (m8.source === 'Nur Live' ? ' (Nur Live)' : '')
-    : '';
+  st.classList.toggle('warn', !!(et && et.grave));
+  st.textContent = m8.statut || '';
+  st.title = et ? [et.titre, et.detail].filter(Boolean).join(' · ') : '';
   // réglages
   $('snotify').checked = !!m8.notify;
   if (document.activeElement !== $('sreminder')) $('sreminder').value = String(m8.reminder ?? 15);
@@ -708,15 +709,18 @@ function renderMatches() {
   const tours = m8.tournaments || [];
   setHtml($('tours'), tours.length ? 'À venir : ' + tours.map(t => `<a href="${esc(t.url)}">${esc(t.name)}</a> <span>(${esc(t.game)}, ${esc(t.when)})</span>`).join(' · ') : '');
   if (!list.length) {
-    const err = m8Error(m8), waiting = !m8.updated && (m8.loading || Date.now() - m8WaitFrom < M8_WAIT);
-    if (m8.updated) {
+    const err = m8Error(m8), waiting = !et && !m8.updated && (m8.loading || Date.now() - m8WaitFrom < M8_WAIT);
+    if (et && et.grave) {
+      setHtml(box, `<div class="state err">${esc(et.titre)}<br>${esc(et.detail)}` +
+        '<div class="acts"><button class="btn" data-m8-retry>Relire</button><a class="btn" href="https://liquipedia.net/valorant/Gentle_Mates">Voir sur Liquipedia</a></div></div>');
+    } else if (m8.updated) {
       setHtml(box, '<div class="state">Aucun match prévu cette semaine.<br>Les nouveaux matchs apparaîtront ici, avec une alerte avant le coup d’envoi.' +
         '<div class="acts"><a class="btn" href="https://liquipedia.net/valorant/Gentle_Mates">Voir sur Liquipedia</a></div></div>');
     } else if (waiting && !err) {
       setHtml(box, '<div class="state">Chargement des matchs…</div><div class="skel"></div><div class="skel"></div><div class="skel"></div>');
     } else {
-      setHtml(box, `<div class="state err">${offline ? 'Pas de connexion : impossible de charger les matchs.' : 'Impossible de charger les matchs. Vérifie ta connexion.'}` +
-        '<div class="acts"><button class="btn" data-m8-retry>Réessayer</button><a class="btn" href="https://liquipedia.net/valorant/Gentle_Mates">Voir sur Liquipedia</a></div></div>');
+      setHtml(box, `<div class="state err">${esc(err && err !== 'liste' ? err : 'Aucun match relevé par Nur Live pour l’instant.')}` +
+        '<div class="acts"><button class="btn" data-m8-retry>Relire</button><a class="btn" href="https://liquipedia.net/valorant/Gentle_Mates">Voir sur Liquipedia</a></div></div>');
     }
     return;
   }

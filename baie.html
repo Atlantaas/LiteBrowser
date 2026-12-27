@@ -157,7 +157,15 @@ body.decor .lieux{display:block;position:absolute;left:0;top:0;width:100%;height
 .lieu input.ren{width:180px;height:24px;font-size:13px}
 /* bas de la scène : « Et aussi », chargement */
 body.decor .bas{display:flex;position:absolute;left:16px;bottom:14px;z-index:6;flex-direction:column;gap:8px;max-width:var(--bas-w,60vw)}
-body.decor.etroit .bas{position:static;max-width:none;padding:12px 16px 0}
+body.decor.etroit .bas{position:relative;left:0;bottom:0;z-index:2;max-width:none;padding:12px 16px 0}
+/* tour du 27 déc. : fenêtre étroite, l'image s'arrête avant le bas de la fenêtre. Au lieu d'un grand vide noir, la baie se reflète
+   dans l'eau (même image retournée, assombrie, qui s'efface vers le bas) ; les favoris « Et aussi » restent posés dessus. */
+.reflet{display:none}
+body.decor.etroit .reflet.on{display:block;position:fixed;left:0;right:0;top:var(--scene-h);bottom:0;overflow:hidden;contain:strict;pointer-events:none;z-index:1;
+  -webkit-mask-image:linear-gradient(rgba(0,0,0,.85),rgba(0,0,0,0));mask-image:linear-gradient(rgba(0,0,0,.85),rgba(0,0,0,0))}
+.refletImg{position:absolute;left:0;top:0;width:var(--img-w,100%);height:var(--img-h,100%);background:#07090B 50% 50%/cover no-repeat;
+  transform:translate(var(--ox,0),calc(var(--reflet-d,0px) * -1)) scaleY(-1);filter:blur(2px) brightness(.5) saturate(.75)}
+@media (forced-colors:active){ .reflet{display:none!important} }
 .aussi .puce{max-width:170px}
 .aussiBtn{display:inline-flex;align-items:center;gap:6px;height:32px;padding:0 12px;border-radius:16px;background:rgba(12,14,16,.86);border:1px solid rgba(230,226,218,.16);color:#E6E2DA;font:500 13px/1 var(--ui);cursor:pointer;align-self:flex-start}
 .aussiBtn[hidden]{display:none}
@@ -241,6 +249,7 @@ body.retour header.top,body.retour .search,body.retour .lieux,body.retour .cote,
     </div>
     <div class="nuitv" id="nuitv"></div>
   </div>
+  <div class="reflet" id="reflet" aria-hidden="true"><div class="refletImg" id="refletImg"></div></div>
 
   <header class="top">
     <div class="hello">
@@ -847,7 +856,17 @@ void main(){
       const bh = el('bas').offsetHeight, hd = document.querySelector('header.top'), eh = hd ? Math.ceil(hd.getBoundingClientRect().bottom + scrollY) : 0;
       cadre = Calc.recadrer(vw, vh, J.W, J.H, J.lieux, bh, eh); B.basH = bh; B.enteteH = eh;
       if (cadre.sceneH + bh > vh + 1 && vh < Calc.LARGE_H) { tropBasse(vh); return; } // la baie ne tient pas dans la fenêtre : la liste, tout reste à portée
-    }
+      // tour du 27 déc. : plus de grand vide noir sous « Et aussi » en fenêtre étroite. La scène descend jusqu'au bas de la fenêtre
+      // tant que l'image continue (mêmes échelle et décalage : les lumières ne bougent pas) ; le bord fondu (.sol) finit la scène.
+      const imgBas = cadre.oy + J.H * cadre.s, voulu = Math.min(vh - bh, imgBas);
+      if (voulu > cadre.sceneH) cadre = Object.assign({}, cadre, { sceneH: Math.floor(voulu) });
+      const libre = vh - cadre.sceneH - bh, rf = el('reflet');
+      if (libre > 24) { // l'image ne va pas plus bas : son reflet remplit le reste
+        document.body.style.setProperty('--reflet-d', Math.max(0, imgBas - cadre.sceneH) + 'px');
+        el('refletImg').style.backgroundImage = el('fond').style.backgroundImage || 'url(baie/fond.jpg)';
+        rf.classList.add('on');
+      } else rf.classList.remove('on');
+    } else el('reflet').classList.remove('on');
     const st = document.body.style, c = cadre;
     document.body.classList.toggle('large', c.large); document.body.classList.toggle('etroit', !c.large);
     st.setProperty('--img-w', J.W * c.s + 'px'); st.setProperty('--img-h', J.H * c.s + 'px');

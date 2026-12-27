@@ -458,6 +458,12 @@ partial class BrowserForm
                 await UntilJs(baie, "__baie.cadre && !__baie.cadre.large", 3000); await Task.Delay(500);
                 var e8 = await AccueilJs(baie, "JSON.stringify({ large: __baie.cadre && __baie.cadre.large, noms: document.querySelectorAll('#lieux .lieu').length, horsVue: (__baie.noms || []).filter(x => x.x < 0 || x.x + x.w > document.documentElement.clientWidth).length })");
                 C($"800 px, {n} favoris : bande de décor en haut, noms dans la fenêtre", e8.Contains("\"large\":false") && e8.Contains("\"horsVue\":0") && e8.Contains($"\"noms\":{Math.Min(n, 12)}"), e8);
+                // tour du 27 déc. : plus de grand vide noir sous « Et aussi » (la scène descend tant que l'image continue)
+                var vide8 = await Js(baie, "const b = el('bas').getBoundingClientRect(), cs = document.body.style, imgBas = parseFloat(cs.getPropertyValue('--oy')) + parseFloat(cs.getPropertyValue('--img-h')); const rf = el('reflet'), rb = rf.getBoundingClientRect(); return Math.round(innerHeight - b.bottom) + '/' + Math.round(imgBas) + '/' + Math.round(parseFloat(cs.getPropertyValue('--scene-h'))) + '/' + (getComputedStyle(rf).display !== 'none' ? Math.round(innerHeight - rb.bottom) : -1)");
+                var vv = vide8.Split('/');
+                bool sansBarre = await Js(baie, "return String(document.documentElement.scrollWidth <= innerWidth && document.documentElement.scrollHeight <= innerHeight + 1)") == "true"; // le reflet ne fait jamais défiler la page
+                bool sansVide = vv.Length == 4 && int.TryParse(vv[0], out var vBas) && int.TryParse(vv[3], out var reste) && (vBas <= 24 || reste is >= 0 and <= 2) && sansBarre; // vide comblé : la scène descend, ou le reflet va jusqu'en bas
+                C($"800 px, {n} favoris : pas de grand vide sous la baie (vide sous « Et aussi » / bas de l'image / scène / reste sous le reflet)", sansVide, vide8);
                 await Shot($"800_{n}fav");
             }
             Size = new Size(1440, 900);

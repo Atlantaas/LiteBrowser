@@ -76,8 +76,9 @@ partial class BrowserForm
                 pageTrouble.AddOrUpdate(t, "cert");
                 _ = BrandErrorPage(core, e.WebErrorStatus, true);
             }
-            else if (!e.IsSuccess && e.HttpStatusCode == 0 && e.WebErrorStatus is not (CoreWebView2WebErrorStatus.OperationCanceled
-                or CoreWebView2WebErrorStatus.ConnectionAborted or CoreWebView2WebErrorStatus.Unknown))
+            // Tour du 27 déc. : « connexion refusée » (et les erreurs « inconnues » du moteur) gardaient la page grise d'Edge.
+            // Toutes les erreurs sont repeintes, sauf une navigation annulée ; BrandErrorJs ne touche qu'aux vraies pages d'erreur.
+            else if (!e.IsSuccess && e.HttpStatusCode == 0 && e.WebErrorStatus != CoreWebView2WebErrorStatus.OperationCanceled)
             {
                 pageTrouble.AddOrUpdate(t, "failed");
                 _ = BrandErrorPage(core, e.WebErrorStatus, false);
@@ -143,15 +144,17 @@ partial class BrowserForm
             CoreWebView2WebErrorStatus.Timeout => ("Le site ne répond pas", "« " + host + " » met trop de temps à répondre. Il est peut-être surchargé : réessaie dans un instant."),
             CoreWebView2WebErrorStatus.RedirectFailed => ("Cette page tourne en rond", "« " + host + " » renvoie d’une page à l’autre sans jamais s’arrêter. Réessaie plus tard."),
             CoreWebView2WebErrorStatus.ErrorHttpInvalidServerResponse => ("Réponse du site illisible", "« " + host + " » a renvoyé une réponse que LiteBrowser ne comprend pas."),
+            CoreWebView2WebErrorStatus.CannotConnect => ("Ce site refuse la connexion", "« " + host + " » n’accepte pas la connexion pour l’instant : le site est peut-être arrêté ou en maintenance. Réessaie dans un moment."),
+            CoreWebView2WebErrorStatus.ConnectionAborted or CoreWebView2WebErrorStatus.ConnectionReset => ("La connexion a été coupée", "« " + host + " » a coupé la connexion en cours de route. Réessaie : ça passe souvent au deuxième essai."),
             CoreWebView2WebErrorStatus.ValidAuthenticationCredentialsRequired or CoreWebView2WebErrorStatus.ValidProxyAuthenticationRequired
                 => ("Identification demandée", "Ce site ou ton réseau demande une identification que LiteBrowser n’a pas pu fournir."),
-            _ => ("Impossible d’ouvrir cette page", "« " + host + " » a refusé ou coupé la connexion. Vérifie ta connexion, puis réessaie."),
+            _ => ("Impossible d’ouvrir cette page", "« " + host + " » n’a pas pu être ouvert. Réessaie dans un moment."),
         };
         static string Hex(Color c) => $"#{c.R:X2}{c.G:X2}{c.B:X2}";
-        bool auto = !cert && ErreurReseau(status); // 5.4.0 : rechargement seul au retour du réseau (Features/Finition.Erreurs.cs)
+        bool auto = !cert && ErreurReseau(status) && status != CoreWebView2WebErrorStatus.CannotConnect; // site qui refuse : ta connexion n'y est pour rien // 5.4.0 : rechargement seul au retour du réseau (Features/Finition.Erreurs.cs)
         // adresse peut-être mal tapée : on ne promet pas un rechargement « dès que la connexion revient » sous « vérifie qu'elle est bien écrite »
         string autoTexte = status == CoreWebView2WebErrorStatus.HostNameNotResolved ? "Si c’est ta connexion, la page se rechargera seule." : "La page se recharge seule dès que la connexion revient.";
-        var data = JsonSerializer.Serialize(new { title, text, cert, auto, autoTexte, scheme = ThemeClair ? "light" : "dark", bg = Hex(theme.Strip), card = Hex(theme.Bar), fg = Hex(theme.Text), sub = Hex(theme.Sub), accent = Hex(theme.Accent), line = Hex(theme.FieldBorder) });
+        var data = JsonSerializer.Serialize(new { title, text, host, cert, auto, autoTexte, scheme = ThemeClair ? "light" : "dark", bg = Hex(theme.Strip), card = Hex(theme.Bar), fg = Hex(theme.Text), sub = Hex(theme.Sub), accent = Hex(theme.Accent), line = Hex(theme.FieldBorder) });
         try { await core.ExecuteScriptAsync("(" + BrandErrorJs + ")(" + data + ")"); } catch { }
     }
 
@@ -165,6 +168,12 @@ const E=(tag,css,txt)=>{const e=S(document.createElement(tag),css);if(txt!=null)
 const font=""'Segoe UI Variable Text','Segoe UI',system-ui,sans-serif"";
 const btn=(b,primary)=>{if(!b)return b;b.removeAttribute('class');b.style.cssText='';S(b,'all:unset;box-sizing:border-box;display:inline-block;cursor:pointer;padding:10px 22px;border-radius:999px;font:600 14px '+font+';margin:6px 10px 0 0;'+(primary?'background:'+d.accent+';color:#0b0b0d;':'background:transparent;color:'+d.fg+';border:1px solid '+d.line+';'));b.onmouseenter=()=>b.style.filter='brightness(1.12)';b.onmouseleave=()=>b.style.filter='';return b;};
 const code=((document.querySelector('.error-code')||{}).textContent||'').trim();
+if(!d.cert){const K={ERR_CONNECTION_REFUSED:['Ce site refuse la connexion','« '+d.host+' » n’accepte pas la connexion pour l’instant : le site est peut-être arrêté ou en maintenance. Réessaie dans un moment.'],
+ERR_BLOCKED_BY_CLIENT:['Page bloquée','Cette page a été bloquée avant d’être ouverte (bloqueur de pubs ou extension).'],
+ERR_BLOCKED_BY_RESPONSE:['Page bloquée par le site','« '+d.host+' » refuse d’être affiché ici.'],
+ERR_ADDRESS_UNREACHABLE:['Adresse injoignable','« '+d.host+' » est hors de portée de ton réseau.'],
+ERR_EMPTY_RESPONSE:['Le site n’a rien renvoyé','« '+d.host+' » a répondu sans contenu. Réessaie dans un moment.']};
+const k=Object.keys(K).find(x=>code.indexOf(x)>=0);if(k){d.title=K[k][0];d.text=K[k][1];}}
 const root=E('div','box-sizing:border-box;min-height:100vh;display:flex;align-items:center;justify-content:center;padding:40px 16px;background:'+d.bg+';font-family:'+font+';color:'+d.fg+';');
 root.id='lb-error';
 const card=E('div','box-sizing:border-box;max-width:560px;width:100%;background:'+d.card+';border:1px solid '+d.line+';border-radius:18px;padding:34px 34px 28px;box-shadow:0 18px 50px rgba(0,0,0,.35);');

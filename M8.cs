@@ -1,4 +1,4 @@
-// Gentle Mates : matchs (Liquipedia, pages d'équipe), alertes, lives Twitch/Kick, chaînes favorites.
+// Gentle Mates : matchs (relevés par Nur Live, jamais demandés à Liquipedia par LiteBrowser), alertes, lives Twitch/Kick, chaînes favorites.
 // Logique reprise de Nur Live 3 (core/matches.js, core/status.js, core/sources.js) et testée à l'identique.
 using System;
 using System.Collections.Generic;
@@ -81,15 +81,11 @@ namespace LiteCore
             ["fortnite"] = "nikof", ["ageofempires"] = "gentlemates",
         };
 
-        public const int MinGapMs = 31_000;
         const long LiveWindowS = 4 * 3600;
         static readonly Regex SelfRe = new(@"gentle\s*mates|^m8(\.|\b)|^paris gentle mates$", RegexOptions.IgnoreCase);
 
         public static M8Page Info(string game) =>
             Pages.FirstOrDefault(p => p.Game == game) ?? new M8Page(game, game, "Gentle_Mates", game, game.Length > 3 ? game[..3].ToUpperInvariant() : game);
-
-        public static string ApiUrl(M8Page p) =>
-            $"https://liquipedia.net/{p.Wiki}/api.php?action=parse&page={Uri.EscapeDataString(p.Page).Replace("%2F", "/")}&format=json&prop=text&redirects=1";
 
         // ---------- utilitaires HTML (identiques à Nur Live) ----------
 
@@ -266,56 +262,6 @@ namespace LiteCore
         }
 
         /// Encart « Upcoming Tournaments ».
-        // ---------- Tournois hors page d'équipe (Coupe de France, ligues nationales…) ----------
-        // Liquipedia n'affiche sur la page de l'équipe que les matchs des grosses compétitions.
-        // On demande donc à l'API la liste des pages qui citent l'équipe, on garde les tournois de
-        // l'année modifiés récemment, puis on lit ces pages pour en extraire les matchs de M8.
-
-        public static string BacklinksUrl(M8Page p) =>
-            $"https://liquipedia.net/{p.Wiki}/api.php?action=query&format=json&generator=backlinks&gbltitle={Uri.EscapeDataString(p.Page).Replace("%2F", "/")}" +
-            "&gblnamespace=0&gbllimit=500&prop=revisions&rvprop=timestamp";
-
-        public static string ParseUrl(string wiki, string title) =>
-            $"https://liquipedia.net/{wiki}/api.php?action=parse&page={Uri.EscapeDataString(title.Replace(' ', '_')).Replace("%2F", "/")}&format=json&prop=text&redirects=1";
-
-        static readonly Regex NotTournament = new(
-            @"Transfers|Rumou?rs|News|Statistics|Player|Portal|Earnings|Ranking|Roster|Broadcast|Participants$|/Results|Head2head|Main Page|Liquipedia:",
-            RegexOptions.IgnoreCase);
-
-        /// Tournois de l'année (ou de la suivante) modifiés ces derniers jours, les plus récents d'abord.
-        public static List<string> TournamentCandidates(string backlinksJson, DateTime nowUtc, int days = 3)
-        {
-            var outp = new List<(string Title, DateTime At)>();
-            using var doc = JsonDocument.Parse(backlinksJson ?? "{}");
-            if (!doc.RootElement.TryGetProperty("query", out var q) || !q.TryGetProperty("pages", out var pages)) return new List<string>();
-            var years = new[] { nowUtc.Year, nowUtc.Year + 1, nowUtc.Month == 1 ? nowUtc.Year - 1 : nowUtc.Year }
-                .Select(y => y.ToString(CultureInfo.InvariantCulture)).ToArray();
-            foreach (var pg in pages.EnumerateObject())
-            {
-                var title = pg.Value.TryGetProperty("title", out var t) ? t.GetString() ?? "" : "";
-                // Certaines ligues nomment leurs pages par saison, sans année : « Call of Duty League/Season 8/… »
-                bool dated = years.Any(y => Regex.IsMatch(title, $@"(^|[^0-9]){y}([^0-9]|$)")) || Regex.IsMatch(title, @"(^|/)Season \d+(/|$)");
-                if (title.Length == 0 || NotTournament.IsMatch(title) || !dated) continue;
-                DateTime at = DateTime.MinValue;
-                if (pg.Value.TryGetProperty("revisions", out var revs) && revs.ValueKind == JsonValueKind.Array && revs.GetArrayLength() > 0 &&
-                    revs[0].TryGetProperty("timestamp", out var ts))
-                    DateTime.TryParse(ts.GetString(), CultureInfo.InvariantCulture, DateTimeStyles.AdjustToUniversal | DateTimeStyles.AssumeUniversal, out at);
-                if (nowUtc - at > TimeSpan.FromDays(days)) continue;
-                outp.Add((title, at));
-            }
-            return outp.OrderByDescending(x => x.At).Select(x => x.Title).ToList();
-        }
-
-        /// Pages à lire : d'abord les tournois connus, puis une page par jeu à tour de rôle, pour qu'un jeu
-        /// aux nombreuses compétitions (RLCS, VCT) ne prive pas les autres de lecture.
-        public static List<(M8Page Page, string Title, bool Known)> FairOrder(IEnumerable<(M8Page Page, string Title, bool Known)> queue)
-        {
-            var list = queue.ToList();
-            return list.Where(q => q.Known)
-                .Concat(list.Where(q => !q.Known).GroupBy(q => q.Page.Game).SelectMany(g => g.Select((q, i) => (q, i))).OrderBy(x => x.i).Select(x => x.q))
-                .ToList();
-        }
-
         /// Phase en français : « Day 1 » → « Jour 1 », « Semifinals » → « Demi-finales »…
         public static string StageFr(string stage)
         {
@@ -530,7 +476,7 @@ namespace LiteCore
             return list.Where(s => seen.Add(s.Platform + ":" + s.Key)).Take(4).ToList();
         }
 
-        /// Lit le cache de matchs de Nur Live (évite de solliciter Liquipedia deux fois).
+        /// Lit le cache de matchs de Nur Live (seule source des matchs).
         public static (List<M8Match> Matches, List<M8Tournament> Tournaments, long FetchedAt)? ReadNurLiveCache(string path)
         {
             if (!File.Exists(path)) return null;
@@ -545,51 +491,83 @@ namespace LiteCore
         }
     }
 
-    /// Récupère les matchs : cache Nur Live s'il est récent, sinon Liquipedia (≥ 31 s entre deux pages).
+    /// État de la garde Liquipedia de Nur Live (liquipedia-garde.json), lu tel quel.
+    public class M8Garde
+    {
+        public long DerniereDemande { get; set; }
+        public long DerniereReussite { get; set; }
+        public int Refus { get; set; }
+        public long PauseJusqua { get; set; }
+        public string Raison { get; set; } = "";
+
+        public static M8Garde Lire(string path)
+        {
+            if (string.IsNullOrEmpty(path) || !File.Exists(path)) return null;
+            using var doc = JsonDocument.Parse(File.ReadAllText(path));
+            var r = doc.RootElement;
+            if (r.ValueKind != JsonValueKind.Object) return null;
+            static long L(JsonElement e, string k) => e.TryGetProperty(k, out var v) && v.ValueKind == JsonValueKind.Number && v.TryGetInt64(out var x) ? x : 0;
+            return new M8Garde
+            {
+                DerniereDemande = L(r, "derniereDemande"), DerniereReussite = L(r, "derniereReussite"), Refus = (int)L(r, "refus"),
+                PauseJusqua = L(r, "pauseJusqua"),
+                Raison = r.TryGetProperty("raison", out var ra) && ra.ValueKind == JsonValueKind.String ? ra.GetString() ?? "" : "",
+            };
+        }
+    }
+
+    /// Ce que la page des matchs dit de leur fraîcheur : jamais « à jour » par défaut, toujours la vraie raison.
+    public record M8Etat(string Titre, string Detail, bool Grave, bool Vieux);
+
+    /// <summary>
+    /// Matchs Gentle Mates. LiteBrowser ne demande plus RIEN à Liquipedia : leurs conditions
+    /// (liquipedia.net/api-terms-of-use) réservent l'API du wiki à ceux qui le modifient, et des abus
+    /// répétés font bloquer l'adresse, parfois pour de bon. Il lit seulement ce que Nur Live a enregistré
+    /// (matches-cache.json, quel que soit son âge) et l'état de sa garde (liquipedia-garde.json).
+    /// Le fichier de clé de Nur Live n'est jamais lu : on regarde seulement s'il existe.
+    /// </summary>
     public class M8Service
     {
         readonly string cachePath;
         readonly string[] nurLiveCaches;
         public List<M8Match> Matches { get; private set; } = new();
         public List<M8Tournament> Tournaments { get; private set; } = new();
+        /// Date des derniers matchs vraiment reçus par Nur Live (0 : inconnue).
         public long FetchedAtMs { get; private set; }
         public string Source { get; private set; } = "";
-        public bool Loading { get; private set; }
+        public bool Loading => false; // plus rien à attendre : tout est sur le disque
         public List<string> Errors { get; } = new();
         public event Action Updated;
-        public Func<string, Task<HttpResponseMessage>> Fetch; // remplaçable dans les tests
-        public int GapMs = M8.MinGapMs;
-        public int QueryGapMs = 2500;          // requêtes simples (hors « parse ») : 1 toutes les 2 s max
-        public int MaxTournamentParses = 6;    // pages de tournoi lues par actualisation
-        long lastParseAt, lastQueryAt;
-        bool rateLimited;
-        // Matchs trouvés sur les pages de tournoi (Coupe de France, ligues…) : clé « jeu|titre »
-        readonly Dictionary<string, List<M8Match>> tourMatches = new();
-        readonly Dictionary<string, long> tourChecked = new();
-        string TourPath => Path.Combine(Path.GetDirectoryName(Path.GetFullPath(cachePath)) ?? ".", Path.GetFileNameWithoutExtension(cachePath) + "-tournois.json");
-
-        /// Matchs venant des pages de tournoi.
-        public List<M8Match> Extra => tourMatches.Values.SelectMany(x => x).ToList();
+        /// Nur Live trouvé sur ce PC (son dossier de données existe).
+        public bool NurLiveTrouve { get; private set; }
+        /// Nur Live a une clé Liquipedia (le fichier existe ; son contenu n'est jamais lu).
+        public bool NurLiveACle { get; private set; }
+        /// Garde de Nur Live (null : ancienne version de Nur Live, sans garde).
+        public M8Garde Garde { get; private set; }
+        /// Raison donnée par une ancienne version de Nur Live quand tous ses jeux ont échoué.
+        public string EchecNurLive { get; private set; } = "";
+        public long LuAtMs { get; private set; }
+        public int RelectureMs = 5 * 60_000;
 
         public M8Service(string cachePath, params string[] nurLiveCaches)
         {
             this.cachePath = cachePath;
-            this.nurLiveCaches = nurLiveCaches;
-            LoadTour();
+            this.nurLiveCaches = nurLiveCaches ?? Array.Empty<string>();
             try
             {
-                var c = M8.ReadNurLiveCache(cachePath); // même format que Nur Live
-                if (c != null) { Matches = c.Value.Matches; Tournaments = c.Value.Tournaments; FetchedAtMs = c.Value.FetchedAt; Source = "cache"; }
+                var c = M8.ReadNurLiveCache(cachePath); // copie gardée par LiteBrowser, même format que Nur Live
+                if (c != null) { Matches = c.Value.Matches; Tournaments = c.Value.Tournaments; FetchedAtMs = c.Value.FetchedAt; Source = "copie"; }
             }
             catch { }
         }
 
-        public bool IsStale(long nowMs) => nowMs - FetchedAtMs > 60 * 60 * 1000;
+        /// Faut-il relire les fichiers de Nur Live ? (lecture locale, toutes les 5 min)
+        public bool IsStale(long nowMs) => nowMs - LuAtMs > RelectureMs;
 
         /// Matchs à jour à l'instant t.
-        public List<M8Match> Current(long nowMs) => M8.RefreshStatus(Merge(Matches, Extra), nowMs).OrderBy(m => m.Ts).ToList();
+        public List<M8Match> Current(long nowMs) => M8.RefreshStatus(Matches, nowMs).OrderBy(m => m.Ts).ToList();
 
-        /// Fusion page d'équipe + pages de tournoi, sans doublon (même jeu, même heure, même adversaire).
+        /// Fusion de deux listes, sans doublon (même jeu, même heure, même adversaire).
         public static List<M8Match> Merge(IEnumerable<M8Match> team, IEnumerable<M8Match> extra)
         {
             static string Key(M8Match m) => m.Game + "|" + m.Ts + "|" + System.Text.RegularExpressions.Regex.Replace((m.OpponentShort ?? m.Opponent ?? "").ToLowerInvariant(), "[^a-z0-9]", "");
@@ -604,168 +582,98 @@ namespace LiteCore
             return outp;
         }
 
-        public async Task RefreshAsync(bool force = false)
-        {
-            if (Loading) return;
-            Loading = true;
-            Updated?.Invoke();
-            try
-            {
-                long nowMs = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
-                rateLimited = false;
-                bool fromNurLive = false;
-                // 1) Nur Live a-t-il des données récentes ?
-                foreach (var p in nurLiveCaches ?? Array.Empty<string>())
-                {
-                    try
-                    {
-                        var c = M8.ReadNurLiveCache(p);
-                        if (c != null && c.Value.FetchedAt > FetchedAtMs && (force ? nowMs - c.Value.FetchedAt < 10 * 60_000 : nowMs - c.Value.FetchedAt < 60 * 60_000))
-                        {
-                            Matches = c.Value.Matches; Tournaments = c.Value.Tournaments; FetchedAtMs = c.Value.FetchedAt; Source = "Nur Live";
-                            Save();
-                            fromNurLive = true;
-                            break;
-                        }
-                    }
-                    catch { }
-                }
-                // 2) Sinon Liquipedia
-                if (!fromNurLive) await FetchAllAsync();
-                // 3) Tournois absents de la page d'équipe (Coupe de France…)
-                if (!rateLimited)
-                {
-                    Updated?.Invoke();
-                    await RefreshTournamentsAsync();
-                }
-            }
-            finally { Loading = false; Updated?.Invoke(); }
-        }
+        /// Relit les fichiers de Nur Live (aucune demande réseau).
+        public Task RefreshAsync(bool force = false) { Relire(); return Task.CompletedTask; }
 
-        async Task FetchAllAsync()
+        public void Relire(long? nowMs = null)
         {
-            using var http = Net.Client(TimeSpan.FromSeconds(30));
-            var fetch = Fetch ?? (u => http.GetAsync(u));
-            var matches = new List<M8Match>();
-            var tournaments = new List<M8Tournament>();
-            var failed = new HashSet<string>();
-            Errors.Clear();
-            for (int i = 0; i < M8.Pages.Length; i++)
-            {
-                var p = M8.Pages[i];
-                long wait = lastParseAt + GapMs - DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
-                if (GapMs > 0 && wait > 0) await Task.Delay((int)wait);
-                lastParseAt = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
-                try
-                {
-                    var res = await fetch(M8.ApiUrl(p));
-                    if ((int)res.StatusCode == 429)
-                    {
-                        foreach (var q in M8.Pages.Skip(i)) { failed.Add(q.Game); Errors.Add(q.Game + " : limite Liquipedia (429)"); }
-                        rateLimited = true;
-                        break; // on réessaiera plus tard
-                    }
-                    res.EnsureSuccessStatusCode();
-                    using var doc = JsonDocument.Parse(await res.Content.ReadAsStringAsync());
-                    if (doc.RootElement.TryGetProperty("error", out var err)) throw new Exception(err.ToString());
-                    var html = doc.RootElement.GetProperty("parse").GetProperty("text").GetProperty("*").GetString() ?? "";
-                    long now = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
-                    matches.AddRange(M8.ParseTeamPage(html, p.Game, p.Wiki, p.Page, now));
-                    tournaments.AddRange(M8.ParseUpcomingTournaments(html, p.Game, p.Wiki));
-                }
-                catch (Exception e) { failed.Add(p.Game); Errors.Add(p.Game + " : " + e.Message); }
-            }
-            if (failed.Count == M8.Pages.Length) return; // tout a échoué : on garde l'ancien cache
-            // Un jeu en erreur garde ses anciens matchs
-            Matches = matches.Concat(Matches.Where(m => failed.Contains(m.Game))).OrderBy(m => m.Ts).ToList();
-            Tournaments = tournaments.Concat(Tournaments.Where(t => failed.Contains(t.Game))).ToList();
-            FetchedAtMs = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
-            Source = "Liquipedia";
-            Save();
-        }
-
-        async Task WaitGap(bool parse)
-        {
-            long now = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
-            long wait = parse ? lastParseAt + GapMs - now : lastQueryAt + QueryGapMs - now;
-            if (wait > 0 && (parse ? GapMs : QueryGapMs) > 0) await Task.Delay((int)wait);
-            now = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
-            lastQueryAt = now;
-            if (parse) lastParseAt = now;
-        }
-
-        async Task RefreshTournamentsAsync()
-        {
-            using var http = Net.Client(TimeSpan.FromSeconds(30));
-            var fetch = Fetch ?? (u => http.GetAsync(u));
-            long nowMs = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
-            var queue = new List<(M8Page Page, string Title, bool Known)>();
-            var queuedTitles = new HashSet<string>();
-            foreach (var p in M8.Pages)
+            long now = nowMs ?? DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
+            LuAtMs = now;
+            bool trouve = false, cle = false;
+            M8Garde garde = null;
+            string echec = "";
+            (List<M8Match> M, List<M8Tournament> T, long At)? meilleur = null;
+            foreach (var p in nurLiveCaches)
             {
                 try
                 {
-                    await WaitGap(parse: false);
-                    var res = await fetch(M8.BacklinksUrl(p));
-                    if ((int)res.StatusCode == 429) { rateLimited = true; break; }
-                    if (!res.IsSuccessStatusCode) continue;
-                    foreach (var title in M8.TournamentCandidates(await res.Content.ReadAsStringAsync(), DateTime.UtcNow))
-                    {
-                        if (!queuedTitles.Add(p.Wiki + "|" + title)) continue; // même wiki (Valorant / GC)
-                        var key = p.Game + "|" + title;
-                        bool known = tourMatches.TryGetValue(key, out var l) && l.Any(m => m.Ts * 1000 > nowMs - 4 * 3600_000L);
-                        long last = tourChecked.TryGetValue(key, out var t) ? t : 0;
-                        if (nowMs - last > (known ? 30 * 60_000L : 24 * 3600_000L)) queue.Add((p, title, known));
-                    }
+                    var dir = Path.GetDirectoryName(p);
+                    if (string.IsNullOrEmpty(dir) || !Directory.Exists(dir)) continue;
+                    trouve = true;
+                    cle |= File.Exists(Path.Combine(dir, "liquipedia-cle.txt"));
+                    try { garde ??= M8Garde.Lire(Path.Combine(dir, "liquipedia-garde.json")); } catch { }
+                    var c = M8.ReadNurLiveCache(p);
+                    if (c == null) continue;
+                    long at = c.Value.FetchedAt;
+                    // Ancien Nur Live : fetchedAt remis à l'heure même quand tous les jeux ont échoué.
+                    var fails = ReadFailures(p);
+                    if (fails.Count >= M8.Pages.Length) { echec = fails.GroupBy(x => x).OrderByDescending(g => g.Count()).First().Key; at = 0; }
+                    if (meilleur == null || at > meilleur.Value.At || (meilleur.Value.M.Count == 0 && c.Value.Matches.Count > 0))
+                        meilleur = (c.Value.Matches, c.Value.Tournaments, at);
                 }
                 catch { }
             }
-            int done = 0;
-            foreach (var q in M8.FairOrder(queue))
+            NurLiveTrouve = trouve; NurLiveACle = cle; Garde = garde; EchecNurLive = echec;
+            if (meilleur != null && (meilleur.Value.M.Count > 0 || meilleur.Value.T.Count > 0 || Matches.Count == 0))
             {
-                if (rateLimited || done >= MaxTournamentParses) break;
-                var key = q.Page.Game + "|" + q.Title;
-                try
-                {
-                    await WaitGap(parse: true);
-                    done++;
-                    var res = await fetch(M8.ParseUrl(q.Page.Wiki, q.Title));
-                    if ((int)res.StatusCode == 429) { rateLimited = true; break; }
-                    res.EnsureSuccessStatusCode();
-                    using var doc = JsonDocument.Parse(await res.Content.ReadAsStringAsync());
-                    var html = doc.RootElement.GetProperty("parse").GetProperty("text").GetProperty("*").GetString() ?? "";
-                    var found = M8.ParseTournamentPage(html, q.Page.Game, q.Page.Wiki, q.Title, DateTimeOffset.UtcNow.ToUnixTimeMilliseconds());
-                    if (found.Count > 0) tourMatches[key] = found; else tourMatches.Remove(key);
-                    tourChecked[key] = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
-                    if (found.Count > 0) Updated?.Invoke();
-                }
-                catch { tourChecked[key] = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(); }
+                Matches = meilleur.Value.M; Tournaments = meilleur.Value.T;
+                FetchedAtMs = meilleur.Value.At; Source = "Nur Live";
+                Save();
             }
-            // ménage : tournois terminés, vérifications de plus de 3 jours
-            foreach (var k in tourMatches.Where(kv => !kv.Value.Any(m => m.Ts * 1000 > nowMs - 4 * 3600_000L)).Select(kv => kv.Key).ToList()) tourMatches.Remove(k);
-            foreach (var k in tourChecked.Where(kv => nowMs - kv.Value > 3 * 86400_000L).Select(kv => kv.Key).ToList()) tourChecked.Remove(k);
-            SaveTour();
+            Updated?.Invoke();
         }
 
-        void LoadTour()
+        static List<string> ReadFailures(string path)
         {
-            try
-            {
-                if (!File.Exists(TourPath)) return;
-                using var doc = JsonDocument.Parse(File.ReadAllText(TourPath));
-                if (doc.RootElement.TryGetProperty("matches", out var ms))
-                    foreach (var kv in ms.EnumerateObject())
-                        tourMatches[kv.Name] = JsonSerializer.Deserialize<List<M8Match>>(kv.Value.GetRawText()) ?? new();
-                if (doc.RootElement.TryGetProperty("checked", out var ck))
-                    foreach (var kv in ck.EnumerateObject())
-                        if (kv.Value.TryGetInt64(out var v)) tourChecked[kv.Name] = v;
-            }
-            catch { }
+            var outp = new List<string>();
+            using var doc = JsonDocument.Parse(File.ReadAllText(path));
+            if (!doc.RootElement.TryGetProperty("errors", out var es) || es.ValueKind != JsonValueKind.Array) return outp;
+            foreach (var e in es.EnumerateArray())
+                outp.Add(e.ValueKind == JsonValueKind.Object && e.TryGetProperty("error", out var er) ? er.GetString() ?? "" : e.ToString());
+            return outp;
         }
 
-        void SaveTour()
+        /// Âge lisible : « 40 min », « 6 h », « 3 jours ».
+        public static string Age(long ms)
         {
-            try { File.WriteAllText(TourPath, JsonSerializer.Serialize(new { matches = tourMatches, @checked = tourChecked })); } catch { }
+            long min = (long)Math.Round(ms / 60000.0);
+            if (min < 1) return "moins d’une minute";
+            if (min < 60) return min + " min";
+            long h = (long)Math.Round(min / 60.0);
+            if (h < 48) return h + " h";
+            return Math.Round(h / 24.0) + " jours";
+        }
+
+        /// La phrase honnête pour la page : la vraie raison et l'âge des derniers matchs.
+        public M8Etat Etat(long nowMs)
+        {
+            string derniers = FetchedAtMs > 0 ? $"Derniers matchs relevés par Nur Live il y a {Age(nowMs - FetchedAtMs)}." :
+                Matches.Count > 0 ? "Date du dernier relevé inconnue." : "Aucun match connu pour l’instant.";
+            bool vieux = FetchedAtMs <= 0 || nowMs - FetchedAtMs > 2 * 3600_000L;
+            if (!NurLiveTrouve && Matches.Count == 0)
+                return new("Matchs indisponibles : Nur Live n’est pas sur ce PC",
+                    "LiteBrowser ne demande rien à Liquipedia lui-même : les matchs viennent de Nur Live.", true, true);
+            if (!NurLiveTrouve)
+                return new("Nur Live n’est plus sur ce PC", (FetchedAtMs > 0 ? $"Matchs gardés d’il y a {Age(nowMs - FetchedAtMs)}." : "Date du dernier relevé inconnue.") +
+                    " LiteBrowser ne demande rien à Liquipedia lui-même.", true, true);
+            var g = Garde;
+            if (g != null)
+            {
+                if (g.Raison == "cle-refusee")
+                    return new("Liquipedia refuse la clé de Nur Live", $"À vérifier dans les réglages de Nur Live. {derniers}", true, vieux);
+                if (g.PauseJusqua > nowMs)
+                    return new(g.Raison == "limite" ? "Liquipedia demande de patienter" : "Liquipedia ne répond pas bien",
+                        $"Nur Live réessaie dans {Age(g.PauseJusqua - nowMs)}. {derniers}", true, vieux);
+                if (!NurLiveACle)
+                    return new("Planning en pause : Nur Live a besoin d’une clé Liquipedia",
+                        $"Sans clé, Nur Live ne leur demande plus rien. {derniers}", true, vieux);
+                if (g.Raison == "reseau")
+                    return new("Nur Live n’a pas pu joindre Liquipedia", derniers, true, vieux);
+            }
+            else if (EchecNurLive.Length > 0)
+                return new(EchecNurLive.Contains("429") ? "Liquipedia limite les demandes de Nur Live" : "Nur Live n’a pas pu relever les matchs",
+                    (EchecNurLive.Contains("429") ? "" : EchecNurLive + ". ") + derniers, true, true);
+            return new(vieux ? "Matchs peut-être anciens" : "", derniers, vieux, vieux);
         }
 
         void Save()
